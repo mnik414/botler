@@ -1,92 +1,96 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { runReceptionist, detectBooking } from "@/lib/ai-engine";
-import type { ChatMessage } from "@/lib/types";
-import { checkQuota, reserveMessages, recordUsage } from "@/lib/quota";
+import { runReceptionist, detectBooking, normalizePhone } from "@/lib/ai-engine";
+import { checkQuota, reserveMessages, reserveConversations, releaseMessages, releaseConversations, recordUsage } from "@/lib/quota";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { parseJsonLimited, handleRouteError } from "@/lib/http";
+import { verifyWidgetToken } from "@/lib/crypto";
+import { getPlatformSettings } from "@/lib/config";
+import { parseWidgetSettings } from "@/lib/tenant-settings";
+import { LLMError } from "@/lib/llm-providers";
+import { raiseAlert, notifyTenant } from "@/lib/alerts";
+import { logger } from "@/lib/logger";
 import { randomBytes } from "crypto";
 
-const MAX_MESSAGE_LEN = 2000;
-const MAX_HISTORY = 20;
+const MAX_HISTORY = 8;
 
-function sanitizeHistory(raw: unknown): ChatMessage[] {
-  if (!Array.isArray(raw)) return [];
-  const history: ChatMessage[] = [];
-  for (const item of raw.slice(-MAX_HISTORY)) {
-    if (!item || typeof item !== "object") continue;
-    const role = (item as any).role;
-    const content = (item as any).content;
-    // `operator` is intentionally dropped: clients must not be able to forge
-    // privileged human turns in the model context.
-    if ((role === "user" || role === "assistant") && typeof content === "string" && content.length > 0) {
-      history.push({ role, content: content.slice(0, MAX_MESSAGE_LEN), createdAt: new Date().toISOString() });
-    }
+function safeParseSources(json: string): { id: string; title: string; score: number }[] {
+  try {
+    const ids = JSON.parse(json || "[]");
+    return Array.isArray(ids) ? ids.map((x: any) => ({ id: String(x), title: "", score: 0 })) : [];
+  } catch {
+    return [];
   }
-  return history;
 }
 
-// POST /api/chat — public endpoint used by the embeddable widget
+// POST /api/chat — public endpoint used by the embeddable widget.
+// Requires a valid short-lived signed widget session token (from /api/widget/session).
+// History is always loaded server-side; client-supplied history is ignored.
 export async function POST(req: Request) {
+  const ip = clientIp(req);
+  let reservedMsg = false;
+  let reservedConv = false;
+  let tenantIdForRelease = "";
   try {
-    const body = await req.json().catch(() => null);
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
-    }
-
-    const { tenantId, conversationId, message, history, trackToken, clientMessageId } = body;
-    if (typeof tenantId !== "string" || typeof message !== "string" || !tenantId || !message.trim()) {
-      return NextResponse.json({ error: "tenantId and message required" }, { status: 400 });
-    }
-    if (message.length > MAX_MESSAGE_LEN) {
-      return NextResponse.json({ error: `متن پیام حداکثر ${MAX_MESSAGE_LEN} کاراکتر است` }, { status: 400 });
-    }
-
-    const ipLimit = rateLimit(`chat-ip:${clientIp(req)}`, 30, 60_000);
+    const settings = await getPlatformSettings();
+    const ipLimit = await rateLimit(`chat-ip:${ip}`, settings.limits.chatPerIpPerMin, 60_000);
     if (!ipLimit.ok) return tooManyRequests(ipLimit.retryAfterSec);
-    const tenantLimit = rateLimit(`chat-tenant:${tenantId}`, 240, 60_000);
+
+    const body = await parseJsonLimited<any>(req, 32 * 1024);
+    const tenantId = typeof body.tenantId === "string" ? body.tenantId : "";
+    const message = typeof body.message === "string" ? body.message : "";
+    if (!tenantId || !message.trim()) {
+      return NextResponse.json({ error: "tenantId و متن پیام الزامی است" }, { status: 400 });
+    }
+    if (message.length > settings.limits.maxMessageLen) {
+      return NextResponse.json({ error: `متن پیام حداکثر ${settings.limits.maxMessageLen} کاراکتر است` }, { status: 400 });
+    }
+
+    // Signed widget session token is mandatory.
+    const token = typeof body.widgetToken === "string" ? body.widgetToken : "";
+    const session = verifyWidgetToken(token);
+    if (!session) {
+      return NextResponse.json({ error: "نشست ویجت نامعتبر یا منقضی شده است. صفحه را تازه‌سازی کنید.", code: "WIDGET_TOKEN_INVALID" }, { status: 401 });
+    }
+    if (session.tenantId !== tenantId) {
+      return NextResponse.json({ error: "نشست ویجت با این کسب‌وکار مطابقت ندارد", code: "WIDGET_TOKEN_MISMATCH" }, { status: 403 });
+    }
+
+    const tenantLimit = await rateLimit(`chat-tenant:${tenantId}`, settings.limits.chatPerTenantPerMin, 60_000);
     if (!tenantLimit.ok) return tooManyRequests(tenantLimit.retryAfterSec);
 
     const tenant = await db.tenant.findUnique({ where: { id: tenantId }, include: { agent: true } });
-    if (!tenant || !tenant.agent) {
-      return NextResponse.json({ error: "tenant or agent not found" }, { status: 404 });
+    if (!tenant || !tenant.agent || tenant.deletedAt || tenant.status === "deleted") {
+      return NextResponse.json({ error: "کسب‌وکار یافت نشد", code: "TENANT_NOT_FOUND" }, { status: 404 });
     }
     if (tenant.status === "suspended") {
-      return NextResponse.json({ error: "این کسب‌وکار موقتاً غیرفعال است" }, { status: 403 });
+      return NextResponse.json({ error: "این کسب‌وکار موقتاً غیرفعال است", code: "TENANT_SUSPENDED" }, { status: 403 });
     }
+    tenantIdForRelease = tenantId;
+    const widgetSettings = parseWidgetSettings(tenant.widgetSettingsJson);
 
-    const quota = await checkQuota(tenantId);
-    if (!quota.ok) {
-      return NextResponse.json({ error: quota.reason || "سهمیه پاسخگویی به پایان رسیده است" }, { status: 429 });
-    }
-
-    // Ensure conversation exists — scoped to the same tenant (isolation).
-    // Resuming an existing conversation requires its secret trackToken so a
-    // leaked/guessed conversation id cannot be hijacked or its token disclosed.
-    let convo = conversationId
-      ? await db.conversation.findFirst({ where: { id: String(conversationId), tenantId } })
+    // Resolve existing conversation (requires matching secret trackToken).
+    let convo = body.conversationId
+      ? await db.conversation.findFirst({ where: { id: String(body.conversationId), tenantId } })
       : null;
-    if (convo) {
-      if (!trackToken || typeof trackToken !== "string" || convo.trackToken !== trackToken) {
-        return NextResponse.json({ error: "برای ادامه گفتگو، شناسه گفتگو نامعتبر است" }, { status: 403 });
-      }
-    } else {
-      convo = await db.conversation.create({
-        data: {
-          tenantId,
-          channel: "widget",
-          status: "ai",
-          endUserName: "مهمان",
-          trackToken: randomBytes(16).toString("hex"),
-        },
-      });
-      // Count the new conversation against the monthly conversation quota.
-      await recordUsage(tenantId, { conversations: 1 });
+    if (body.conversationId && !convo) {
+      // Do not leak existence; treat as invalid resume.
+      return NextResponse.json({ error: "برای ادامه گفتگو، شناسه گفتگو نامعتبر است", code: "INVALID_CONVERSATION" }, { status: 403 });
     }
+    if (convo) {
+      const providedToken = typeof body.trackToken === "string" ? body.trackToken : "";
+      if (!providedToken || providedToken.length < 16 || convo.trackToken !== providedToken) {
+        return NextResponse.json({ error: "برای ادامه گفتگو، شناسه گفتگو نامعتبر است", code: "INVALID_TRACK_TOKEN" }, { status: 403 });
+      }
+    }
+    const isNewConversation = !convo;
 
-    // Idempotency: a retried request with the same client message id returns
-    // the previously generated reply instead of double-charging the LLM.
-    const clientKey = typeof clientMessageId === "string" && clientMessageId.length > 0 ? clientMessageId.slice(0, 100) : null;
-    if (clientKey) {
+    const clientKey = typeof body.clientMessageId === "string" && body.clientMessageId.length > 0 && body.clientMessageId.length <= 100
+      ? body.clientMessageId
+      : null;
+
+    // Idempotent retry: return stored reply without charging again.
+    if (convo && clientKey) {
       const existingMsg = await db.message.findUnique({
         where: { conversationId_clientKey: { conversationId: convo.id, clientKey } },
       });
@@ -99,121 +103,203 @@ export async function POST(req: Request) {
           conversationId: convo.id,
           trackToken: convo.trackToken,
           reply: replyMsg?.content || "",
-          confidence: replyMsg?.confidence || 0,
-          sources: [],
           handoff: replyMsg?.handoff || false,
-          lead: { detected: false },
+          ...(widgetSettings.showConfidence ? { confidence: replyMsg?.confidence || 0 } : {}),
+          ...(widgetSettings.showSources ? { sources: [] } : {}),
+          lead: { detected: false, saved: false },
           growth: { isBusinessOwner: false, score: 0, signals: [] },
-          leadCreated: null,
+          leadCaptured: false,
           bookingCreated: null,
-          tokens: 0,
           duplicate: true,
         });
       }
     }
 
-    // Atomically reserve one message before any LLM spend (TOCTOU-safe).
-    const reserved = await reserveMessages(tenantId, 1);
-    if (!reserved.ok) {
-      return NextResponse.json({ error: reserved.reason || "سهمیه پاسخگویی به پایان رسیده است" }, { status: 429 });
+    // Abuse caps before any spend.
+    const dayStart = new Date();
+    dayStart.setHours(0, 0, 0, 0);
+    const [dailyTenant, dailyIp, recentIpConvos, sessionMsgCount] = await Promise.all([
+      db.message.count({ where: { conversation: { tenantId }, role: "user", createdAt: { gte: dayStart } } }),
+      db.message.count({ where: { clientIp: ip, role: "user", createdAt: { gte: dayStart } } }),
+      isNewConversation
+        ? db.conversation.count({ where: { tenantId, channel: "widget", clientIp: ip, createdAt: { gte: new Date(Date.now() - 3600_000) } } })
+        : Promise.resolve(0),
+      convo
+        ? db.message.count({ where: { conversationId: convo.id, role: "user", createdAt: { gte: dayStart } } })
+        : Promise.resolve(0),
+    ]);
+    if (dailyTenant >= settings.limits.dailyTenantMessages) {
+      return NextResponse.json({ error: "سقف پیام روزانه این کسب‌وکار پر شده است. لطفاً فردا تلاش کنید.", code: "DAILY_TENANT_LIMIT" }, { status: 429 });
+    }
+    if (dailyIp >= settings.limits.dailyMessagesPerIp) {
+      return NextResponse.json({ error: "تعداد پیام‌های شما امروز از حد مجاز بیشتر شده است.", code: "DAILY_IP_LIMIT" }, { status: 429 });
+    }
+    if (isNewConversation && recentIpConvos >= settings.limits.newConversationsPerIpPerHour) {
+      return NextResponse.json({ error: "تعداد گفتگوهای جدید از این نشانی بیش از حد مجاز است. لطفاً بعداً تلاش کنید.", code: "IP_CONVERSATION_LIMIT" }, { status: 429 });
+    }
+    if (convo && sessionMsgCount >= settings.limits.dailySessionMessages) {
+      return NextResponse.json({ error: "سقف پیام این گفتگو پر شده است. لطفاً گفتگوی جدیدی شروع کنید.", code: "SESSION_MESSAGE_LIMIT" }, { status: 429 });
+    }
+
+    const quota = await checkQuota(tenantId);
+    if (!quota.ok) {
+      const status = quota.code === "TENANT_SUSPENDED" || quota.code === "TENANT_DELETED" ? 403 : 429;
+      return NextResponse.json({ error: quota.reason || "سهمیه پاسخگویی به پایان رسیده است", code: quota.code }, { status });
+    }
+
+    // Atomic reservations (released on any AI failure).
+    if (isNewConversation) {
+      const convReserve = await reserveConversations(tenantId, 1);
+      if (!convReserve.ok) {
+        return NextResponse.json({ error: convReserve.reason, code: convReserve.code }, { status: 429 });
+      }
+      reservedConv = true;
+    }
+    const msgReserve = await reserveMessages(tenantId, 1);
+    if (!msgReserve.ok) {
+      if (reservedConv) { await releaseConversations(tenantId, 1); reservedConv = false; }
+      return NextResponse.json({ error: msgReserve.reason, code: msgReserve.code }, { status: 429 });
+    }
+    reservedMsg = true;
+
+    // Server-owned history (never trust client-supplied history).
+    let history: { role: any; content: string; createdAt?: string }[] = [];
+    if (convo) {
+      const recent = await db.message.findMany({
+        where: { conversationId: convo.id, role: { in: ["user", "assistant", "operator"] } },
+        orderBy: { createdAt: "desc" },
+        take: MAX_HISTORY,
+        select: { role: true, content: true, createdAt: true },
+      });
+      history = recent.reverse().map((m) => ({
+        role: (m.role === "operator" || m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
+        content: m.content,
+        createdAt: m.createdAt.toISOString(),
+      }));
+    }
+
+    let result;
+    try {
+      result = await runReceptionist({
+        tenantId,
+        agent: {
+          systemPrompt: tenant.agent.systemPrompt,
+          temperature: tenant.agent.temperature,
+          confidenceThreshold: tenant.agent.confidenceThreshold,
+          humanHandoff: tenant.agent.humanHandoff,
+          growthLoop: tenant.agent.growthLoop,
+          name: tenant.agent.name,
+          model: tenant.agent.model,
+          modelOverride: tenant.agent.modelOverride,
+          aiProviderId: tenant.agent.aiProviderId,
+          captureLeads: tenant.agent.captureLeads,
+          greetingMessage: tenant.agent.greetingMessage,
+        },
+        businessName: tenant.name,
+        businessType: tenant.businessType,
+        businessProfile: {
+          phone: tenant.phone,
+          address: tenant.address,
+          hours: tenant.hours,
+          website: tenant.website,
+          instagram: tenant.instagram,
+          whatsapp: tenant.whatsapp,
+        },
+        history,
+        userMessage: message,
+      });
+    } catch (e: any) {
+      const code = e instanceof LLMError ? e.code : "AI_UNAVAILABLE";
+      const notConfigured = code === "AI_NOT_CONFIGURED";
+      logger.error("chat AI call failed — quota released", { requestTenant: tenantId, code, error: e?.message });
+      await raiseAlert({
+        type: notConfigured ? "ai_not_configured" : "ai_provider_outage",
+        title: notConfigured ? "ارائه‌دهنده هوش مصنوعی پیکربندی نشده است" : "عدم دسترسی به سرویس هوش مصنوعی",
+        message: e?.message || "provider failure",
+        severity: notConfigured ? "warning" : "critical",
+        tenantId,
+        dedupeMinutes: 5,
+      });
+      if (reservedMsg) { await releaseMessages(tenantId, 1); reservedMsg = false; }
+      if (reservedConv) { await releaseConversations(tenantId, 1); reservedConv = false; }
+      return NextResponse.json(
+        {
+          error: "سرویس پاسخگویی هوشمند موقتاً در دسترس نیست. لطفاً کمی بعد دوباره تلاش کنید یا با کسب‌وکار تماس بگیرید.",
+          code: notConfigured ? "AI_NOT_CONFIGURED" : "AI_UNAVAILABLE",
+          retryable: true,
+        },
+        { status: 503, headers: { "Retry-After": "30" } }
+      );
+    }
+
+    if (isNewConversation) {
+      convo = await db.conversation.create({
+        data: {
+          tenantId,
+          channel: "widget",
+          status: "ai",
+          endUserName: "مهمان",
+          trackToken: randomBytes(16).toString("hex"),
+          clientIp: ip,
+        },
+      });
     }
 
     await db.message.create({
-      data: {
-        conversationId: convo.id,
-        role: "user",
-        content: message.slice(0, MAX_MESSAGE_LEN),
-        clientKey,
-      },
+      data: { conversationId: convo!.id, role: "user", content: message.slice(0, settings.limits.maxMessageLen), clientKey, clientIp: ip },
     });
-
-    // Run the receptionist (RAG + LLM + lead + growth)
-    const result = await runReceptionist({
-      tenantId,
-      agent: {
-        systemPrompt: tenant.agent.systemPrompt,
-        temperature: tenant.agent.temperature,
-        confidenceThreshold: tenant.agent.confidenceThreshold,
-        humanHandoff: tenant.agent.humanHandoff,
-        growthLoop: tenant.agent.growthLoop,
-        name: tenant.agent.name,
-        model: tenant.agent.model,
-        aiProviderId: tenant.agent.aiProviderId,
-      },
-      businessName: tenant.name,
-      businessType: tenant.businessType,
-      history: sanitizeHistory(history),
-      userMessage: message,
-    });
-
     await db.message.create({
       data: {
-        conversationId: convo.id,
+        conversationId: convo!.id,
         role: "assistant",
         content: result.reply,
         confidence: result.confidence,
         tokens: result.tokens,
         sourcesJson: JSON.stringify(result.sources.map((s) => s.id)),
         handoff: result.handoff,
+        clientIp: ip,
       },
     });
 
-    // Lead capture (deduplicated by phone per tenant).
-    // `leadCreated` is bound to the conversation's first capture — not to
-    // whether the phone already exists in the CRM — so the public endpoint
-    // cannot be used as a phone-number existence oracle.
-    let leadCreated: any = null;
-    const hadLeadBefore = convo.leadCaptured;
-    const leadPhone = result.lead.phone ? result.lead.phone.replace(/[^\d+]/g, "").slice(0, 20) : "";
-    if (result.lead.detected && leadPhone) {
-      const lead = await db.lead.upsert({
-        where: { tenantId_phone: { tenantId, phone: leadPhone } },
-        create: {
-          tenantId,
-          conversationId: convo.id,
-          name: (result.lead.name || "مهمان").slice(0, 200),
-          phone: leadPhone,
-          email: (result.lead.email || "").slice(0, 200),
-          source: "chat",
-          intent: "inquiry",
-          status: "new",
-        },
-        // Do not steal the original conversation link from the lead.
-        update: {},
-        select: { id: true, name: true },
-      });
-      if (!hadLeadBefore) leadCreated = lead;
-      await db.conversation.update({
-        where: { id: convo.id },
-        data: { leadCaptured: true, endUserPhone: leadPhone },
-      });
+    // Side effects only for genuine AI-answered turns (never for guards/failures).
+    const allowSideEffects = !result.guard;
+    let leadSaved = false;
+    let leadPhone = "";
+    if (allowSideEffects && tenant.agent.captureLeads !== false && result.lead.detected) {
+      leadPhone = result.lead.phone ? result.lead.phone.replace(/[^\d+]/g, "").slice(0, 20) : "";
+      if (leadPhone) {
+        const lead = await db.lead.upsert({
+          where: { tenantId_phone: { tenantId, phone: leadPhone } },
+          create: {
+            tenantId,
+            conversationId: convo!.id,
+            name: (result.lead.name || "مهمان").slice(0, 200),
+            phone: leadPhone,
+            email: (result.lead.email || "").slice(0, 200),
+            source: "chat",
+            intent: "inquiry",
+            status: "new",
+          },
+          update: {},
+          select: { id: true },
+        });
+        leadSaved = !!lead;
+        await db.conversation.update({ where: { id: convo!.id }, data: { leadCaptured: true, endUserPhone: leadPhone } });
+        await notifyTenant(tenantId, "lead", "لید جدید ثبت شد", `یک مشتری جدید در گفتگوی ویجت اطلاعات تماس ثبت کرد.`, "/?view=dashboard");
+      }
     }
 
-    if (result.handoff) {
-      await db.conversation.update({
-        where: { id: convo.id },
-        data: { status: "handoff", confidence: result.confidence },
-      });
-    }
-
-    // Booking / sales intent detection → deduped via unique dedupeKey.
-    let bookingCreated: any = null;
+    let bookingCreated: { type: string; label: string } | null = null;
     const booking = detectBooking(message);
-    if (booking.detected && booking.type) {
-      const bookingLabels: Record<string, string> = {
-        order: "سفارش",
-        reservation: "رزرو",
-        appointment: "نوبت",
-        callback: "درخواست تماس",
-      };
+    if (allowSideEffects && booking.detected && booking.type) {
+      const bookingLabels: Record<string, string> = { order: "سفارش", reservation: "رزرو", appointment: "نوبت", callback: "درخواست تماس" };
       try {
-        const bookingRecord = await db.booking.create({
+        await db.booking.create({
           data: {
             tenantId,
-            conversationId: convo.id,
-            leadId: leadCreated?.id || null,
+            conversationId: convo!.id,
             type: booking.type,
-            dedupeKey: `${convo.id}:${booking.type}`,
+            dedupeKey: `${convo!.id}:${booking.type}`,
             payloadJson: JSON.stringify({
               details: booking.details,
               label: bookingLabels[booking.type],
@@ -224,72 +310,74 @@ export async function POST(req: Request) {
             status: "pending",
           },
         });
-        bookingCreated = { id: bookingRecord.id, type: booking.type, label: bookingLabels[booking.type] };
+        bookingCreated = { type: booking.type, label: bookingLabels[booking.type] };
       } catch (e: any) {
         if (e?.code !== "P2002") throw e;
-        // Re-open a previously cancelled booking for the same intent.
-        const dedupeKey = `${convo.id}:${booking.type}`;
-        const existing = await db.booking.findUnique({ where: { dedupeKey }, select: { id: true, status: true } });
-        if (existing?.status === "cancelled") {
-          await db.booking.update({
-            where: { id: existing.id },
-            data: {
-              status: "pending",
-              payloadJson: JSON.stringify({
-                details: booking.details,
-                label: bookingLabels[booking.type],
-                endUserName: result.lead.name || "مهمان",
-                endUserPhone: leadPhone,
-                capturedAt: new Date().toISOString(),
-              }),
-            },
-          });
-          bookingCreated = { id: existing.id, type: booking.type, label: bookingLabels[booking.type] };
-        }
+      }
+      if (bookingCreated) {
+        await notifyTenant(tenantId, "booking", `${bookingCreated.label} جدید ثبت شد`, "یک درخواست جدید از طریق ویجت ثبت شد.", "/?view=dashboard");
       }
     }
 
-    // Growth-loop internal lead (unique per tenant+conversation)
-    if (result.growth.isBusinessOwner) {
+    if (allowSideEffects && result.growth.isBusinessOwner) {
       try {
         await db.internalLead.create({
-          data: {
-            tenantId,
-            conversationId: convo.id,
-            endUserName: "کاربر نهایی",
-            signal: "business_owner_signal",
-            score: result.growth.score,
-            status: "new",
-          },
+          data: { tenantId, conversationId: convo!.id, endUserName: "کاربر نهایی", signal: "business_owner_signal", score: result.growth.score, status: "new" },
         });
       } catch (e: any) {
         if (e?.code !== "P2002") throw e;
       }
     }
 
-    // Usage accounting: message counter was reserved above; record tokens only.
-    await recordUsage(tenantId, { tokens: result.tokens, feature: "chat", model: tenant.agent.model });
-    await db.conversation.update({
-      where: { id: convo.id },
-      data: { confidence: result.confidence, messageCount: { increment: 2 } },
-    });
+    // Handoff lifecycle + unanswered questions report.
+    const keepHandoff = convo!.status === "handoff";
+    if (result.handoff) {
+      await db.conversation.update({
+        where: { id: convo!.id },
+        data: { status: "handoff", handoffAt: convo!.handoffAt || new Date(), operatorUnread: { increment: 1 }, confidence: result.confidence },
+      });
+      await db.unansweredQuestion.create({
+        data: { tenantId, conversationId: convo!.id, question: message.slice(0, 500), reason: "low_confidence" },
+      });
+      await notifyTenant(tenantId, "handoff", "گفتگوی جدید نیازمند اپراتور است", "منشی نتوانست با اطمینان پاسخ دهد و گفتگو به اپراتور ارجاع شد.", "/?view=operator");
+    } else if (result.guard === "no_source") {
+      await db.unansweredQuestion.create({
+        data: { tenantId, conversationId: convo!.id, question: message.slice(0, 500), reason: "no_source" },
+      });
+      await db.conversation.update({
+        where: { id: convo!.id },
+        data: { confidence: result.confidence, ...(keepHandoff ? {} : { status: "ai" }) },
+      });
+    } else {
+      await db.conversation.update({
+        where: { id: convo!.id },
+        data: { confidence: result.confidence, ...(keepHandoff ? {} : { status: "ai" }) },
+      });
+    }
+
+    await recordUsage(tenantId, { tokens: result.tokens, feature: "chat", model: result.model || "unknown" });
+    await db.conversation.update({ where: { id: convo!.id }, data: { messageCount: { increment: 2 }, updatedAt: new Date() } });
+
+    reservedMsg = false;
+    reservedConv = false;
 
     return NextResponse.json({
-      conversationId: convo.id,
-      trackToken: convo.trackToken,
+      conversationId: convo!.id,
+      trackToken: convo!.trackToken,
       reply: result.reply,
-      confidence: result.confidence,
-      // Never expose stored chunks/snippets publicly; titles only.
-      sources: result.sources.map((s) => ({ id: s.id, title: s.title, snippet: "", score: s.score })),
       handoff: result.handoff,
-      lead: result.lead,
+      ...(widgetSettings.showConfidence ? { confidence: result.confidence } : {}),
+      ...(widgetSettings.showSources
+        ? { sources: result.sources.map((s) => ({ id: s.id, title: s.title, snippet: "", score: s.score })) }
+        : {}),
+      lead: { detected: result.lead.detected, saved: leadSaved },
       growth: result.growth,
-      leadCreated: leadCreated ? { id: leadCreated.id, name: leadCreated.name } : null,
+      leadCaptured: leadSaved,
       bookingCreated,
-      tokens: result.tokens,
     });
   } catch (e: any) {
-    console.error("[chat] error", e);
-    return NextResponse.json({ error: "خطای سرور در پردازش پیام" }, { status: 500 });
+    if (reservedMsg) await releaseMessages(tenantIdForRelease, 1).catch(() => {});
+    if (reservedConv) await releaseConversations(tenantIdForRelease, 1).catch(() => {});
+    return handleRouteError(e, "chat");
   }
 }

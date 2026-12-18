@@ -68,7 +68,7 @@ export async function GET(req: Request) {
 // Register a new business — public signup endpoint
 export async function POST(req: Request) {
   try {
-    const limit = rateLimit(`signup:${clientIp(req)}`, 5, 60 * 60_000);
+    const limit = await rateLimit(`signup:${clientIp(req)}`, 5, 60 * 60_000);
     if (!limit.ok) return tooManyRequests(limit.retryAfterSec, "تعداد ثبت‌نام‌ها از این IP بیش از حد مجاز است.");
 
     const body = await req.json().catch(() => null);

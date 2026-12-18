@@ -50,3 +50,118 @@ export function decryptSecret(stored: string): string {
     return "";
   }
 }
+
+// ────────────────────────────────────────────────────────────
+// Additional crypto helpers (hashed one-time tokens, signed widget
+// sessions, TOTP 2FA). All use Node crypto.
+// ────────────────────────────────────────────────────────────
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function randomToken(bytes = 32): string {
+  return randomBytes(bytes).toString("base64url");
+}
+
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function widgetKey(): Buffer {
+  const raw = process.env.WIDGET_SIGNING_KEY || process.env.SECRETS_ENCRYPTION_KEY || process.env.JWT_SECRET || "";
+  if (!raw) {
+    if (process.env.NODE_ENV === "production") throw new Error("WIDGET_SIGNING_KEY/JWT_SECRET missing");
+    return createHash("sha256").update("insecure-dev-widget-key").digest();
+  }
+  return createHash("sha256").update(`${raw}:widget-session`).digest();
+}
+
+export interface WidgetSessionPayload {
+  tenantId: string;
+  origin: string;
+  exp: number;
+  mode: "restricted" | "unrestricted";
+  pow?: string;
+}
+
+export function signWidgetToken(payload: WidgetSessionPayload): string {
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = createHmac("sha256", widgetKey()).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+export function verifyWidgetToken(token: string): WidgetSessionPayload | null {
+  if (!token || typeof token !== "string" || token.length > 2000) return null;
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  const expected = createHmac("sha256", widgetKey()).update(body).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as WidgetSessionPayload;
+    if (!payload.tenantId || !payload.exp || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+// TOTP (RFC 6238) — base32 secret, SHA1, 6 digits, 30s step.
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+export function generateTotpSecret(bytes = 20): string {
+  const buf = randomBytes(bytes);
+  let bits = 0, value = 0, out = "";
+  for (const byte of buf) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function base32Decode(secret: string): Buffer {
+  const clean = secret.replace(/=+$/g, "").replace(/\s+/g, "").toUpperCase();
+  let bits = 0, value = 0;
+  const bytes: number[] = [];
+  for (const ch of clean) {
+    const idx = B32.indexOf(ch);
+    if (idx < 0) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+export function totpAt(secret: string, counter: number): string {
+  const key = base32Decode(secret);
+  const buf = Buffer.alloc(8);
+  const high = Math.floor(counter / 0x100000000);
+  const low = counter >>> 0;
+  buf.writeUInt32BE(high, 0);
+  buf.writeUInt32BE(low, 4);
+  const mac = createHmac("sha1", key).update(buf).digest();
+  const offset = mac[mac.length - 1] & 0x0f;
+  const code = (((mac[offset] & 0x7f) << 24) | (mac[offset + 1] << 16) | (mac[offset + 2] << 8) | mac[offset + 3]) % 1000000;
+  return String(code).padStart(6, "0");
+}
+
+export function verifyTotp(secret: string, code: string, window = 1): boolean {
+  if (!secret || !/^\d{6}$/.test(String(code || ""))) return false;
+  const counter = Math.floor(Date.now() / 30000);
+  for (let i = -window; i <= window; i++) {
+    const expected = totpAt(secret, counter + i);
+    if (expected.length === code.length && timingSafeEqual(Buffer.from(expected), Buffer.from(code))) return true;
+  }
+  return false;
+}
+
+export function otpauthUrl(issuer: string, account: string, secret: string): string {
+  return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
+}

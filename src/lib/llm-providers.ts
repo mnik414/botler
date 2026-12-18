@@ -1,10 +1,13 @@
-// Pluggable LLM provider layer.
-// Supports: zai (default z-ai-web-dev-sdk), openai (OpenAI-compatible),
-// anthropic (Claude), gemini (Google), custom (OpenAI-compatible with custom base URL).
-//
-// Each provider implements: callChat(provider, messages, opts) → { content, tokens }
+// Pluggable LLM provider layer with runtime SSRF validation, timeouts, retry
+// with exponential backoff, circuit breaker and ordered fallback chain.
+import { safeRequest, SafeHttpError, validateBaseUrl, isPrivateHostname, isPrivateIp } from "@/lib/safe-http";
+import { decryptSecret } from "@/lib/crypto";
+import { db } from "@/lib/db";
+import { logger } from "@/lib/logger";
 
-export type ProviderType = "zai" | "openai" | "anthropic" | "gemini" | "openrouter" | "custom";
+export { validateBaseUrl, isPrivateHostname, isPrivateIp };
+
+export type ProviderType = "openai" | "anthropic" | "gemini" | "openrouter" | "custom" | "ollama" | "zai";
 
 export interface AiProviderConfig {
   id: string;
@@ -12,6 +15,7 @@ export interface AiProviderConfig {
   apiKey: string;
   baseUrl: string;
   model: string;
+  timeoutMs?: number;
 }
 
 export interface LLMMessage {
@@ -22,342 +26,319 @@ export interface LLMMessage {
 export interface LLMResult {
   content: string;
   tokens: number;
+  model?: string;
+  providerId?: string;
 }
 
-const DEFAULT_BASE_URLS: Record<ProviderType, string> = {
-  zai: "",
+export class LLMError extends Error {
+  code: string;
+  status?: number;
+  retryable: boolean;
+  providerId?: string;
+  constructor(message: string, code: string, opts: { status?: number; retryable?: boolean; providerId?: string } = {}) {
+    super(message);
+    this.code = code;
+    this.status = opts.status;
+    this.retryable = opts.retryable ?? false;
+    this.providerId = opts.providerId;
+  }
+}
+
+export const DEFAULT_BASE_URLS: Record<ProviderType, string> = {
   openai: "https://api.openai.com/v1",
   anthropic: "https://api.anthropic.com/v1",
   gemini: "https://generativelanguage.googleapis.com/v1beta",
   openrouter: "https://openrouter.ai/api/v1",
   custom: "",
+  ollama: "http://127.0.0.1:11434/v1",
+  zai: "https://api.z.ai/api/paas/v4",
 };
 
-export function defaultBaseUrl(type: ProviderType): string {
-  return DEFAULT_BASE_URLS[type] || "";
+export function defaultBaseUrl(type: string): string {
+  return (DEFAULT_BASE_URLS as any)[type] || "";
 }
 
-// Hostname denylist covering IPv4 private/reserved ranges, IPv6 loopback/
-// link-local/ULA/unspecified and IPv4-mapped IPv6 forms.
-function isPrivateHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) return true;
-  if (host === "::1" || host === "::" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) return true;
-
-  // IPv4-mapped IPv6 (::ffff:127.0.0.1) — Node normalizes to hex form.
-  const mapped = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (mapped) {
-    const hi = parseInt(mapped[1], 16);
-    const lo = parseInt(mapped[2], 16);
-    const ip = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-    return isPrivateHostname(ip);
-  }
-
-  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT / cloud metadata
-    if (a >= 224) return true; // multicast / reserved
-    return false;
-  }
-  return false;
+export function timeoutMs(): number {
+  const n = Number(process.env.LLM_TIMEOUT_MS || 20000);
+  return Number.isFinite(n) ? Math.max(3000, Math.min(n, 60000)) : 20000;
 }
 
-// SSRF guard for user-supplied provider base URLs. Note: DNS names that
-// resolve to private IPs are additionally mitigated by disabling redirects at
-// request time; full DNS rebinding protection requires a pinning agent.
-export function validateBaseUrl(raw: string): { ok: true; url: string } | { ok: false; error: string } {
-  let parsed: URL;
+const CIRCUIT_THRESHOLD = Math.max(1, Number(process.env.LLM_CIRCUIT_THRESHOLD || 3));
+const CIRCUIT_OPEN_MS = Math.max(5000, Number(process.env.LLM_CIRCUIT_SECONDS || 60) * 1000);
+const MAX_RETRIES = Math.max(0, Math.min(Number(process.env.LLM_MAX_RETRIES ?? 2), 4));
+
+function parseJsonSafe(res: { text: string }, providerLabel: string): any {
   try {
-    parsed = new URL(raw);
+    return JSON.parse(res.text);
   } catch {
-    return { ok: false, error: "آدرس Base URL نامعتبر است" };
-  }
-  if (parsed.username || parsed.password) {
-    return { ok: false, error: "Base URL نباید نام کاربری/رمز داشته باشد" };
-  }
-  const allowPrivate = process.env.ALLOW_PRIVATE_AI_BASE_URL === "1";
-  if (!allowPrivate) {
-    if (parsed.protocol !== "https:") return { ok: false, error: "Base URL باید با https شروع شود" };
-    if (isPrivateHostname(parsed.hostname)) return { ok: false, error: "آدرس‌های داخلی/خصوصی مجاز نیستند" };
-  } else if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    return { ok: false, error: "پروتکل Base URL نامعتبر است" };
-  }
-
-  // Normalize: no query/fragment/userinfo, single trailing slash removal.
-  parsed.search = "";
-  parsed.hash = "";
-  let normalized = parsed.toString().replace(/\/+$/, "");
-  if (/\/chat\/completions$/i.test(normalized)) {
-    return { ok: false, error: "Base URL باید بدون مسیر chat/completions باشد" };
-  }
-  normalized = normalized.replace(/\/+$/, "");
-  return { ok: true, url: normalized };
-}
-
-const LLM_TIMEOUT_MS = 45_000;
-
-async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = LLM_TIMEOUT_MS): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    // redirect:"error" blocks redirect-based SSRF to internal endpoints.
-    return await fetch(url, { ...init, signal: controller.signal, redirect: "error" });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function parseJsonSafe(res: Response, providerLabel: string): Promise<any> {
-  try {
-    return await res.json();
-  } catch {
-    throw new Error(`${providerLabel} پاسخ JSON نامعتبر برگرداند`);
+    throw new LLMError(`${providerLabel} پاسخ JSON نامعتبر برگرداند`, "INVALID_RESPONSE", { retryable: true });
   }
 }
 
 function normalizeContent(raw: unknown): string {
   if (typeof raw === "string") return raw.trim();
   if (Array.isArray(raw)) {
-    return raw
-      .map((part: any) => (typeof part === "string" ? part : typeof part?.text === "string" ? part.text : ""))
-      .join("")
-      .trim();
+    return raw.map((p: any) => (typeof p === "string" ? p : typeof p?.text === "string" ? p.text : "")).join("").trim();
   }
   return "";
 }
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+function statusToError(label: string, status: number, body: string): LLMError {
+  const retryable = status === 408 || status === 409 || status === 425 || status === 429 || status >= 500;
+  let msg = `${label} API error ${status}`;
+  if (status === 400 && /not a valid model|model.*not.*found|invalid model/i.test(body)) msg = "شناسه مدل انتخاب‌شده برای این ارائه‌دهنده معتبر نیست.";
+  else if (status === 401 || status === 403) msg = "کلید API ارائه‌دهنده نامعتبر یا بدون دسترسی است.";
+  else if (status === 429) msg = "سهمیه/نرخ ارائه‌دهنده موقتاً پر است.";
+  else if (status >= 500) msg = "ارائه‌دهنده هوش مصنوعی موقتاً در دسترس نیست.";
+  return new LLMError(msg, `PROVIDER_${status}`, { status, retryable });
+}
+
+async function providerRequest(url: string, init: { method: string; headers: Record<string, string>; body: string }, timeout: number, providerId: string) {
   try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
+    return await safeRequest(url, { ...init, timeoutMs: timeout, maxBytes: 2 * 1024 * 1024 });
+  } catch (e: any) {
+    if (e instanceof SafeHttpError) {
+      throw new LLMError(e.message, e.code, { retryable: e.retryable, status: e.status, providerId });
+    }
+    throw new LLMError(e?.message || "network error", "NETWORK_ERROR", { retryable: true, providerId });
   }
 }
 
-// Main entry: dispatch to the right provider
-export async function callLLM(
-  provider: AiProviderConfig | null,
-  messages: LLMMessage[],
-  opts: { temperature?: number } = {}
-): Promise<LLMResult> {
-  // No custom provider → fall back to platform default (z-ai-web-dev-sdk)
-  if (!provider) {
-    console.log(`[callLLM] No provider - falling back to default Z.ai`);
-    return callZai(messages, opts);
-  }
-
-  console.log(`[callLLM] Dispatching to ${provider.type}`, {
-    model: provider.model,
-    baseUrl: provider.baseUrl || defaultBaseUrl(provider.type),
-  });
-
-  switch (provider.type) {
-    case "openai":
-    case "openrouter":
-    case "custom":
-      return callOpenAICompatible(provider, messages, opts);
-    case "anthropic":
-      return callAnthropic(provider, messages, opts);
-    case "gemini":
-      return callGemini(provider, messages, opts);
-    case "zai":
-    default:
-      return callZai(messages, opts);
-  }
-}
-
-// ────────────────────────────────────────────────────────────
-// Z.ai (default) — z-ai-web-dev-sdk
-// ────────────────────────────────────────────────────────────
-async function callZai(messages: LLMMessage[], opts: { temperature?: number }): Promise<LLMResult> {
-  const ZAI = (await import("z-ai-web-dev-sdk")).default;
-  const zai = await ZAI.create();
-  // Keep the system role intact so grounding/security instructions are not
-  // demoted to an assistant turn.
-  const mapped = messages.map((m) => ({ role: m.role, content: m.content }));
-  const completion = await withTimeout(
-    zai.chat.completions.create({
-      messages: mapped as any,
-      thinking: { type: "disabled" },
-      temperature: opts.temperature ?? 0.4,
-    } as any),
-    LLM_TIMEOUT_MS,
-    "Z.ai completion"
-  );
-  const content = normalizeContent(completion.choices?.[0]?.message?.content);
-  const usage = (completion as any)?.usage;
-  const inputEstimate = Math.ceil(messages.reduce((sum, m) => sum + m.content.length, 0) / 4);
-  const tokens =
-    typeof usage?.total_tokens === "number" && usage.total_tokens > 0
-      ? usage.total_tokens
-      : inputEstimate + Math.ceil(content.length / 4);
-  return { content, tokens };
-}
-
-// ────────────────────────────────────────────────────────────
-// OpenAI-compatible (OpenAI, Azure, OpenRouter, vLLM, LM Studio, Ollama, etc.)
-// ────────────────────────────────────────────────────────────
-async function callOpenAICompatible(
-  provider: AiProviderConfig,
-  messages: LLMMessage[],
-  opts: { temperature?: number }
-): Promise<LLMResult> {
+async function callOpenAICompatible(provider: AiProviderConfig, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number }): Promise<LLMResult> {
   const base = (provider.baseUrl || defaultBaseUrl(provider.type === "custom" ? "openai" : provider.type) || defaultBaseUrl("openai")).replace(/\/+$/, "");
   const url = `${base}/chat/completions`;
   const body = JSON.stringify({
     model: provider.model,
     messages,
     temperature: opts.temperature ?? 0.4,
+    max_tokens: opts.maxTokens ?? 700,
   });
-
-  const res = await fetchWithTimeout(url, {
+  const res = await providerRequest(url, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${provider.apiKey}`,
-    },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.apiKey}` },
     body,
-  });
-
-  if (!res.ok) {
-    const txt = await res.text().catch(() => "");
-    let errorMsg = `OpenAI-compatible API error ${res.status}: ${txt.slice(0, 300)}`;
-    if (res.status === 400 && txt.includes("not a valid model")) {
-      errorMsg = `شناسه مدل "${provider.model}" برای این ارائه‌دهنده معتبر نیست.`;
-    }
-    throw new Error(errorMsg);
-  }
-  const data = await parseJsonSafe(res, "OpenAI-compatible API");
+  }, opts.timeoutMs || timeoutMs(), provider.id);
+  if (res.status < 200 || res.status >= 300) throw statusToError("OpenAI-compatible", res.status, res.text);
+  const data = parseJsonSafe(res, "OpenAI-compatible");
   const content = normalizeContent(data?.choices?.[0]?.message?.content);
-  const tokens = data?.usage?.total_tokens ?? Math.ceil(content.length / 4);
-  return { content, tokens };
+  if (!content) throw new LLMError("پاسخ خالی از ارائه‌دهنده", "EMPTY_RESPONSE", { retryable: true });
+  const inputEst = Math.ceil(messages.reduce((s, m) => s + m.content.length, 0) / 4);
+  const tokens = typeof data?.usage?.total_tokens === "number" && data.usage.total_tokens > 0
+    ? data.usage.total_tokens
+    : inputEst + Math.ceil(content.length / 4);
+  return { content, tokens, model: provider.model, providerId: provider.id };
 }
 
-// ────────────────────────────────────────────────────────────
-// Anthropic (Claude)
-// ────────────────────────────────────────────────────────────
-async function callAnthropic(
-  provider: AiProviderConfig,
-  messages: LLMMessage[],
-  opts: { temperature?: number }
-): Promise<LLMResult> {
-  const base = (provider.baseUrl || defaultBaseUrl("anthropic")).replace(/\/$/, "");
+async function callAnthropic(provider: AiProviderConfig, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number }): Promise<LLMResult> {
+  const base = (provider.baseUrl || defaultBaseUrl("anthropic")).replace(/\/+$/, "");
   const url = `${base}/messages`;
-  // Anthropic separates system prompt from messages
-  const systemMsg = messages.find((m) => m.role === "system");
-  // Anthropic requires the first message to have role "user".
-  const convo = messages.filter((m) => m.role !== "system");
+  const systemMsg = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const convo = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
   while (convo.length && convo[0].role === "assistant") convo.shift();
   const body = JSON.stringify({
     model: provider.model,
-    max_tokens: 1024,
+    max_tokens: opts.maxTokens ?? 700,
     temperature: opts.temperature ?? 0.4,
-    system: systemMsg?.content || undefined,
-    messages: convo.map((m) => ({ role: m.role, content: m.content })),
+    system: systemMsg || undefined,
+    messages: convo,
   });
-
-  const res = await fetchWithTimeout(url, {
+  const res = await providerRequest(url, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": provider.apiKey,
-      "anthropic-version": "2023-06-01",
-    },
+    headers: { "Content-Type": "application/json", "x-api-key": provider.apiKey, "anthropic-version": "2023-06-01" },
     body,
-  });
-
-  if (!res.ok) {
-    const txt = await res.text().catch(() => "");
-    throw new Error(`Anthropic API error ${res.status}: ${txt.slice(0, 300)}`);
-  }
-  const data = await parseJsonSafe(res, "Anthropic API");
+  }, opts.timeoutMs || timeoutMs(), provider.id);
+  if (res.status < 200 || res.status >= 300) throw statusToError("Anthropic", res.status, res.text);
+  const data = parseJsonSafe(res, "Anthropic");
   const content = normalizeContent(data?.content?.[0]?.text);
-  const inputTokens = data?.usage?.input_tokens ?? 0;
-  const outputTokens = data?.usage?.output_tokens ?? Math.ceil(content.length / 4);
-  const tokens = inputTokens + outputTokens;
-  return { content, tokens };
+  if (!content) throw new LLMError("پاسخ خالی از ارائه‌دهنده", "EMPTY_RESPONSE", { retryable: true });
+  const tokens = (data?.usage?.input_tokens ?? 0) + (data?.usage?.output_tokens ?? Math.ceil(content.length / 4));
+  return { content, tokens, model: provider.model, providerId: provider.id };
 }
 
-// ────────────────────────────────────────────────────────────
-// Google Gemini
-// ────────────────────────────────────────────────────────────
-async function callGemini(
-  provider: AiProviderConfig,
-  messages: LLMMessage[],
-  opts: { temperature?: number }
-): Promise<LLMResult> {
-  const base = (provider.baseUrl || defaultBaseUrl("gemini")).replace(/\/$/, "");
-  const url = `${base}/models/${provider.model}:generateContent?key=${encodeURIComponent(provider.apiKey)}`;
-  // Gemini uses "contents" with parts; system instruction supported via systemInstruction
-  const systemMsg = messages.find((m) => m.role === "system");
-  // Gemini requires the first content to have role "user".
-  const convo = messages.filter((m) => m.role !== "system");
-  while (convo.length && convo[0].role === "assistant") convo.shift();
+async function callGemini(provider: AiProviderConfig, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number }): Promise<LLMResult> {
+  const base = (provider.baseUrl || defaultBaseUrl("gemini")).replace(/\/+$/, "");
+  const url = `${base}/models/${encodeURIComponent(provider.model)}:generateContent`;
+  const systemMsg = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const convo = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
+  while (convo.length && convo[0].role === "model") convo.shift();
   const body: any = {
-    contents: convo.map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    })),
-    generationConfig: { temperature: opts.temperature ?? 0.4, maxOutputTokens: 1024 },
+    contents: convo,
+    generationConfig: { temperature: opts.temperature ?? 0.4, maxOutputTokens: opts.maxTokens ?? 700 },
   };
-  if (systemMsg) {
-    body.systemInstruction = { parts: [{ text: systemMsg.content }] };
-  }
-  const bodyStr = JSON.stringify(body);
+  if (systemMsg) body.systemInstruction = { parts: [{ text: systemMsg }] };
+  const res = await providerRequest(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": provider.apiKey },
+    body: JSON.stringify(body),
+  }, opts.timeoutMs || timeoutMs(), provider.id);
+  if (res.status < 200 || res.status >= 300) throw statusToError("Gemini", res.status, res.text);
+  const data = parseJsonSafe(res, "Gemini");
+  const content = normalizeContent(data?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text || "").join(""));
+  if (!content) throw new LLMError("پاسخ خالی از ارائه‌دهنده", "EMPTY_RESPONSE", { retryable: true });
+  const tokens = data?.usageMetadata?.totalTokenCount ?? Math.ceil(content.length / 4);
+  return { content, tokens, model: provider.model, providerId: provider.id };
+}
 
-  const res = await fetchWithTimeout(url, {
+async function callProviderOnce(provider: AiProviderConfig, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {}): Promise<LLMResult> {
+  switch (provider.type) {
+    case "anthropic":
+      return callAnthropic(provider, messages, opts);
+    case "gemini":
+      return callGemini(provider, messages, opts);
+    case "openai":
+    case "openrouter":
+    case "custom":
+    case "ollama":
+    case "zai":
+    default:
+      return callOpenAICompatible(provider, messages, opts);
+  }
+}
+
+function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
+
+async function markSuccess(providerId: string, model?: string) {
+  if (!providerId || providerId === "test") return;
+  try {
+    await db.aiProvider.updateMany({
+      where: { id: providerId },
+      data: { failureCount: 0, circuitOpenUntil: null, healthState: "healthy", lastError: "", lastTestOk: true, lastTestedAt: new Date() },
+    });
+  } catch {}
+}
+
+async function markFailure(providerId: string, err: LLMError) {
+  if (!providerId || providerId === "test") return;
+  try {
+    const p = await db.aiProvider.findUnique({ where: { id: providerId }, select: { failureCount: true } });
+    const count = (p?.failureCount || 0) + 1;
+    const openUntil = count >= CIRCUIT_THRESHOLD ? new Date(Date.now() + CIRCUIT_OPEN_MS) : null;
+    await db.aiProvider.update({
+      where: { id: providerId },
+      data: {
+        failureCount: count,
+        lastError: (err.message || err.code).slice(0, 500),
+        healthState: openUntil ? "down" : count >= 2 ? "degraded" : "healthy",
+        circuitOpenUntil: openUntil,
+        lastTestedAt: new Date(),
+        lastTestOk: false,
+      },
+    }).catch(() => {});
+  } catch {}
+}
+
+export function providerIsCircuitOpen(provider: AiProviderConfig & { circuitOpenUntil?: Date | null }): boolean {
+  return !!provider.circuitOpenUntil && new Date(provider.circuitOpenUntil).getTime() > Date.now();
+}
+
+// Call a single provider with timeout/retry/backoff and health tracking.
+export async function callProvider(provider: AiProviderConfig, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number; retries?: number } = {}): Promise<LLMResult> {
+  const maxRetries = opts.retries ?? MAX_RETRIES;
+  let lastErr: LLMError | null = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const result = await callProviderOnce(provider, messages, opts);
+      await markSuccess(provider.id, result.model);
+      return result;
+    } catch (e: any) {
+      const err = e instanceof LLMError ? e : new LLMError(e?.message || "provider error", "PROVIDER_ERROR", { retryable: true, providerId: provider.id });
+      if (!err.providerId) err.providerId = provider.id;
+      lastErr = err;
+      if (!err.retryable || attempt === maxRetries) break;
+      const delay = Math.min(4000, 250 * 2 ** attempt) + Math.floor(Math.random() * 100);
+      await sleep(delay);
+    }
+  }
+  await markFailure(provider.id, lastErr!);
+  throw lastErr!;
+}
+
+// Legacy-compatible entry point: call a single provider (or throw AI_NOT_CONFIGURED).
+export async function callLLM(provider: AiProviderConfig | null, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {}): Promise<LLMResult> {
+  if (!provider) throw new LLMError("ارائه‌دهنده هوش مصنوعی پیکربندی نشده است", "AI_NOT_CONFIGURED", { retryable: false });
+  return callProvider(provider, messages, opts);
+}
+
+// Ordered fallback chain with circuit breaker.
+export async function callLLMWithFallback(
+  chain: Array<AiProviderConfig & { name?: string; circuitOpenUntil?: Date | null }>,
+  messages: LLMMessage[],
+  opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {}
+): Promise<LLMResult> {
+  if (!chain.length) throw new LLMError("ارائه‌دهنده هوش مصنوعی پیکربندی نشده است", "AI_NOT_CONFIGURED", { retryable: false });
+  const errors: string[] = [];
+  for (const provider of chain) {
+    if (providerIsCircuitOpen(provider)) {
+      errors.push(`${provider.id}: circuit open`);
+      continue;
+    }
+    try {
+      return await callProvider(provider, messages, opts);
+    } catch (e: any) {
+      errors.push(`${provider.id}: ${e?.code || e?.message}`);
+      logger.warn("provider attempt failed", { providerId: provider.id, type: provider.type, model: provider.model, error: e?.message, code: e?.code });
+    }
+  }
+  throw new LLMError("سرویس هوش مصنوعی موقتاً در دسترس نیست. لطفاً کمی بعد تلاش کنید.", "AI_UNAVAILABLE", { retryable: false });
+}
+
+export async function getEmbeddings(provider: AiProviderConfig, inputs: string[], timeout = 20000): Promise<number[][]> {
+  if (!inputs.length) return [];
+  const clean = inputs.map((t) => String(t || "").slice(0, 8000));
+  // Native Ollama endpoint fallback for ollama/custom providers whose base URL points at Ollama.
+  const base = (provider.baseUrl || defaultBaseUrl(provider.type)).replace(/\/+$/, "");
+  try {
+    const res = await providerRequest(`${base}/embeddings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.apiKey}` },
+      body: JSON.stringify({ model: provider.model, input: clean }),
+    }, timeout, provider.id);
+    if (res.status >= 200 && res.status < 300) {
+      const data = parseJsonSafe(res, "Embeddings");
+      const arr = data?.data;
+      if (Array.isArray(arr) && arr.length === clean.length) {
+        return arr.map((d: any) => (Array.isArray(d?.embedding) ? d.embedding : []));
+      }
+      if (Array.isArray(data?.embeddings)) return data.embeddings;
+    } else if (res.status !== 404) {
+      throw statusToError("Embeddings", res.status, res.text);
+    }
+  } catch (e) {
+    if (e instanceof LLMError && !e.retryable && e.code === "SSRF_BLOCKED") throw e;
+    // fall through to Ollama native endpoint
+  }
+  const root = base.replace(/\/v1$/, "");
+  const res2 = await providerRequest(`${root}/api/embed`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: bodyStr,
-  });
-
-  if (!res.ok) {
-    const txt = await res.text().catch(() => "");
-    throw new Error(`Gemini API error ${res.status}: ${txt.slice(0, 300)}`);
-  }
-  const data = await parseJsonSafe(res, "Gemini API");
-  const content = normalizeContent(data?.candidates?.[0]?.content?.parts?.[0]?.text);
-  const tokens = data?.usageMetadata?.totalTokenCount ?? Math.ceil(content.length / 4);
-  return { content, tokens };
+    body: JSON.stringify({ model: provider.model, input: clean }),
+  }, timeout, provider.id);
+  if (res2.status < 200 || res2.status >= 300) throw statusToError("Ollama embeddings", res2.status, res2.text);
+  const data2 = parseJsonSafe(res2, "Ollama embeddings");
+  if (Array.isArray(data2?.embeddings)) return data2.embeddings;
+  if (Array.isArray(data2?.embedding)) return [data2.embedding];
+  throw new LLMError("پاسخ embedding نامعتبر است", "INVALID_EMBEDDING", { retryable: false });
 }
 
-// Test a provider connection with a tiny prompt. Returns ok + sample reply.
-// Logs complete request/response details for debugging on the server side.
 export async function testProvider(provider: AiProviderConfig): Promise<{ ok: boolean; reply: string; error?: string }> {
-  const LOG_PREFIX = `[testProvider:${provider.type}/${provider.model}]`;
-  console.log(`${LOG_PREFIX} ===== START TEST =====`);
   try {
     const messages: LLMMessage[] = [
-      { role: "system", content: "You are a test assistant. Reply with exactly: OK" },
+      { role: "system", content: "You are a connection test. Reply with exactly: OK" },
       { role: "user", content: "ping" },
     ];
-
-    const result = await callLLM(provider, messages, { temperature: 0 });
+    const result = await callProvider(provider, messages, { temperature: 0, maxTokens: 16, retries: 0 });
     return { ok: !!result.content, reply: result.content.slice(0, 200) };
   } catch (e: any) {
-    const errorMsg = e.message || String(e);
-    console.error(`${LOG_PREFIX} Test FAILED: ${errorMsg}`);
-    return { ok: false, reply: "", error: errorMsg };
+    return { ok: false, reply: "", error: e?.message || String(e) };
   }
 }
 
-// Provider metadata for UI
-export const PROVIDER_TYPES: { code: ProviderType; label: string; desc: string; defaultModel: string; needsBaseUrl: boolean; needsKey: boolean }[] = [
-  { code: "openai", label: "OpenAI", desc: "GPT-4o, GPT-4o-mini, GPT-4 Turbo و سایر مدل‌های OpenAI", defaultModel: "gpt-4o-mini", needsBaseUrl: false, needsKey: true },
-  { code: "openrouter", label: "OpenRouter", desc: "OpenRouter: دسترسی به ۲۰۰+ مدل از طریق یک API (Claude, GPT, Gemini, Llama و ...)", defaultModel: "openai/gpt-4o-mini", needsBaseUrl: false, needsKey: true },
-  { code: "anthropic", label: "Anthropic (Claude)", desc: "Claude 3.5 Sonnet, Haiku, Opus", defaultModel: "claude-3-5-sonnet-20241022", needsBaseUrl: false, needsKey: true },
-  { code: "gemini", label: "Google Gemini", desc: "Gemini 1.5 Pro / Flash", defaultModel: "gemini-1.5-flash", needsBaseUrl: false, needsKey: true },
-  { code: "custom", label: "سازگار با OpenAI (سفارشی)", desc: "هر endpoint سازگار با OpenAI: Azure، OpenRouter، vLLM، Ollama، LM Studio", defaultModel: "llama3.1", needsBaseUrl: true, needsKey: true },
-  { code: "zai", label: "پلتفرم پیش‌فرض (Z.ai)", desc: "استفاده از موتور پیش‌فرض پلتفرم بدون نیاز به کلید API", defaultModel: "glm-4.6", needsBaseUrl: false, needsKey: false },
+export const PROVIDER_TYPES: { code: ProviderType; label: string; desc: string; defaultModel: string; needsBaseUrl: boolean; needsKey: boolean; supportsEmbeddings?: boolean }[] = [
+  { code: "openai", label: "OpenAI", desc: "GPT-4o, GPT-4o-mini و مدل‌های OpenAI", defaultModel: "gpt-4o-mini", needsBaseUrl: false, needsKey: true, supportsEmbeddings: true },
+  { code: "openrouter", label: "OpenRouter", desc: "دسترسی به مدل‌های متعدد از طریق OpenRouter", defaultModel: "openai/gpt-4o-mini", needsBaseUrl: false, needsKey: true, supportsEmbeddings: true },
+  { code: "anthropic", label: "Anthropic (Claude)", desc: "Claude 3.5 Sonnet, Haiku", defaultModel: "claude-3-5-sonnet-20241022", needsBaseUrl: false, needsKey: true },
+  { code: "gemini", label: "Google Gemini", desc: "Gemini 1.5/2.0 Flash و Pro", defaultModel: "gemini-1.5-flash", needsBaseUrl: false, needsKey: true, supportsEmbeddings: true },
+  { code: "ollama", label: "Ollama (محلی / سازگار)", desc: "مدل‌های محلی Ollama یا endpoint سازگار", defaultModel: "llama3.1", needsBaseUrl: true, needsKey: false, supportsEmbeddings: true },
+  { code: "custom", label: "سازگار با OpenAI (سفارشی)", desc: "هر endpoint سازگار با OpenAI", defaultModel: "gpt-4o-mini", needsBaseUrl: true, needsKey: true, supportsEmbeddings: true },
+  { code: "zai", label: "Z.ai (کلید API)", desc: "ارائه‌دهنده Z.ai با کلید واقعی", defaultModel: "glm-4.6", needsBaseUrl: false, needsKey: true },
 ];

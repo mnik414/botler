@@ -30,15 +30,15 @@ test("formatDay does not shift the day across timezones", () => {
   assert.equal(formatDay("2026-03-21"), "۱ فروردین");
 });
 
-test("rateLimit blocks after the limit and allows other keys", () => {
+test("rateLimit blocks after the limit and allows other keys", async () => {
   const key = `test:${Math.random()}`;
   for (let i = 0; i < 3; i++) {
-    assert.equal(rateLimit(key, 3, 60_000).ok, true);
+    assert.equal((await rateLimit(key, 3, 60_000)).ok, true);
   }
-  const blocked = rateLimit(key, 3, 60_000);
+  const blocked = await rateLimit(key, 3, 60_000);
   assert.equal(blocked.ok, false);
   assert.ok(blocked.retryAfterSec >= 1);
-  assert.equal(rateLimit(`other:${Math.random()}`, 3, 60_000).ok, true);
+  assert.equal((await rateLimit(`other:${Math.random()}`, 3, 60_000)).ok, true);
 });
 
 test("validateBaseUrl rejects SSRF targets and non-https", () => {

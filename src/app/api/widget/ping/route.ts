@@ -1,0 +1,29 @@
+import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { parseJsonLimited, handleRouteError } from "@/lib/http";
+import { originHostFromRequest, normalizeDomain } from "@/lib/tenant-settings";
+
+// POST /api/widget/ping — records which domains the widget is actually loaded on
+// (install health check for the business dashboard).
+export async function POST(req: Request) {
+  try {
+    const limit = await rateLimit(`widget-ping:${clientIp(req)}`, 60, 60_000);
+    if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
+    const body = await parseJsonLimited<any>(req, 4 * 1024);
+    const tenantId = typeof body.tenantId === "string" ? body.tenantId : "";
+    if (!tenantId) return NextResponse.json({ error: "tenantId الزامی است" }, { status: 400 });
+    const tenant = await db.tenant.findUnique({ where: { id: tenantId }, select: { id: true, status: true, deletedAt: true } });
+    if (!tenant || tenant.deletedAt || tenant.status === "deleted") return NextResponse.json({ error: "not found" }, { status: 404 });
+    const originHost = normalizeDomain(originHostFromRequest(req) || "") || "unknown";
+    const userAgent = (req.headers.get("user-agent") || "").slice(0, 300);
+    await db.widgetInstall.upsert({
+      where: { tenantId_origin: { tenantId, origin: originHost } },
+      create: { tenantId, origin: originHost, userAgent, ip: clientIp(req), count: 1 },
+      update: { lastSeenAt: new Date(), count: { increment: 1 }, userAgent, ip: clientIp(req) },
+    });
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return handleRouteError(e, "widget/ping");
+  }
+}

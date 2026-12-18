@@ -84,6 +84,7 @@ model Tenant {
   unanswered          UnansweredQuestion[]
   supportTickets      SupportTicket[]
   knowledgeEmbeddings KnowledgeEmbedding[]
+  widgetInstalls      WidgetInstall[]
 
   @@index([businessType])
   @@index([category])
@@ -229,6 +230,7 @@ model Conversation {
   operatorId          String?
   senderKey           String?   @unique // tenant:channel:senderId — atomic upsert for channel conversations
   trackToken          String?   @unique // secret token shown to end user for tracking
+  clientIp            String    @default("")
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -260,6 +262,7 @@ model Message {
   deliveredAt       DateTime?
   channelPlatform   String    @default("")
   externalRecipient String    @default("")
+  clientIp          String    @default("")
   createdAt         DateTime  @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -687,4 +690,20 @@ model Announcement {
   startsAt  DateTime?
   endsAt    DateTime?
   createdAt DateTime  @default(now())
+}
+
+model WidgetInstall {
+  id          String   @id @default(cuid())
+  tenantId    String
+  origin      String
+  ip          String   @default("")
+  userAgent   String   @default("")
+  count       Int      @default(1)
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, origin])
+  @@index([tenantId])
 }

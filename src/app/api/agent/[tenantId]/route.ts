@@ -28,7 +28,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ tenantId
   }
 
   // Public projection for the embeddable widget — greeting only, no prompt/config
-  const limit = rateLimit(`agent-public:${clientIp(req)}`, 120, 60_000);
+  const limit = await rateLimit(`agent-public:${clientIp(req)}`, 120, 60_000);
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const agent = await db.agent.findUnique({

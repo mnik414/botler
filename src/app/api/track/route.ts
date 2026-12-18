@@ -15,7 +15,7 @@ function safePayload(json: string): any {
 }
 
 export async function GET(req: Request) {
-  const limit = rateLimit(`track:${clientIp(req)}`, 20, 60_000);
+  const limit = await rateLimit(`track:${clientIp(req)}`, 20, 60_000);
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const { searchParams } = new URL(req.url);

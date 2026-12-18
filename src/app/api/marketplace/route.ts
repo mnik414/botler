@@ -6,7 +6,7 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parsePagination } from "@/lib/pagination";
 
 export async function GET(req: Request) {
-  const rate = rateLimit(`marketplace:${clientIp(req)}`, 60, 60_000);
+  const rate = await rateLimit(`marketplace:${clientIp(req)}`, 60, 60_000);
   if (!rate.ok) return tooManyRequests(rate.retryAfterSec);
 
   const { searchParams } = new URL(req.url);

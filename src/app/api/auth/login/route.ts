@@ -9,7 +9,7 @@ const DUMMY_PASSWORD_HASH = "$2b$12$t2IIkOpzlh.ZbAxothK/j./mnELYB65i8NCUmebqUJDg
 
 export async function POST(req: Request) {
   try {
-    const limit = rateLimit(`login:${clientIp(req)}`, 10, 5 * 60_000);
+    const limit = await rateLimit(`login:${clientIp(req)}`, 10, 5 * 60_000);
     if (!limit.ok) return tooManyRequests(limit.retryAfterSec, "تلاش‌های ورود بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.");
 
     const { email, password } = await req.json();
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     }
 
     // Per-account throttle so distributed IPs cannot brute-force one account.
-    const accountLimit = rateLimit(`login-account:${email.toLowerCase().slice(0, 200)}`, 20, 15 * 60_000);
+    const accountLimit = await rateLimit(`login-account:${email.toLowerCase().slice(0, 200)}`, 20, 15 * 60_000);
     if (!accountLimit.ok) {
       return tooManyRequests(accountLimit.retryAfterSec, "تلاش‌های ورود برای این حساب بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.");
     }

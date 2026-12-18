@@ -3,8 +3,14 @@ import { db } from "@/lib/db";
 import { isResponse, requireTenant, requireTenantOwner } from "@/lib/auth";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parsePagination } from "@/lib/pagination";
+import { parseJsonLimited, handleRouteError, HttpError } from "@/lib/http";
+import { buildChunks } from "@/lib/text";
+import { embedKnowledgeItem, invalidateKnowledgeCache } from "@/lib/rag";
+import { enqueueJob } from "@/lib/ingestion-worker";
+import { isPrivateHostname } from "@/lib/safe-http";
 
-const ALLOWED_TYPES = ["faq", "text", "website", "csv", "pdf", "docx", "excel"];
+const ALLOWED_TYPES = ["faq", "text", "website"];
+const MAX_CONTENT_LENGTH = 1_000_000;
 
 function safeChunks(json: string): any[] {
   try {
@@ -22,12 +28,15 @@ export async function GET(req: Request) {
 
   const auth = await requireTenant(req, requestedTenant);
   if (isResponse(auth)) {
-    // Public FAQ projection used by the business profile page.
     if (wantsPublic && requestedTenant) {
-      const limit = rateLimit(`knowledge-public:${clientIp(req)}`, 60, 60_000);
+      const limit = await rateLimit(`knowledge-public:${clientIp(req)}`, 60, 60_000);
       if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
+      const tenant = await db.tenant.findUnique({ where: { id: requestedTenant }, select: { status: true, deletedAt: true } });
+      if (!tenant || tenant.deletedAt || tenant.status === "deleted" || tenant.status === "suspended") {
+        return NextResponse.json([]);
+      }
       const faqs = await db.knowledgeItem.findMany({
-        where: { tenantId: requestedTenant, type: "faq", status: "ready" },
+        where: { tenantId: requestedTenant, type: "faq", status: { in: ["ready", "succeeded"] } },
         select: { id: true, title: true, question: true, content: true, type: true, createdAt: true },
         orderBy: { createdAt: "desc" },
         take: 50,
@@ -44,43 +53,87 @@ export async function GET(req: Request) {
     take: limit,
     skip: offset,
   });
-  return NextResponse.json(items.map((i) => ({ ...i, chunks: safeChunks(i.chunksJson) })));
+  const jobs = await db.ingestionJob.findMany({
+    where: { tenantId: auth.tenantId },
+    orderBy: { createdAt: "desc" },
+    take: 30,
+    select: { id: true, type: true, status: true, progress: true, sourceName: true, errorMessage: true, attempts: true, maxAttempts: true, knowledgeItemId: true, createdAt: true, finishedAt: true },
+  });
+  return NextResponse.json(items.map((i) => ({ ...i, chunks: safeChunks(i.chunksJson), jobs: jobs.filter((j) => j.knowledgeItemId === i.id) })));
 }
 
 export async function POST(req: Request) {
-  const limit = rateLimit(`knowledge-write:${clientIp(req)}`, 60, 10 * 60_000);
-  if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
+  try {
+    const limit = await rateLimit(`knowledge-write:${clientIp(req)}`, 60, 10 * 60_000);
+    if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
-  const body = await req.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
-  }
+    const body = await parseJsonLimited<any>(req, 1_200_000);
+    const auth = await requireTenantOwner(req, body.tenantId);
+    if (isResponse(auth)) return auth;
 
-  const auth = await requireTenantOwner(req, body.tenantId);
-  if (isResponse(auth)) return auth;
+    const { type, title, content, question, url } = body;
+    if (typeof title !== "string" || !title.trim()) {
+      return NextResponse.json({ error: "عنوان الزامی است" }, { status: 400 });
+    }
+    const safeType = typeof type === "string" && ALLOWED_TYPES.includes(type) ? type : "text";
 
-  const { type, title, content, question, url } = body;
-  if (typeof title !== "string" || typeof content !== "string" || !title.trim() || !content.trim()) {
-    return NextResponse.json({ error: "عنوان و محتوا الزامی است" }, { status: 400 });
+    if (safeType === "website") {
+      if (typeof url !== "string" || !url.trim()) return NextResponse.json({ error: "آدرس وب‌سایت الزامی است" }, { status: 400 });
+      let parsed: URL;
+      try { parsed = new URL(url.trim()); } catch { return NextResponse.json({ error: "آدرس وب‌سایت نامعتبر است" }, { status: 400 }); }
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return NextResponse.json({ error: "فقط آدرس‌های http/https مجاز هستند" }, { status: 400 });
+      if (isPrivateHostname(parsed.hostname)) return NextResponse.json({ error: "آدرس‌های داخلی/خصوصی مجاز نیستند" }, { status: 400 });
+      const item = await db.knowledgeItem.create({
+        data: {
+          tenantId: auth.tenantId,
+          type: "website",
+          title: title.trim().slice(0, 300),
+          content: "",
+          url: parsed.toString().slice(0, 2000),
+          status: "queued",
+          progress: 0,
+        },
+      });
+      const job = await enqueueJob({
+        tenantId: auth.tenantId,
+        type: "website",
+        sourceName: title.trim().slice(0, 300),
+        knowledgeItemId: item.id,
+        payload: { url: parsed.toString(), maxPages: 8, maxDepth: 1, recrawlHours: 24 },
+      });
+      return NextResponse.json({ ...item, job: { id: job.id, status: job.status }, status: "queued" }, { status: 202 });
+    }
+
+    if (typeof content !== "string" || !content.trim()) {
+      return NextResponse.json({ error: "عنوان و محتوا الزامی است" }, { status: 400 });
+    }
+    if (content.length > MAX_CONTENT_LENGTH) {
+      return NextResponse.json({ error: `محتوا بیش از حد طولانی است (حداکثر ${MAX_CONTENT_LENGTH.toLocaleString("fa-IR")} کاراکتر)` }, { status: 400 });
+    }
+    if (safeType === "faq" && (typeof question !== "string" || !question.trim())) {
+      return NextResponse.json({ error: "سوال برای سوال متداول الزامی است" }, { status: 400 });
+    }
+    const chunks = buildChunks(content, safeType === "faq" ? question : undefined);
+    const item = await db.knowledgeItem.create({
+      data: {
+        tenantId: auth.tenantId,
+        type: safeType,
+        title: title.trim().slice(0, 300),
+        content,
+        question: typeof question === "string" ? question.trim().slice(0, 1000) : "",
+        url: typeof url === "string" ? url.slice(0, 2000) : "",
+        chunksJson: JSON.stringify(chunks),
+        status: "ready",
+        size: content.length,
+        progress: 100,
+      },
+    });
+    if (auth.tenantId) {
+      await embedKnowledgeItem(auth.tenantId, item.id, chunks);
+      invalidateKnowledgeCache(auth.tenantId);
+    }
+    return NextResponse.json({ ...item, chunks }, { status: 201 });
+  } catch (e) {
+    return handleRouteError(e, "knowledge");
   }
-  if (content.length > 200_000) {
-    return NextResponse.json({ error: "محتوا بیش از حد طولانی است (حداکثر ۲۰۰ هزار کاراکتر)" }, { status: 400 });
-  }
-  const safeType = typeof type === "string" && ALLOWED_TYPES.includes(type) ? type : "text";
-  const { buildChunks } = await import("@/lib/ai-engine");
-  const chunks = buildChunks(content, safeType === "faq" && typeof question === "string" ? question : undefined);
-  const item = await db.knowledgeItem.create({
-    data: {
-      tenantId: auth.tenantId,
-      type: safeType,
-      title: String(title).slice(0, 300),
-      content,
-      question: typeof question === "string" ? question.slice(0, 1000) : "",
-      url: typeof url === "string" ? url.slice(0, 2000) : "",
-      chunksJson: JSON.stringify(chunks),
-      status: "ready",
-      size: content.length,
-    },
-  });
-  return NextResponse.json({ ...item, chunks }, { status: 201 });
 }

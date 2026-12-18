@@ -1,0 +1,134 @@
+// Central platform configuration helpers backed by PlatformConfig.
+import { db } from "@/lib/db";
+
+export interface PlatformSettings {
+  platformName: string;
+  supportEmail: string;
+  defaultAiProviderId: string;
+  embeddingProviderId: string;
+  trialPlan: string;
+  paymentInstructions: string;
+  usdtRateOverride: number | null;
+  featureFlags: Record<string, boolean>;
+  basePromptAddendum: string;
+  chatTimeoutMs: number;
+  retrievalThreshold: number;
+  widgetSessionTtlSec: number;
+  limits: {
+    maxUploadBytes: number;
+    maxMessageLen: number;
+    chatPerIpPerMin: number;
+    chatPerTenantPerMin: number;
+    dailyTenantMessages: number;
+    dailySessionMessages: number;
+    dailyMessagesPerIp: number;
+    newConversationsPerIpPerHour: number;
+  };
+}
+
+export const DEFAULT_SETTINGS: PlatformSettings = {
+  platformName: "باتلر",
+  supportEmail: "support@botler.help",
+  defaultAiProviderId: "",
+  embeddingProviderId: "",
+  trialPlan: "starter",
+  paymentInstructions: "فاکتور شما ثبت شد. کارشناسان ما برای هماهنگی پرداخت با شما تماس می‌گیرند.",
+  usdtRateOverride: null,
+  featureFlags: {
+    ocr: false,
+    crawler: true,
+    turnstile: false,
+  },
+  basePromptAddendum: "",
+  chatTimeoutMs: 20000,
+  retrievalThreshold: 0.18,
+  widgetSessionTtlSec: 1800,
+  limits: {
+    maxUploadBytes: 10 * 1024 * 1024,
+    maxMessageLen: 2000,
+    chatPerIpPerMin: 30,
+    chatPerTenantPerMin: 240,
+    dailyTenantMessages: 5000,
+    dailySessionMessages: 120,
+    dailyMessagesPerIp: 300,
+    newConversationsPerIpPerHour: 20,
+  },
+};
+
+export async function getSetting<T = any>(key: string, fallback: T): Promise<T> {
+  try {
+    const row = await db.platformConfig.findUnique({ where: { key } });
+    if (!row) return fallback;
+    const parsed = JSON.parse(row.valueJson);
+    return (parsed?.value !== undefined ? parsed.value : parsed) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function setSetting(key: string, value: unknown): Promise<void> {
+  const valueJson = JSON.stringify({ value });
+  await db.platformConfig.upsert({
+    where: { key },
+    create: { key, valueJson },
+    update: { valueJson },
+  });
+}
+
+const NUMERIC_KEYS = new Set(["usdt_toman_rate"]);
+
+function unwrap(rowValue: string): any {
+  try {
+    const raw = JSON.parse(rowValue);
+    if (raw && typeof raw === "object" && !Array.isArray(raw) && "value" in raw) return raw.value;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+export async function getPlatformSettings(): Promise<PlatformSettings> {
+  const rows = await db.platformConfig.findMany({
+    where: { key: { notIn: ["usdt_toman_rate"] } },
+  });
+  const map = new Map(rows.map((r) => [r.key, unwrap(r.valueJson)]));
+  const merged: PlatformSettings = {
+    ...DEFAULT_SETTINGS,
+    limits: { ...DEFAULT_SETTINGS.limits, ...(typeof map.get("limits") === "object" && map.get("limits") ? map.get("limits") : {}) },
+    featureFlags: { ...DEFAULT_SETTINGS.featureFlags, ...(typeof map.get("feature_flags") === "object" && map.get("feature_flags") ? map.get("feature_flags") : {}) },
+  };
+  if (typeof map.get("platform_name") === "string") merged.platformName = map.get("platform_name");
+  if (typeof map.get("support_email") === "string") merged.supportEmail = map.get("support_email");
+  if (typeof map.get("default_ai_provider_id") === "string") merged.defaultAiProviderId = map.get("default_ai_provider_id");
+  if (typeof map.get("embedding_provider_id") === "string") merged.embeddingProviderId = map.get("embedding_provider_id");
+  if (typeof map.get("trial_plan") === "string") merged.trialPlan = map.get("trial_plan");
+  if (typeof map.get("payment_instructions") === "string") merged.paymentInstructions = map.get("payment_instructions");
+  if (typeof map.get("base_prompt_addendum") === "string") merged.basePromptAddendum = map.get("base_prompt_addendum");
+  if (typeof map.get("chat_timeout_ms") === "number") merged.chatTimeoutMs = Math.min(60000, Math.max(3000, map.get("chat_timeout_ms")));
+  if (typeof map.get("retrieval_threshold") === "number") merged.retrievalThreshold = map.get("retrieval_threshold");
+  if (typeof map.get("widget_session_ttl_sec") === "number") merged.widgetSessionTtlSec = map.get("widget_session_ttl_sec");
+  if (typeof map.get("usdt_rate_override") === "number" && map.get("usdt_rate_override") > 0) merged.usdtRateOverride = map.get("usdt_rate_override");
+  return merged;
+}
+
+// Keys persisted when admin saves global settings.
+export async function savePlatformSettings(input: Partial<PlatformSettings>): Promise<void> {
+  const ops: Promise<any>[] = [];
+  if (typeof input.platformName === "string") ops.push(setSetting("platform_name", input.platformName));
+  if (typeof input.supportEmail === "string") ops.push(setSetting("support_email", input.supportEmail));
+  if (typeof input.defaultAiProviderId === "string") ops.push(setSetting("default_ai_provider_id", input.defaultAiProviderId));
+  if (typeof input.embeddingProviderId === "string") ops.push(setSetting("embedding_provider_id", input.embeddingProviderId));
+  if (typeof input.trialPlan === "string") ops.push(setSetting("trial_plan", input.trialPlan));
+  if (typeof input.paymentInstructions === "string") ops.push(setSetting("payment_instructions", input.paymentInstructions));
+  if (typeof input.basePromptAddendum === "string") ops.push(setSetting("base_prompt_addendum", input.basePromptAddendum));
+  if (typeof input.chatTimeoutMs === "number") ops.push(setSetting("chat_timeout_ms", input.chatTimeoutMs));
+  if (typeof input.retrievalThreshold === "number") ops.push(setSetting("retrieval_threshold", input.retrievalThreshold));
+  if (typeof input.widgetSessionTtlSec === "number") ops.push(setSetting("widget_session_ttl_sec", input.widgetSessionTtlSec));
+  if (input.usdtRateOverride === null || typeof input.usdtRateOverride === "number") ops.push(setSetting("usdt_rate_override", input.usdtRateOverride));
+  if (input.featureFlags && typeof input.featureFlags === "object") ops.push(setSetting("feature_flags", input.featureFlags));
+  if (input.limits && typeof input.limits === "object") {
+    const current = await getPlatformSettings();
+    ops.push(setSetting("limits", { ...current.limits, ...input.limits }));
+  }
+  await Promise.all(ops);
+}

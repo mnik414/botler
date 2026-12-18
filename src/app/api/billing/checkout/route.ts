@@ -16,7 +16,7 @@ const OPEN_INVOICE_WINDOW_MS = 30 * 60_000;
 // the platform admin via PATCH /api/admin/invoices/[id] — never here.
 export async function POST(req: Request) {
   try {
-    const limit = rateLimit(`checkout:${clientIp(req)}`, 10, 10 * 60_000);
+    const limit = await rateLimit(`checkout:${clientIp(req)}`, 10, 10 * 60_000);
     if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
     const body = await req.json().catch(() => null);

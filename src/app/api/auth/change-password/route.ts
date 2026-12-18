@@ -6,7 +6,7 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
   try {
-    const limit = rateLimit(`change-password:${clientIp(req)}`, 10, 15 * 60_000);
+    const limit = await rateLimit(`change-password:${clientIp(req)}`, 10, 15 * 60_000);
     if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
     const user = await getAuthUser(req);

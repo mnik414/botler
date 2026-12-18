@@ -44,7 +44,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json(tenant);
   }
 
-  const limit = rateLimit(`tenant-public:${clientIp(req)}`, 120, 60_000);
+  const limit = await rateLimit(`tenant-public:${clientIp(req)}`, 120, 60_000);
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const tenant = await db.tenant.findUnique({ where: { id }, select: PUBLIC_SELECT });

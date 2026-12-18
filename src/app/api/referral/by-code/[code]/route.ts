@@ -8,7 +8,7 @@ import { REFERRAL_WELCOME_CREDITS } from "@/lib/referral";
 // /api/referral/by-code/[code]/click endpoint so crawlers/previews do not
 // inflate clicks and GET stays cacheable/idempotent.
 export async function GET(req: Request, { params }: { params: Promise<{ code: string }> }) {
-  const limit = rateLimit(`ref-code:${clientIp(req)}`, 30, 60_000);
+  const limit = await rateLimit(`ref-code:${clientIp(req)}`, 30, 60_000);
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const { code } = await params;

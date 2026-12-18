@@ -8,7 +8,7 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 // The marketing site uses it to render the platform's assistant (floating
 // widget, live demo) instead of any customer business.
 export async function GET(req: Request) {
-  const limit = rateLimit(`assistant-public:${clientIp(req)}`, 120, 60_000);
+  const limit = await rateLimit(`assistant-public:${clientIp(req)}`, 120, 60_000);
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const tenant = await db.tenant.findUnique({
