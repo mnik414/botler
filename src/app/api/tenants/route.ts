@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
+import { parseJsonLimited } from "@/lib/http";
 import { db } from "@/lib/db";
 import { getBusinessType } from "@/lib/business-types";
 import { buildChunks } from "@/lib/ai-engine";
 import { isResponse, requireRole } from "@/lib/auth";
-import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { clientIp, rateLimit, rateLimitDurable, tooManyRequests } from "@/lib/rate-limit";
+import { createOneTimeToken } from "@/lib/accounts";
+import { sendMail, appBaseUrl } from "@/lib/mailer";
+import { getPlatformSettings } from "@/lib/config";
 import { addMonthsClamped } from "@/lib/date";
+import { effectiveTenantStatus } from "@/lib/tenant-status";
 import {
   REFERRAL_SIGNUP_CREDITS,
   REFERRAL_SIGNUP_COMMISSION,
@@ -13,7 +18,7 @@ import {
 import bcrypt from "bcryptjs";
 import { randomBytes } from "crypto";
 
-const SELF_SERVE_PLANS = ["starter", "growth", "business"];
+import { SELF_SERVE_PLANS } from "@/lib/plans";
 
 function slugify(name: string): string {
   const base = name
@@ -62,16 +67,19 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
     take: 500,
   });
-  return NextResponse.json(tenants);
+  return NextResponse.json(tenants.map((t) => ({ ...t, effectiveStatus: effectiveTenantStatus(t, t.subscription) })));
 }
 
 // Register a new business — public signup endpoint
 export async function POST(req: Request) {
   try {
-    const limit = await rateLimit(`signup:${clientIp(req)}`, 5, 60 * 60_000);
+    const ip = clientIp(req);
+    const limit = await rateLimit(`signup:${ip}`, 5, 60 * 60_000);
     if (!limit.ok) return tooManyRequests(limit.retryAfterSec, "تعداد ثبت‌نام‌ها از این IP بیش از حد مجاز است.");
+    const durable = await rateLimitDurable(`signup:${ip}`, 5, 60 * 60_000);
+    if (!durable.ok) return tooManyRequests(durable.retryAfterSec, "تعداد ثبت‌نام‌ها از این IP بیش از حد مجاز است.");
 
-    const body = await req.json().catch(() => null);
+    const body = await parseJsonLimited<any>(req, 64 * 1024).catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
     }
@@ -112,8 +120,10 @@ export async function POST(req: Request) {
     if (existingUser) return NextResponse.json({ error: "این ایمیل قبلاً ثبت شده است" }, { status: 409 });
 
     const bt = getBusinessType(businessType);
-    const plan = await db.plan.findUnique({ where: { code: planCode } });
-    if (!plan) return NextResponse.json({ error: "invalid plan" }, { status: 400 });
+    const requestedPlan = await db.plan.findUnique({ where: { code: planCode } });
+    if (!requestedPlan) return NextResponse.json({ error: "invalid plan" }, { status: 400 });
+    // New signups start on a small Starter-size trial until email is verified.
+    const starterTrialPlan = (await db.plan.findUnique({ where: { code: "starter" } })) || requestedPlan;
 
     const slug = await uniqueSlug(slugify(name));
     const referralCodeToUse = await uniqueReferralCode(slug);
@@ -156,7 +166,8 @@ export async function POST(req: Request) {
             bt.code === "travel" || bt.code === "hotel" ? "#ec4899" :
             bt.code === "academy" ? "#14b8a6" : "#10b981",
           category: bt.category,
-          planId: plan.id,
+          planId: starterTrialPlan.id,
+          requestedPlanCode: planCode,
           status: "active",
         },
       });
@@ -177,8 +188,8 @@ export async function POST(req: Request) {
           name: `منشی ${tenant.name}`,
           systemPrompt: bt.prompt,
           greetingMessage: `سلام! من منشی هوشمند ${tenant.name} هستم. چطور می‌توانم کمکتان کنم؟`,
-          channelsJson: JSON.stringify(["website", "widget", "instagram", "whatsapp"]),
-          voiceEnabled: planCode === "business",
+          channelsJson: JSON.stringify(["website", "widget"]),
+          voiceEnabled: false,
         },
       });
 
@@ -201,10 +212,9 @@ export async function POST(req: Request) {
       await tx.subscription.create({
         data: {
           tenantId: tenant.id,
-          planId: plan.id,
+          planId: starterTrialPlan.id,
           status: "trial",
-          // Clamped so signup on the 29th-31st does not overflow into March.
-          renewsAt: addMonthsClamped(now, 1),
+          renewsAt: new Date(now.getTime() + 14 * 86400000),
         },
       });
 
@@ -231,7 +241,26 @@ export async function POST(req: Request) {
       return { tenant, agent };
     });
 
-    return NextResponse.json({ tenant, agent }, { status: 201 });
+    // Email verification token + mail (dev outbox fallback).
+    try {
+      const owner = await db.user.findFirst({ where: { tenantId: tenant.id, role: "business_owner" }, select: { id: true, email: true } });
+      if (owner) {
+        const token = await createOneTimeToken(owner.id, "verify_email", 24 * 3600_000);
+        const settings = await getPlatformSettings();
+        const link = `${appBaseUrl(req)}/?view=verify-email&token=${encodeURIComponent(token)}`;
+        await sendMail(
+          owner.email,
+          `تأیید ایمیل ${settings.platformName || "باتلر"}`,
+          `به ${settings.platformName || "باتلر"} خوش آمدید!\nبرای فعال‌سازی دوره آزمایشی کامل، ایمیل خود را تأیید کنید (اعتبار ۲۴ ساعت):\n${link}`
+        );
+      }
+    } catch (mailErr) {
+      console.error("[tenants/POST] verification mail failed", mailErr);
+    }
+    return NextResponse.json(
+      { tenant, agent, requiresVerification: true, message: "ثبت‌نام انجام شد. برای فعال‌سازی کامل دوره آزمایشی، ایمیل خود را تأیید کنید." },
+      { status: 201 }
+    );
   } catch (e: any) {
     if (e?.code === "P2002") {
       return NextResponse.json({ error: "این نام یا ایمیل قبلاً ثبت شده است. لطفاً نام دیگری انتخاب کنید." }, { status: 409 });

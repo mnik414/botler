@@ -1,0 +1,311 @@
+// Browser widget E2E tests using headless Chrome via raw CDP.
+// Covers: sync snippet, async dashboard snippet, strict CSP, hostile CSS,
+// mobile viewport, double load, bad server, provider down.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import bcrypt from "bcryptjs";
+import { startMockAi, startTestEnv, type MockAi, type TestEnv } from "../helpers/test-env";
+import { buildWidgetSnippet, WIDGET_VERSION, WIDGET_FILE } from "../../src/lib/widget-snippet";
+import { buildChunks } from "../../src/lib/text";
+
+let mockAi: MockAi;
+let env: TestEnv;
+let hostServer: http.Server;
+let hostBase = "";
+let chrome: ChildProcess;
+let chromePort = 0;
+let cdp: CDP;
+let tenantId = "";
+
+class CDP {
+  ws: WebSocket;
+  nextId = 1;
+  pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>();
+  listeners = new Map<string, ((params: any) => void)[]>();
+  contexts: any[] = [];
+  exceptions: string[] = [];
+  constructor(url: string) {
+    this.ws = new WebSocket(url);
+  }
+  async open() {
+    await new Promise<void>((resolve, reject) => {
+      this.ws.addEventListener("open", () => resolve());
+      this.ws.addEventListener("error", (e) => reject(new Error("ws error " + String(e))));
+    });
+    this.ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.id && this.pending.has(msg.id)) {
+        const p = this.pending.get(msg.id)!;
+        this.pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+        else p.resolve(msg.result);
+      } else if (msg.method) {
+        if (msg.method === "Runtime.executionContextCreated") this.contexts.push(msg.params.context);
+        if (msg.method === "Runtime.executionContextDestroyed") {
+          const id = msg.params.executionContextId;
+          this.contexts = this.contexts.filter((c) => c.id !== id);
+        }
+        if (msg.method === "Runtime.exceptionThrown") {
+          const d = msg.params.exceptionDetails;
+          this.exceptions.push(String(d?.exception?.description || d?.text || "exception"));
+        }
+        for (const l of this.listeners.get(msg.method) || []) l(msg.params);
+      }
+    });
+  }
+  send(method: string, params: any = {}): Promise<any> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+      setTimeout(() => {
+        if (this.pending.has(id)) { this.pending.delete(id); reject(new Error(`CDP timeout: ${method}`)); }
+      }, 20000);
+    });
+  }
+  on(method: string, cb: (p: any) => void) { const arr = this.listeners.get(method) || []; arr.push(cb); this.listeners.set(method, arr); }
+  async evaluate(expression: string, contextId?: number): Promise<any> {
+    const res = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, ...(contextId ? { contextId } : {}) });
+    if (res.exceptionDetails) throw new Error("evaluate error: " + (res.exceptionDetails.exception?.description || res.exceptionDetails.text));
+    return res.result?.value;
+  }
+  close() { try { this.ws.close(); } catch {} }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function waitUntil<T>(fn: () => Promise<T | null | undefined | false>, timeout = 15000, interval = 150): Promise<T> {
+  const end = Date.now() + timeout;
+  let lastErr: any;
+  while (Date.now() < end) {
+    try { const v = await fn(); if (v) return v as T; } catch (e) { lastErr = e; }
+    await sleep(interval);
+  }
+  throw new Error("waitUntil timed out" + (lastErr ? `: ${lastErr.message}` : ""));
+}
+
+async function childFrameContextId(cdp: CDP, urlPart: string): Promise<{ frameId: string; contextId: number }> {
+  return waitUntil(async () => {
+    const tree = await cdp.send("Page.getFrameTree");
+    const frames: any[] = [];
+    const walk = (n: any) => { frames.push(n.frame); for (const c of n.childFrames || []) walk(c); };
+    walk(tree.frameTree);
+    const frame = frames.find((f) => f.url.includes(urlPart));
+    if (!frame) return null;
+    const ctx = cdp.contexts.find((c) => c.auxData?.frameId === frame.id && c.auxData?.isDefault);
+    return ctx ? { frameId: frame.id, contextId: ctx.id } : null;
+  }, 15000, 200);
+}
+
+async function openHost(page: string, opts: { mobile?: boolean } = {}) {
+  cdp.contexts = [];
+  cdp.exceptions = [];
+  if (opts.mobile) await cdp.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
+  else await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+  await cdp.send("Page.navigate", { url: `${hostBase}/${page}` });
+  await waitUntil(async () => (await cdp.evaluate("document.readyState")) === "complete", 10000);
+}
+
+async function openWidgetAndChat(message: string) {
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+  const { contextId } = await childFrameContextId(cdp, "embed=1");
+  await waitUntil(async () => {
+    const txt = await cdp.evaluate("document.body.innerText", contextId);
+    return txt && txt.includes("کافه آزمون");
+  }, 15000);
+  await cdp.evaluate(`(() => {
+    const el = document.querySelector('textarea');
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(el, ${JSON.stringify(message)});
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`, contextId);
+  await sleep(150);
+  await cdp.evaluate("document.querySelector('button[aria-label=\"ارسال\"]').click()", contextId);
+  return contextId;
+}
+
+before(async () => {
+  mockAi = await startMockAi();
+  env = await startTestEnv({
+    mockAi,
+    extraEnv: { LOG_LEVEL: "error" },
+    setupDb: async (prisma) => {
+      const plan = await prisma.plan.findUniqueOrThrow({ where: { code: "growth" } });
+      const provider = await prisma.aiProvider.create({ data: { name: "E2E Mock", type: "custom", apiKey: "test", baseUrl: `${mockAi.baseUrl}/v1`, model: "e2e-model", isActive: true, isGlobal: true } });
+      await prisma.platformConfig.create({ data: { key: "default_ai_provider_id", valueJson: JSON.stringify({ value: provider.id }) } });
+      const faqContent = "کافه آزمون هر روز از ۹ صبح تا ۲۲ شب باز است.";
+      const chunks = buildChunks(faqContent, "ساعات کاری کافه آزمون چیست؟");
+      const tenant = await prisma.tenant.create({
+        data: {
+          slug: "e2e-cafe", name: "کافه آزمون", businessType: "restaurant", description: "کافه تست مرورگر", phone: "02100000002", address: "تهران", accentColor: "#10b981",
+          planId: plan.id, status: "active", category: "food",
+          agent: { create: { name: "منشی کافه آزمون", systemPrompt: "تو منشی کافه آزمون هستی.", greetingMessage: "سلام! به کافه آزمون خوش آمدید.", confidenceThreshold: 0.55, humanHandoff: true, growthLoop: false } },
+          subscription: { create: { planId: plan.id, status: "active", renewsAt: new Date(Date.now() + 30 * 86400000) } },
+          knowledge: { create: { type: "faq", title: "ساعات کاری", question: "ساعات کاری کافه آزمون چیست؟", content: faqContent, chunksJson: JSON.stringify(chunks), status: "ready", size: faqContent.length } },
+        },
+      });
+      tenantId = tenant.id;
+    },
+  });
+
+  const snippet = buildWidgetSnippet({ origin: env.base, tenantId, accentColor: "#10b981", position: "left", name: "کافه آزمون" });
+  const hostDir = path.resolve(process.cwd(), "tests/e2e/hosts");
+  const substitute = (html: string) => html
+    .replaceAll("{{PLATFORM}}", env.base)
+    .replaceAll("{{TENANT}}", tenantId)
+    .replaceAll("{{VERSION}}", WIDGET_VERSION)
+    .replaceAll("{{SCRIPT_URL}}", `${env.base}/${WIDGET_FILE}?v=${WIDGET_VERSION}`)
+    .replaceAll("{{SNIPPET}}", snippet);
+  hostServer = http.createServer((req, res) => {
+    const name = ((req.url || "/").split("?")[0].replace(/^\//, "") || "async.html");
+    const file = path.join(hostDir, name);
+    if (!fs.existsSync(file)) { res.writeHead(404); return res.end("not found"); }
+    const html = substitute(fs.readFileSync(file, "utf8"));
+    const headers: Record<string, string> = { "content-type": "text/html; charset=utf-8" };
+    if (name === "csp.html") {
+      headers["Content-Security-Policy"] = `default-src 'self'; script-src 'self' 'unsafe-inline' ${env.base}; frame-src ${env.base}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' ${env.base}`;
+    }
+    res.writeHead(200, headers);
+    res.end(html);
+  });
+  await new Promise<void>((r) => hostServer.listen(0, "127.0.0.1", () => r()));
+  const hostPort = (hostServer.address() as any).port;
+  hostBase = `http://127.0.0.1:${hostPort}`;
+
+  chromePort = 9400 + Math.floor(Math.random() * 300);
+  const chromeBin = process.env.CHROME_BIN || "google-chrome";
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "butler-e2e-chrome-"));
+  chrome = spawn(chromeBin, [
+    "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
+    "--disable-site-isolation-trials", "--disable-features=IsolateOrigins,site-per-process",
+    `--remote-debugging-port=${chromePort}`, `--user-data-dir=${profileDir}`, "about:blank",
+  ], { stdio: "ignore" });
+  const version = await waitUntil(async () => {
+    try { const r = await fetch(`http://127.0.0.1:${chromePort}/json/version`); return r.ok ? await r.json() : null; } catch { return null; }
+  }, 15000, 200);
+  const tab = await (await fetch(`http://127.0.0.1:${chromePort}/json/new?about:blank`, { method: "PUT" })).json();
+  cdp = new CDP(tab.webSocketDebuggerUrl);
+  await cdp.open();
+  await cdp.send("Page.enable");
+  await cdp.send("Runtime.enable");
+  await cdp.send("Network.enable");
+});
+
+after(async () => {
+  cdp?.close();
+  try { chrome?.kill("SIGKILL"); } catch {}
+  await new Promise<void>((r) => hostServer ? hostServer.close(() => r()) : r());
+  await env?.close();
+  await mockAi?.close();
+});
+
+test("e2e 1: async dashboard snippet works, lazy-loads iframe, hides sources/confidence", async () => {
+  assert.ok(fs.statSync(path.resolve(process.cwd(), "public/" + WIDGET_FILE)).size < 30 * 1024, "widget loader must stay tiny (<30KB)");
+  await openHost("async.html");
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  assert.equal(await cdp.evaluate("!!document.getElementById('ai-receptionist-host').shadowRoot.querySelector('iframe')"), false, "iframe must not load before click");
+  const resources = await cdp.evaluate("performance.getEntriesByType('resource').map(r => r.name)");
+  assert.ok(!resources.some((r: string) => r.includes("/_next/static")), "Next.js app bundle must not load before clicking widget");
+  assert.ok(resources.some((r: string) => r.includes("/" + WIDGET_FILE)), "content-hashed loader script should load");
+  const ctx = await openWidgetAndChat("ساعات کاری کافه آزمون چیست؟");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("پاسخ آزمایشی"), 15000);
+  const body = await cdp.evaluate("document.body.innerText", ctx);
+  assert.ok(body.includes("پاسخ آزمایشی"));
+  assert.ok(!body.includes("اعتماد"), "confidence must be hidden by default");
+  assert.ok(!body.includes("منبع"), "source titles must be hidden by default");
+  const inputVal = await cdp.evaluate("document.querySelector('textarea').value", ctx);
+  assert.equal(inputVal, "", "input clears after successful send");
+  // close button posts message to parent and hides panel
+  await cdp.evaluate("document.querySelector('button[aria-label=\"بستن گفتگو\"]').click()", ctx);
+  await sleep(300);
+  assert.equal(await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.panel').classList.contains('open')"), false);
+  assert.equal(cdp.exceptions.filter((e) => e.includes("ReferenceError")).length, 0);
+});
+
+test("e2e 2: sync snippet works", async () => {
+  await openHost("sync.html");
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+  const { contextId } = await childFrameContextId(cdp, "embed=1");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", contextId)).includes("کافه آزمون"), 15000);
+  assert.ok(cdp.exceptions.filter((e) => e.includes("ReferenceError")).length === 0);
+});
+
+test("e2e 3: strict CSP host page works when platform is allowed", async () => {
+  await openHost("csp.html");
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+  const { contextId } = await childFrameContextId(cdp, "embed=1");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", contextId)).includes("کافه آزمون"), 20000);
+  assert.ok((await cdp.evaluate("document.body.innerText", contextId)).length > 10);
+});
+
+test("e2e 4: hostile host CSS cannot hide or shrink the widget (Shadow DOM isolation)", async () => {
+  await openHost("hostile.css.html");
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  const rect = await cdp.evaluate("(() => { const el = document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher'); const r = el.getBoundingClientRect(); return { w: r.width, h: r.height, display: getComputedStyle(el).display }; })()");
+  assert.ok(rect.w > 30 && rect.h > 30, `launcher must remain visible: ${JSON.stringify(rect)}`);
+  assert.notEqual(rect.display, "none");
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+  const { contextId } = await childFrameContextId(cdp, "embed=1");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", contextId)).includes("کافه آزمون"), 15000);
+  const panelRect = await cdp.evaluate("(() => { const r = document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.panel').getBoundingClientRect(); return { w: r.width, h: r.height, left: r.left, right: r.right }; })()");
+  assert.ok(panelRect.w > 250 && panelRect.h > 300, `panel must not be shrunk by host CSS: ${JSON.stringify(panelRect)}`);
+});
+
+test("e2e 5: mobile viewport 375x667 — panel fits viewport with safe-area sizing", async () => {
+  await openHost("mobile.html", { mobile: true });
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  const lrect = await cdp.evaluate("(() => { const r = document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; })()");
+  assert.ok(lrect.w > 40 && lrect.h >= 44, `launcher touch size: ${JSON.stringify(lrect)}`);
+  assert.ok(lrect.left >= 0 && lrect.right <= 376 && lrect.bottom <= 668, `launcher inside viewport: ${JSON.stringify(lrect)}`);
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+  const { contextId } = await childFrameContextId(cdp, "embed=1");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", contextId)).includes("کافه آزمون"), 15000);
+  const prect = await cdp.evaluate("(() => { const r = document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.panel').getBoundingClientRect(); const i = document.getElementById('ai-receptionist-host').shadowRoot.querySelector('iframe').getBoundingClientRect(); return { w: r.width, h: r.height, left: r.left, right: r.right, bottom: r.bottom, iw: i.width, ih: i.height }; })()");
+  assert.ok(prect.left >= -1 && prect.right <= 376 && prect.bottom <= 668, `panel overflow on mobile: ${JSON.stringify(prect)}`);
+  assert.ok(prect.w > 300 && prect.h > 350, `panel usable size on mobile: ${JSON.stringify(prect)}`);
+  assert.ok(prect.iw > 250 && prect.ih > 250);
+  await cdp.send("Emulation.clearDeviceMetricsOverride");
+});
+
+test("e2e 6: double loader + double init creates only one widget instance", async () => {
+  await openHost("double.html");
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  await sleep(800);
+  const counts = await cdp.evaluate("(() => { const hosts = document.querySelectorAll('#ai-receptionist-host'); const sr = hosts[0]?.shadowRoot; return { hosts: hosts.length, launchers: sr ? sr.querySelectorAll('.launcher').length : 0, iframes: sr ? sr.querySelectorAll('iframe').length : 0 }; })()");
+  assert.deepEqual(counts, { hosts: 1, launchers: 1, iframes: 0 });
+});
+
+test("e2e 7: unreachable widget server does not throw ReferenceError and renders no broken UI", async () => {
+  await openHost("bad-server.html");
+  await sleep(1200);
+  const res = await cdp.evaluate("({ host: !!document.getElementById('ai-receptionist-host'), errors: window.__errors || [] })");
+  assert.equal(res.host, false);
+  assert.ok(!res.errors.some((e: string) => /ReferenceError|AIReceptionist is not defined/.test(e)), `unexpected runtime error: ${JSON.stringify(res.errors)}`);
+  assert.equal(cdp.exceptions.filter((e) => e.includes("ReferenceError")).length, 0);
+});
+
+test("e2e 8: provider down shows friendly unavailable message without fake handoff and preserves input", async () => {
+  mockAi.state.failChat = true;
+  try {
+    await openHost("provider-down.html");
+    const ctx = await openWidgetAndChat("ساعات کاری کافه آزمون چیست؟");
+    await waitUntil(async () => {
+      const txt = await cdp.evaluate("document.body.innerText", ctx);
+      return txt.includes("در دسترس نیست") || txt.includes("موقتاً");
+    }, 20000);
+    const body = await cdp.evaluate("document.body.innerText", ctx);
+    assert.ok(body.includes("در دسترس نیست"));
+    assert.ok(!body.includes("به اپراتور ارجاع"), "provider failure must not show fake handoff banner");
+    const val = await cdp.evaluate("document.querySelector('textarea').value", ctx);
+    assert.equal(val, "ساعات کاری کافه آزمون چیست؟", "user input is preserved on provider failure");
+  } finally {
+    mockAi.state.failChat = false;
+  }
+});

@@ -1,0 +1,116 @@
+import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { isResponse, requireRole } from "@/lib/auth";
+import { parseJsonLimited, handleRouteError } from "@/lib/http";
+import { getPlatformSettings, savePlatformSettings } from "@/lib/config";
+import { writeAudit } from "@/lib/audit";
+
+export async function GET(req: Request) {
+  try {
+    const auth = await requireRole(req, ["super_admin"]);
+    if (isResponse(auth)) return auth;
+    const [settings, plans, providers] = await Promise.all([
+      getPlatformSettings(),
+      db.plan.findMany({ orderBy: { priceMonthly: "asc" }, select: { id: true, code: true, name: true, priceMonthly: true } }),
+      db.aiProvider.findMany({
+        orderBy: [{ isGlobal: "desc" }, { createdAt: "desc" }],
+        select: { id: true, name: true, type: true, model: true, isActive: true, isGlobal: true, tenant: { select: { name: true } } },
+        take: 200,
+      }),
+    ]);
+    return NextResponse.json({ settings, plans, providers });
+  } catch (e) {
+    return handleRouteError(e, "admin/settings GET");
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const auth = await requireRole(req, ["super_admin"]);
+    if (isResponse(auth)) return auth;
+    const body = await parseJsonLimited<any>(req, 32 * 1024);
+    const before = await getPlatformSettings();
+    const patch: any = {};
+    if (typeof body.platformName === "string" && body.platformName.trim()) patch.platformName = body.platformName.trim().slice(0, 100);
+    if (typeof body.supportEmail === "string") patch.supportEmail = body.supportEmail.trim().slice(0, 200);
+    if (typeof body.defaultAiProviderId === "string") {
+      if (body.defaultAiProviderId) {
+        const p = await db.aiProvider.findUnique({ where: { id: body.defaultAiProviderId }, select: { id: true, isGlobal: true, isActive: true } });
+        if (!p) return NextResponse.json({ error: "ارائه‌دهنده پیش‌فرض یافت نشد" }, { status: 400 });
+        if (!p.isActive) return NextResponse.json({ error: "ارائه‌دهنده پیش‌فرض غیرفعال است" }, { status: 400 });
+      }
+      patch.defaultAiProviderId = body.defaultAiProviderId;
+    }
+    if (typeof body.embeddingProviderId === "string") {
+      if (body.embeddingProviderId) {
+        const p = await db.aiProvider.findUnique({ where: { id: body.embeddingProviderId }, select: { id: true, isActive: true } });
+        if (!p || !p.isActive) return NextResponse.json({ error: "ارائه‌دهنده embedding یافت نشد یا غیرفعال است" }, { status: 400 });
+      }
+      patch.embeddingProviderId = body.embeddingProviderId;
+    }
+    if (typeof body.trialPlan === "string") {
+      const plan = await db.plan.findUnique({ where: { code: body.trialPlan } });
+      if (!plan) return NextResponse.json({ error: "پلن دوره آزمایشی نامعتبر است" }, { status: 400 });
+      patch.trialPlan = body.trialPlan;
+    }
+    if (typeof body.paymentInstructions === "string") patch.paymentInstructions = body.paymentInstructions.slice(0, 4000);
+    if (typeof body.basePromptAddendum === "string") patch.basePromptAddendum = body.basePromptAddendum.slice(0, 2000);
+    if (body.chatTimeoutMs !== undefined) {
+      const n = Number(body.chatTimeoutMs);
+      if (!Number.isFinite(n) || n < 3000 || n > 60000) return NextResponse.json({ error: "مهلت پاسخ بین ۳ تا ۶۰ ثانیه باشد" }, { status: 400 });
+      patch.chatTimeoutMs = Math.round(n);
+    }
+    if (body.retrievalThreshold !== undefined) {
+      const n = Number(body.retrievalThreshold);
+      if (!Number.isFinite(n) || n < 0.05 || n > 0.9) return NextResponse.json({ error: "آستانه بازیابی باید بین ۰.۰۵ تا ۰.۹ باشد" }, { status: 400 });
+      patch.retrievalThreshold = n;
+    }
+    if (body.widgetSessionTtlSec !== undefined) {
+      const n = Number(body.widgetSessionTtlSec);
+      if (!Number.isFinite(n) || n < 300 || n > 7200) return NextResponse.json({ error: "اعتبار نشست ویجت بین ۳۰۰ تا ۷۲۰۰ ثانیه است" }, { status: 400 });
+      patch.widgetSessionTtlSec = Math.round(n);
+    }
+    if (body.usdtRateOverride !== undefined) {
+      if (body.usdtRateOverride === null || body.usdtRateOverride === "") patch.usdtRateOverride = null;
+      else {
+        const n = Number(body.usdtRateOverride);
+        if (!Number.isFinite(n) || n <= 0) return NextResponse.json({ error: "نرخ USDT نامعتبر است" }, { status: 400 });
+        patch.usdtRateOverride = Math.round(n);
+      }
+    }
+    if (body.featureFlags && typeof body.featureFlags === "object") {
+      const flags: Record<string, boolean> = { ...before.featureFlags };
+      for (const k of Object.keys(flags)) if (typeof body.featureFlags[k] === "boolean") flags[k] = body.featureFlags[k];
+      for (const k of Object.keys(body.featureFlags)) if (typeof body.featureFlags[k] === "boolean" && !(k in flags)) flags[k] = body.featureFlags[k];
+      patch.featureFlags = flags;
+    }
+    if (body.limits && typeof body.limits === "object") {
+      const cur = { ...before.limits };
+      const bounds: Record<string, [number, number]> = {
+        maxUploadBytes: [1024 * 100, 50 * 1024 * 1024],
+        maxMessageLen: [200, 10000],
+        chatPerIpPerMin: [5, 600],
+        chatPerTenantPerMin: [20, 5000],
+        dailyTenantMessages: [50, 100000],
+        dailySessionMessages: [5, 2000],
+        dailyMessagesPerIp: [10, 5000],
+        newConversationsPerIpPerHour: [1, 200],
+      };
+      for (const k of Object.keys(bounds)) {
+        if (body.limits[k] !== undefined) {
+          const n = Number(body.limits[k]);
+          const [lo, hi] = bounds[k];
+          if (!Number.isFinite(n) || n < lo || n > hi) return NextResponse.json({ error: `مقدار ${k} نامعتبر است` }, { status: 400 });
+          cur[k] = Math.round(n);
+        }
+      }
+      patch.limits = cur;
+    }
+    await savePlatformSettings(patch);
+    const after = await getPlatformSettings();
+    await writeAudit({ req, actor: auth, action: "admin.settings_updated", targetType: "platform_settings", targetId: "global", before, after });
+    return NextResponse.json({ ok: true, settings: after });
+  } catch (e) {
+    return handleRouteError(e, "admin/settings PATCH");
+  }
+}

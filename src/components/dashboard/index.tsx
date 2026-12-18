@@ -15,7 +15,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   LayoutDashboard, BookOpen, MessagesSquare, UserPlus, Bot, BarChart3,
   CreditCard, Gift, Code2, Menu, LogOut, MessageSquare, ExternalLink,
-  Sparkles, ChevronLeft, Users, Plug, Lock, type LucideIcon,
+  Sparkles, ChevronLeft, Users, Plug, Lock, Bell, CalendarCheck, HelpCircle, Store, ShieldCheck, AlertTriangle, type LucideIcon,
 } from "lucide-react";
 import { BUSINESS_TYPE_LABELS, ROLE_LABELS } from "@/lib/format";
 import { getBusinessType } from "@/lib/business-types";
@@ -38,6 +38,7 @@ import { ReferralTab } from "./referral";
 import { WidgetTab } from "./widget";
 import { OperatorsTab } from "./operators";
 import { ChannelsTab } from "./channels";
+import { ProfileTab, BookingsTab, UnansweredTab, NotificationsTab, SecurityTab } from "./extras";
 
 interface NavItem {
   key: string;
@@ -51,13 +52,18 @@ const NAV: NavItem[] = [
   { key: "knowledge", label: "پایگاه دانش", icon: BookOpen, group: "اصلی" },
   { key: "conversations", label: "گفتگوها", icon: MessagesSquare, group: "اصلی" },
   { key: "leads", label: "لیدها", icon: UserPlus, group: "اصلی" },
-  { key: "operators", label: "اپراتورها", icon: Users, group: "team" },
+  { key: "bookings", label: "رزروها", icon: CalendarCheck, group: "اصلی" },
+  { key: "unanswered", label: "سوالات بی‌پاسخ", icon: HelpCircle, group: "اصلی" },
+  { key: "notifications", label: "اعلان‌ها", icon: Bell, group: "اصلی" },
+  { key: "operators", label: "تیم و اپراتورها", icon: Users, group: "team" },
+  { key: "profile", label: "پروفایل کسب‌وکار", icon: Store, group: "team" },
   { key: "agent", label: "تنظیم منشی", icon: Bot, group: "پیکربندی" },
   { key: "channels", label: "کانال‌ها", icon: Plug, group: "پیکربندی" },
   { key: "analytics", label: "تحلیل‌ها", icon: BarChart3, group: "پیکربندی" },
   { key: "billing", label: "اشتراک و صورتحساب", icon: CreditCard, group: "حساب" },
   { key: "referral", label: "معرفی و درآمد", icon: Gift, group: "حساب" },
   { key: "widget", label: "نصب ویجت", icon: Code2, group: "حساب" },
+  { key: "security", label: "امنیت حساب", icon: ShieldCheck, group: "حساب" },
 ];
 
 const TITLES: Record<string, { title: string; subtitle: string }> = {
@@ -65,6 +71,11 @@ const TITLES: Record<string, { title: string; subtitle: string }> = {
   knowledge: { title: "پایگاه دانش", subtitle: "مدیریت دانش منشی هوشمند" },
   conversations: { title: "گفتگوها", subtitle: "تاریخچه گفتگوهای مشتریان با منشی" },
   leads: { title: "لیدها", subtitle: "مدیریت سرنخ‌های فروش" },
+  bookings: { title: "رزروها و سفارش‌ها", subtitle: "مدیریت درخواست‌ها و تغییر وضعیت" },
+  unanswered: { title: "سوالات بی‌پاسخ", subtitle: "گزارش سوالاتی که منشی نتوانست پاسخ دهد" },
+  notifications: { title: "اعلان‌ها", subtitle: "لیدها، رزروها و رویدادهای مهم" },
+  profile: { title: "پروفایل کسب‌وکار", subtitle: "اطلاعات، لوگو، ساعات کاری و شبکه‌های اجتماعی" },
+  security: { title: "امنیت حساب", subtitle: "ورود دو مرحله‌ای و نشست‌های فعال" },
   operators: { title: "اپراتورها", subtitle: "مدیریت کاربران دسترسی‌دار به پنل" },
   agent: { title: "تنظیم منشی", subtitle: "پیکربندی شخصیت و رفتار منشی" },
   channels: { title: "اتصال کانال‌ها", subtitle: "اتصال منشی به اینستاگرام، واتساپ، تلگرام و وب‌سایت" },
@@ -264,6 +275,7 @@ export function DashboardView() {
         {/* Tab content */}
         <main className="flex-1 overflow-y-auto">
           <div className="container mx-auto px-4 lg:px-6 py-5 lg:py-6 max-w-7xl">
+            <Banners session={session} />
             <AnimatePresence mode="wait">
               <motion.div
                 key={tab}
@@ -276,6 +288,11 @@ export function DashboardView() {
                 {tab === "knowledge" && <KnowledgeTab tenantId={tenant.id} />}
                 {tab === "conversations" && <ConversationsTab tenantId={tenant.id} />}
                 {tab === "leads" && <LeadsTab tenantId={tenant.id} />}
+                {tab === "bookings" && <BookingsTab tenantId={tenant.id} />}
+                {tab === "unanswered" && <UnansweredTab tenantId={tenant.id} />}
+                {tab === "notifications" && <NotificationsTab tenantId={tenant.id} />}
+                {tab === "profile" && <ProfileTab tenantId={tenant.id} />}
+                {tab === "security" && <SecurityTab />}
                 {tab === "operators" && <OperatorsTab tenantId={tenant.id} />}
                 {tab === "agent" && <AgentTab tenantId={tenant.id} />}
                 {tab === "channels" && <ChannelsTab tenantId={tenant.id} />}
@@ -359,6 +376,51 @@ export function DashboardView() {
           </form>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+
+function Banners({ session }: { session: any }) {
+  const [announcements, setAnnouncements] = React.useState<any[]>([]);
+  const [dismissed, setDismissed] = React.useState<string[]>([]);
+  const [sending, setSending] = React.useState(false);
+  React.useEffect(() => {
+    api<any[]>("/api/announcements").then(setAnnouncements).catch(() => {});
+  }, []);
+  const resend = async () => {
+    setSending(true);
+    try {
+      const r = await api<{ message?: string }>("/api/auth/resend-verification", { method: "POST", body: JSON.stringify({}) });
+      toast.success(r.message || "ایمیل تأیید ارسال شد.");
+    } catch (e: any) { toast.error(e.message || "خطا در ارسال"); } finally { setSending(false); }
+  };
+  const stopImpersonation = async () => {
+    try {
+      await api("/api/admin/impersonate/stop", { method: "POST", body: JSON.stringify({}) });
+      window.location.reload();
+    } catch (e: any) { toast.error(e.message || "خطا"); }
+  };
+  return (
+    <div className="space-y-2 mb-4">
+      {session.impersonatedBy && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-700">
+          <span className="flex items-center gap-2"><ShieldCheck className="size-4" /> شما در حالت پشتیبانی (جعل هویت موقت با ثبت در audit log) وارد شده‌اید.</span>
+          <Button size="sm" variant="outline" onClick={stopImpersonation}>خروج از حالت پشتیبانی</Button>
+        </div>
+      )}
+      {session.emailVerified === false && (
+        <div className="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800">
+          <span className="flex items-center gap-2"><AlertTriangle className="size-4" /> ایمیل شما هنوز تأیید نشده است؛ دوره آزمایشی فعلی محدود به پلن Starter و ۱۴ روز است. پس از تأیید ایمیل، دوره آزمایشی کامل فعال می‌شود.</span>
+          <Button size="sm" variant="outline" onClick={resend} disabled={sending}>{sending ? "در حال ارسال…" : "ارسال مجدد ایمیل تأیید"}</Button>
+        </div>
+      )}
+      {announcements.filter((a) => !dismissed.includes(a.id)).map((a) => (
+        <div key={a.id} className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs flex items-start justify-between gap-3">
+          <div><strong>{a.title}</strong><div className="text-muted-foreground mt-0.5 whitespace-pre-wrap">{a.body}</div></div>
+          <button className="text-muted-foreground hover:text-foreground shrink-0" onClick={() => setDismissed((d) => [...d, a.id])}>بستن</button>
+        </div>
+      ))}
     </div>
   );
 }

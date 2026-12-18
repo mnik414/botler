@@ -6,6 +6,8 @@ import type { ChatMessage, RagSource } from "@/lib/types";
 import { toFa, timeAgo, formatDate, formatNumber, CONVO_STATUS } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -21,11 +23,13 @@ import { toast } from "sonner";
 import { motion } from "framer-motion";
 import {
   Search, Send, LogOut, Headphones, MessageSquare, Phone, Globe, Instagram,
-  CheckCircle2, AlertTriangle, Sparkles, User, Bot, ShieldAlert, Check, FileText, ChevronRight, UserPlus,
+  CheckCircle2, AlertTriangle, Sparkles, User, Bot, ShieldAlert, Check, FileText, ChevronRight, UserPlus, KeyRound,
 } from "lucide-react";
 
 interface ConvMessage extends ChatMessage {
   id: string;
+  deliveryStatus?: string;
+  deliveryError?: string;
 }
 
 type FilterKey = "all" | "handoff" | "ai" | "closed";
@@ -52,29 +56,47 @@ export function OperatorView() {
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState<FilterKey>("all");
   const [online, setOnline] = React.useState(true);
+  const [resolving, setResolving] = React.useState(false);
   const [answered, setAnswered] = React.useState<Record<string, boolean>>({});
   const [handledToday, setHandledToday] = React.useState(0);
+  const [pwOpen, setPwOpen] = React.useState(false);
+  const [curPw, setCurPw] = React.useState("");
+  const [newPw, setNewPw] = React.useState("");
+  const [pwBusy, setPwBusy] = React.useState(false);
+
+  async function changePassword() {
+    if (!curPw || newPw.length < 8) { toast.error("رمز جدید باید حداقل ۸ کاراکتر باشد"); return; }
+    setPwBusy(true);
+    try {
+      await api("/api/auth/change-password", { method: "POST", body: JSON.stringify({ currentPassword: curPw, newPassword: newPw }), skipAuthEvent: true });
+      toast.success("رمز عبور تغییر کرد.");
+      setPwOpen(false); setCurPw(""); setNewPw("");
+    } catch (e: any) { toast.error(e.message || "خطا در تغییر رمز"); } finally { setPwBusy(false); }
+  }
 
   const tenantName = session?.tenant?.name || "کسب‌وکار";
 
   // Load conversation list
-  const loadConversations = React.useCallback(async () => {
+  const loadConversations = React.useCallback(async (silent = false) => {
     if (!tenantId) return;
-    setLoadingList(true);
-    setListError(null);
+    if (!silent) setLoadingList(true);
     try {
       const data = await api<Conversation[]>(`/api/conversations?tenantId=${tenantId}`);
       setConversations(data);
+      setListError(null);
+      setOnline(true);
     } catch (e: any) {
-      setListError(e?.message || "خطا در دریافت گفتگوها");
-      toast.error("خطا در دریافت لیست گفتگوها");
+      setOnline(false);
+      if (!silent) { setListError(e?.message || "خطا در دریافت گفتگوها"); toast.error("خطا در دریافت لیست گفتگوها"); }
     } finally {
-      setLoadingList(false);
+      if (!silent) setLoadingList(false);
     }
   }, [tenantId]);
 
   React.useEffect(() => {
     loadConversations();
+    const t = setInterval(() => loadConversations(true), 4000);
+    return () => clearInterval(t);
   }, [loadConversations]);
 
   // Filtered + sorted list (handoff first, then recent)
@@ -108,28 +130,25 @@ export function OperatorView() {
     return { queued, avgConf, handledToday };
   }, [conversations, handledToday]);
 
-  // Load messages when selecting
-  React.useEffect(() => {
-    if (!selectedId) {
-      setMessages([]);
-      return;
+  // Load messages when selecting + poll for live customer messages
+  const loadMessages = React.useCallback(async (silent = false) => {
+    if (!selectedId) { setMessages([]); return; }
+    if (!silent) setLoadingMsg(true);
+    try {
+      const m = await api<ConvMessage[]>(`/api/conversations/${selectedId}/messages?tenantId=${tenantId}`);
+      setMessages(m);
+    } catch (e: any) {
+      if (!silent) toast.error(e?.message || "خطا در دریافت پیام‌ها");
+    } finally {
+      if (!silent) setLoadingMsg(false);
     }
-    let active = true;
-    setLoadingMsg(true);
-    api<ConvMessage[]>(`/api/conversations/${selectedId}/messages?tenantId=${tenantId}`)
-      .then((m) => {
-        if (active) setMessages(m);
-      })
-      .catch((e: any) => {
-        if (active) toast.error(e?.message || "خطا در دریافت پیام‌ها");
-      })
-      .finally(() => {
-        if (active) setLoadingMsg(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedId]);
+  }, [selectedId, tenantId]);
+  React.useEffect(() => {
+    loadMessages();
+    if (!selectedId) return;
+    const t = setInterval(() => loadMessages(true), 3000);
+    return () => clearInterval(t);
+  }, [selectedId, loadMessages]);
 
   // Auto-scroll to bottom on new messages
   const msgScrollRef = React.useRef<HTMLDivElement>(null);
@@ -143,32 +162,38 @@ export function OperatorView() {
     const text = reply.trim();
     if (!text || !selectedId || sending) return;
     setSending(true);
-    // Optimistic add
-    const tempId = "tmp-" + Date.now();
-    const optimistic: ConvMessage = {
-      id: tempId,
-      role: "operator",
-      content: text,
-      createdAt: new Date().toISOString(),
-    };
-    setMessages((m) => [...m, optimistic]);
     setReply("");
     try {
-      await api("/api/conversations", {
+      const msg = await api<ConvMessage>("/api/conversations", {
         method: "POST",
-        body: JSON.stringify({ conversationId: selectedId, content: text, tenantId, operatorName: session?.name }),
+        body: JSON.stringify({ conversationId: selectedId, content: text, tenantId }),
       });
-      setAnswered((a) => ({ ...a, [selectedId]: true }));
-      setHandledToday((n) => n + 1);
-      toast.success("پاسخ ارسال شد");
-      // Refresh list to update counts
-      loadConversations();
+      setMessages((m) => [...m, msg]);
+      if (msg.deliveryStatus === "delivered") {
+        setAnswered((a) => ({ ...a, [selectedId]: true }));
+        setHandledToday((n) => n + 1);
+        toast.success(selected?.channel === "widget" || selected?.channel === "website" ? "پاسخ در ویجت مشتری نمایش داده شد." : "پاسخ با موفقیت به کانال ارسال شد.");
+      } else {
+        toast.error(`ارسال ناموفق: ${msg.deliveryError || "خطای کانال"}`);
+      }
+      loadConversations(true);
     } catch (e: any) {
       toast.error(e?.message || "خطا در ارسال پاسخ");
-      setMessages((m) => m.filter((x) => x.id !== tempId));
+      setReply(text);
     } finally {
       setSending(false);
     }
+  }
+
+  async function resolveConversation(status: string) {
+    if (!selectedId) return;
+    setResolving(true);
+    try {
+      await api(`/api/conversations/${selectedId}`, { method: "PATCH", body: JSON.stringify({ tenantId, status }) });
+      toast.success(status === "closed" ? "گفتگو حل و بسته شد." : status === "ai" ? "گفتگو به منشی بازگردانده شد." : "وضعیت به‌روزرسانی شد.");
+      await loadConversations(true);
+      await loadMessages(true);
+    } catch (e: any) { toast.error(e?.message || "خطا"); } finally { setResolving(false); }
   }
 
   function markAnswered() {
@@ -231,7 +256,7 @@ export function OperatorView() {
               onClick={() => setOnline((o) => !o)}
             >
               <span className={`size-2 rounded-full ${online ? "bg-emerald-500 animate-pulse" : "bg-zinc-400"}`} />
-              <span className="text-xs">{online ? "آنلاین (محلی)" : "آفلاین (محلی)"}</span>
+              <span className="text-xs">{online ? "همگام‌سازی زنده فعال" : "قطع ارتباط — تلاش مجدد"}</span>
             </Button>
 
             <DropdownMenu>
@@ -251,6 +276,10 @@ export function OperatorView() {
                     <span className="text-xs text-muted-foreground font-mono">{session.email}</span>
                   </div>
                 </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => { setPwOpen(true); setCurPw(""); setNewPw(""); }}>
+                  <KeyRound className="size-4" /> تغییر رمز عبور
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={logout} className="text-destructive gap-2">
                   <LogOut className="size-4" />
@@ -359,6 +388,9 @@ export function OperatorView() {
                           <UserPlus className="size-2.5" />
                         </span>
                       )}
+                      {((c as any).operatorUnread || 0) > 0 && (
+                        <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[9px]">{(c as any).operatorUnread}</span>
+                      )}
                       <span className="text-[10px] text-muted-foreground mr-auto font-mono">
                         {toFa(c.messageCount)} پیام
                       </span>
@@ -421,6 +453,12 @@ export function OperatorView() {
                       <Badge variant="secondary" className="text-[10px] gap-0.5">
                         <UserPlus className="size-2.5" /> لید
                       </Badge>
+                    )}
+                    {selected.status === "handoff" && (
+                      <>
+                        <Button size="sm" variant="outline" className="h-7 text-xs" disabled={resolving} onClick={() => resolveConversation("ai")}>بازگشت به منشی</Button>
+                        <Button size="sm" className="h-7 text-xs gap-1" disabled={resolving} onClick={() => resolveConversation("closed")}><CheckCircle2 className="size-3" /> حل شد</Button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -513,6 +551,22 @@ export function OperatorView() {
           )}
         </main>
       </div>
+      <Dialog open={pwOpen} onOpenChange={setPwOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>تغییر رمز عبور</DialogTitle>
+            <DialogDescription>رمز عبور فعلی و جدید (حداقل ۸ کاراکتر) را وارد کنید.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5"><Label>رمز عبور فعلی</Label><Input dir="ltr" type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label>رمز عبور جدید</Label><Input dir="ltr" type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} /></div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPwOpen(false)}>انصراف</Button>
+            <Button onClick={changePassword} disabled={pwBusy}>{pwBusy ? "در حال تغییر…" : "تغییر رمز"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -541,6 +595,7 @@ function ChannelIcon({ channel }: { channel: string }) {
 }
 
 function MessageBubble({ msg }: { msg: ConvMessage }) {
+  const deliveryLabel = msg.role === "operator" ? (msg.deliveryStatus === "delivered" ? "تحویل‌شده" : msg.deliveryStatus === "failed" ? `ارسال ناموفق${msg.deliveryError ? ": " + msg.deliveryError.slice(0, 60) : ""}` : "") : "";
   const isUser = msg.role === "user";
   const isAssistant = msg.role === "assistant";
   const isOperator = msg.role === "operator";
@@ -592,10 +647,15 @@ function MessageBubble({ msg }: { msg: ConvMessage }) {
               </span>
             )}
             {isOperator && (
-              <span className="inline-flex items-center gap-0.5">
-                <Headphones className="size-2.5" />
-                اپراتور
-              </span>
+              <>
+                <span className="inline-flex items-center gap-0.5">
+                  <Headphones className="size-2.5" />
+                  اپراتور
+                </span>
+                {deliveryLabel && (
+                  <span className={msg.deliveryStatus === "delivered" ? "text-emerald-600" : "text-rose-600"}>{deliveryLabel}</span>
+                )}
+              </>
             )}
             {isUser && (
               <span className="inline-flex items-center gap-0.5">

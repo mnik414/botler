@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
+import { parseJsonLimited } from "@/lib/http";
 import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
+import { writeAudit } from "@/lib/audit";
+import { handleRouteError } from "@/lib/http";
 import { isResponse, requireTenantOwner } from "@/lib/auth";
 
 const ALLOWED_ROLES = ["operator", "business_owner"];
@@ -25,7 +28,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireTenantOwner(req, id);
   if (isResponse(auth)) return auth;
 
-  const body = await req.json().catch(() => null);
+  const body = await parseJsonLimited<any>(req, 64 * 1024).catch(() => null);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
@@ -60,9 +63,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       passwordHash,
       role,
       tenantId: auth.tenantId,
+      emailVerifiedAt: new Date(),
     },
     select: { id: true, email: true, name: true, role: true, createdAt: true },
   });
+  await writeAudit({ req, actor: auth, tenantId: auth.tenantId, action: "owner.team_member_created", targetType: "user", targetId: user.id, after: { email: user.email, role: user.role } });
   return NextResponse.json(user, { status: 201 });
 }
 
@@ -91,8 +96,64 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       return true;
     });
     if (!removed) return NextResponse.json({ error: "نمی‌توان آخرین صاحب کسب‌وکار را حذف کرد" }, { status: 400 });
+    await writeAudit({ req, actor: auth, tenantId: auth.tenantId, action: "owner.team_member_deleted", targetType: "user", targetId: userId, before: { email: target.email, role: target.role } });
     return NextResponse.json({ ok: true });
   }
   await db.user.delete({ where: { id: userId } });
+  await writeAudit({ req, actor: auth, tenantId: auth.tenantId, action: "owner.team_member_deleted", targetType: "user", targetId: userId, before: { email: target.email, role: target.role } });
   return NextResponse.json({ ok: true });
+}
+
+// PATCH /api/tenants/[id]/operators — update role/name or reset password for a team member.
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const auth = await requireTenantOwner(req, id);
+    if (isResponse(auth)) return auth;
+    const body = await (await import("@/lib/http")).parseJsonLimited<any>(req, 16 * 1024);
+    const { userId, name, role, password } = body;
+    if (typeof userId !== "string" || !userId) return NextResponse.json({ error: "userId الزامی است" }, { status: 400 });
+    const target = await db.user.findFirst({ where: { id: userId, tenantId: auth.tenantId, deletedAt: null } });
+    if (!target) return NextResponse.json({ error: "کاربر یافت نشد" }, { status: 404 });
+    const isAdmin = auth.user.role === "super_admin";
+    if ((target.role === "business_owner" || role === "business_owner") && !isAdmin) {
+      return NextResponse.json({ error: "تغییر حساب صاحب کسب‌وکار فقط توسط مدیر پلتفرم امکان‌پذیر است" }, { status: 403 });
+    }
+    const data: any = {};
+    if (typeof name === "string" && name.trim()) data.name = name.trim().slice(0, 200);
+    if (typeof role === "string") {
+      if (!ALLOWED_ROLES.includes(role)) return NextResponse.json({ error: "نقش نامعتبر است" }, { status: 400 });
+      if (role !== target.role) {
+        if (target.role === "business_owner") {
+          const owners = await db.user.count({ where: { tenantId: auth.tenantId, role: "business_owner", deletedAt: null } });
+          if (owners <= 1) return NextResponse.json({ error: "نمی‌توان نقش آخرین صاحب کسب‌وکار را تغییر داد" }, { status: 400 });
+        }
+        data.role = role;
+        data.tokenVersion = { increment: 1 };
+      }
+    }
+    if (typeof password === "string" && password) {
+      if (password.length < 8) return NextResponse.json({ error: "رمز عبور باید حداقل ۸ کاراکتر باشد" }, { status: 400 });
+      data.passwordHash = await bcrypt.hash(password, 12);
+      data.tokenVersion = { increment: 1 };
+    }
+    if (Object.keys(data).length === 0) return NextResponse.json({ error: "تغییری ارسال نشد" }, { status: 400 });
+    if (data.tokenVersion) {
+      await db.authSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    }
+    const updated = await db.user.update({
+      where: { id: userId },
+      data,
+      select: { id: true, email: true, name: true, role: true, createdAt: true },
+    });
+    await writeAudit({
+      req, actor: auth, tenantId: auth.tenantId,
+      action: "owner.team_member_updated", targetType: "user", targetId: userId,
+      before: { name: target.name, role: target.role }, after: { name: updated.name, role: updated.role, passwordReset: !!data.passwordHash },
+    });
+    return NextResponse.json(updated);
+  } catch (e: any) {
+    if (e instanceof (await import("@/lib/http")).HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+    return (await import("@/lib/http")).handleRouteError(e, "operators PATCH");
+  }
 }

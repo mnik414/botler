@@ -1,106 +1,93 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { isResponse, requireRole } from "@/lib/auth";
+import { handleRouteError } from "@/lib/http";
+import { effectiveTenantStatus } from "@/lib/tenant-status";
+import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 
 export async function GET(req: Request) {
-  const auth = await requireRole(req, ["super_admin"]);
-  if (isResponse(auth)) return auth;
+  try {
+    const auth = await requireRole(req, ["super_admin"]);
+    if (isResponse(auth)) return auth;
+    const since30 = new Date(Date.now() - 30 * 86400000);
+    const [tenants, plans, users, conversations, leads, tokensByTenant, tokenAgg, invoices, revenueAgg, internalLeads, recentConversations, unanswered] = await Promise.all([
+      db.tenant.findMany({ include: { plan: true, subscription: true } }),
+      db.plan.findMany(),
+      db.user.count({ where: { deletedAt: null } }),
+      db.conversation.count(),
+      db.lead.count(),
+      db.tokenUsageLog.groupBy({ by: ["tenantId"], _sum: { tokens: true } }),
+      db.tokenUsageLog.aggregate({ _sum: { tokens: true } }),
+      db.invoice.findMany({ where: { status: "paid", createdAt: { gte: since30 } }, select: { amount: true, createdAt: true } }),
+      db.invoice.aggregate({ where: { status: "paid" }, _sum: { amount: true } }),
+      db.internalLead.count(),
+      db.conversation.findMany({ where: { createdAt: { gte: since30 } }, select: { createdAt: true } }),
+      db.unansweredQuestion.count({ where: { resolvedAt: null } }),
+    ]);
+    const tokensMap = new Map(tokensByTenant.map((t) => [t.tenantId, t._sum.tokens || 0]));
+    const now = new Date();
+    const localKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const revenueByDay = new Map<string, number>();
+    for (const inv of invoices) {
+      const key = localKey(inv.createdAt);
+      revenueByDay.set(key, (revenueByDay.get(key) || 0) + inv.amount);
+    }
+    const conversationsByDay = new Map<string, number>();
+    for (const c of recentConversations) {
+      const key = localKey(c.createdAt);
+      conversationsByDay.set(key, (conversationsByDay.get(key) || 0) + 1);
+    }
+    const last30 = Array.from({ length: 30 }, (_, i) => {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (29 - i), 12);
+      const key = localKey(d);
+      return { date: key, revenue: revenueByDay.get(key) || 0, conversations: conversationsByDay.get(key) || 0 };
+    });
 
-  const since30 = new Date(Date.now() - 30 * 86400000);
+    const enriched = tenants.map((t) => ({ ...t, effectiveStatus: effectiveTenantStatus(t, t.subscription) }));
+    const liveTenants = enriched.filter((t) => t.effectiveStatus !== "deleted" && t.slug !== BOTLER_TENANT_SLUG);
+    // MRR counts only paid/active subscriptions of non-suspended, non-deleted workspaces.
+    const payingTenants = enriched.filter((t) => t.effectiveStatus === "active" && t.subscription?.status === "active");
+    const byPlan = plans.map((p) => {
+      const count = payingTenants.filter((t) => t.planId === p.id).length;
+      return { plan: p.name, code: p.code, count, revenue: count * p.priceMonthly };
+    });
+    const topTenants = payingTenants
+      .map((t) => ({
+        id: t.id, name: t.name, slug: t.slug, plan: t.plan?.name, status: t.effectiveStatus, createdAt: t.createdAt,
+        mrr: t.plan?.priceMonthly || 0, tokens: tokensMap.get(t.id) || 0,
+      }))
+      .sort((a, b) => b.mrr - a.mrr)
+      .slice(0, 8);
 
-  const [
-    tenants,
-    plans,
-    users,
-    conversations,
-    leads,
-    tokensByTenant,
-    tokenAgg,
-    invoices,
-    revenueAgg,
-    internalLeads,
-    recentConversations,
-  ] = await Promise.all([
-    db.tenant.findMany({ include: { plan: true, subscription: true } }),
-    db.plan.findMany(),
-    db.user.count(),
-    db.conversation.count(),
-    db.lead.count(),
-    // Aggregate token usage per tenant instead of loading every log row.
-    db.tokenUsageLog.groupBy({ by: ["tenantId"], _sum: { tokens: true } }),
-    db.tokenUsageLog.aggregate({ _sum: { tokens: true } }),
-    // Only the last 30 days are needed for the trend.
-    db.invoice.findMany({
-      where: { status: "paid", createdAt: { gte: since30 } },
-      select: { amount: true, createdAt: true },
-    }),
-    db.invoice.aggregate({ where: { status: "paid" }, _sum: { amount: true } }),
-    db.internalLead.count(),
-    // Bounded to the trend window (one row per conversation).
-    db.conversation.findMany({ where: { createdAt: { gte: since30 } }, select: { createdAt: true } }),
-  ]);
+    const countByStatus: Record<string, number> = {};
+    for (const t of liveTenants) countByStatus[t.effectiveStatus] = (countByStatus[t.effectiveStatus] || 0) + 1;
 
-  const tokensMap = new Map(tokensByTenant.map((t) => [t.tenantId, t._sum.tokens || 0]));
-
-  const now = new Date();
-  const revenueByDay = new Map<string, number>();
-  for (const inv of invoices) {
-    const key = inv.createdAt.toISOString().slice(0, 10);
-    revenueByDay.set(key, (revenueByDay.get(key) || 0) + inv.amount);
+    return NextResponse.json({
+      kpis: {
+        totalTenants: liveTenants.length,
+        activeTenants: liveTenants.filter((t) => t.effectiveStatus === "active" || t.effectiveStatus === "trial").length,
+        payingTenants: payingTenants.length,
+        trialTenants: countByStatus["trial"] || 0,
+        suspendedTenants: liveTenants.filter((t) => t.effectiveStatus === "suspended").length,
+        totalUsers: users,
+        totalConversations: conversations,
+        totalLeads: leads,
+        totalInternalLeads: internalLeads,
+        mrr: payingTenants.reduce((s, t) => s + (t.plan?.priceMonthly || 0), 0),
+        totalRevenue: revenueAgg._sum.amount || 0,
+        totalTokens: tokenAgg._sum.tokens || 0,
+        unansweredCount: unanswered,
+        tenantsByStatus: countByStatus,
+      },
+      plans: byPlan,
+      topTenants,
+      revenueTrend: last30,
+      tokenUsageByTenant: liveTenants
+        .map((t) => ({ id: t.id, name: t.name, tokens: tokensMap.get(t.id) || 0 }))
+        .sort((a, b) => b.tokens - a.tokens)
+        .slice(0, 10),
+    });
+  } catch (e) {
+    return handleRouteError(e, "admin/stats");
   }
-  const conversationsByDay = new Map<string, number>();
-  for (const c of recentConversations) {
-    const key = c.createdAt.toISOString().slice(0, 10);
-    conversationsByDay.set(key, (conversationsByDay.get(key) || 0) + 1);
-  }
-  const last30 = Array.from({ length: 30 }, (_, i) => {
-    const d = new Date(now.getTime() - (29 - i) * 86400000);
-    const key = d.toISOString().slice(0, 10);
-    return { date: key, revenue: revenueByDay.get(key) || 0, conversations: conversationsByDay.get(key) || 0 };
-  });
-
-  // MRR counts only paid/active subscriptions — trials and suspended workspaces
-  // are not revenue.
-  const payingTenants = tenants.filter(
-    (t) => t.subscription?.status === "active" && t.status !== "suspended"
-  );
-  const byPlan = plans.map((p) => {
-    const count = payingTenants.filter((t) => t.planId === p.id).length;
-    return { plan: p.name, code: p.code, count, revenue: count * p.priceMonthly };
-  });
-
-  const topTenants = payingTenants
-    .map((t) => ({
-      id: t.id,
-      name: t.name,
-      slug: t.slug,
-      plan: t.plan?.name,
-      status: t.status,
-      createdAt: t.createdAt,
-      mrr: t.plan?.priceMonthly || 0,
-      tokens: tokensMap.get(t.id) || 0,
-    }))
-    .sort((a, b) => b.mrr - a.mrr)
-    .slice(0, 8);
-
-  return NextResponse.json({
-    kpis: {
-      totalTenants: tenants.length,
-      activeTenants: tenants.filter((t) => t.status === "active").length,
-      totalUsers: users,
-      totalConversations: conversations,
-      totalLeads: leads,
-      totalInternalLeads: internalLeads,
-      mrr: payingTenants.reduce((s, t) => s + (t.plan?.priceMonthly || 0), 0),
-      totalRevenue: revenueAgg._sum.amount || 0,
-      totalTokens: tokenAgg._sum.tokens || 0,
-    },
-    plans: byPlan,
-    topTenants,
-    revenueTrend: last30,
-    tokenUsageByTenant: tenants
-      .map((t) => ({ id: t.id, name: t.name, tokens: tokensMap.get(t.id) || 0 }))
-      .sort((a, b) => b.tokens - a.tokens)
-      .slice(0, 10),
-  });
 }

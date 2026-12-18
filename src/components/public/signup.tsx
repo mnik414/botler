@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useApp } from "@/store/app-store";
 import { api, type Plan, type Session } from "@/lib/api-client";
 import { BUSINESS_TYPES, getBusinessType } from "@/lib/business-types";
+import { SELF_SERVE_PLANS } from "@/lib/plans";
 import { toFa, toEn, formatToman, formatCompact } from "@/lib/format";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -116,7 +117,7 @@ export function SignupPage() {
           api<Plan[]>("/api/plans"),
           api<{ rate: number; source: string }>("/api/billing/usdt-rate").catch(() => null),
         ]);
-        const selfServe = planData.filter((p) => ["starter", "growth", "business"].includes(p.code));
+        const selfServe = planData.filter((p) => (SELF_SERVE_PLANS as readonly string[]).includes(p.code));
         setPlans(selfServe.length ? selfServe : planData);
         if (rateData) setUsdtRate(rateData.rate);
       } catch {

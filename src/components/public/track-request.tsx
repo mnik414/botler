@@ -62,6 +62,10 @@ const CHANNEL_LABELS: Record<string, string> = {
   widget: "ویجت",
   instagram: "اینستاگرام",
   whatsapp: "واتساپ",
+  telegram: "تلگرام",
+  bale: "بله",
+  tiktok: "تیک‌تاک",
+  airbnb: "Airbnb",
   voice: "تماس صوتی",
 };
 

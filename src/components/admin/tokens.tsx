@@ -14,12 +14,6 @@ import {
 } from "recharts";
 import { Cpu, Zap, TrendingUp, Bot } from "lucide-react";
 
-const MODELS = [
-  { code: "glm-4.6", name: "GLM-4.6", tier: "پیشرفته", desc: "بهترین کیفیت برای گفتگوهای پیچیده و استدلال چندمرحله‌ای. مصرف توکن بالا.", color: "#10b981" },
-  { code: "glm-4.5", name: "GLM-4.5", tier: "متوسط", desc: "تعادل کیفیت و هزینه. مناسب اکثر کسب‌وکارها.", color: "#14b8a6" },
-  { code: "glm-4-flash", name: "GLM-4-Flash", tier: "اقتصادی", desc: "سریع و کم‌هزینه. مناسب پاسخ‌های کوتاه و پرتکرار.", color: "#f59e0b" },
-];
-
 export function AdminTokens() {
   const { data, loading, error, reload } = useAsync<AdminStats>(() => api("/api/admin/stats"), []);
 
@@ -75,32 +69,11 @@ export function AdminTokens() {
       </SectionCard>
 
       {/* AI Model management */}
-      <SectionCard title="مدیریت مدل‌های هوش مصنوعی" description="مدل‌های موجود در پلتفرم و هزینه توکن">
-        <div className="grid gap-3 md:grid-cols-3">
-          {MODELS.map((m) => (
-            <Card key={m.code} className="p-4 gap-0 relative overflow-hidden">
-              <div className="absolute inset-x-0 top-0 h-1" style={{ background: m.color }} />
-              <div className="flex items-start justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <div className="size-9 rounded-lg grid place-items-center text-white" style={{ background: m.color }}>
-                    <Bot className="size-4" />
-                  </div>
-                  <div>
-                    <div className="font-semibold text-sm">{m.name}</div>
-                    <div className="text-[11px] text-muted-foreground font-mono">{m.code}</div>
-                  </div>
-                </div>
-                <Badge variant="outline" className="text-[10px]">{m.tier}</Badge>
-              </div>
-              <p className="text-xs text-muted-foreground leading-5">{m.desc}</p>
-            </Card>
-          ))}
-        </div>
-        <div className="mt-4 p-3 rounded-lg bg-muted/40 text-xs text-muted-foreground leading-6">
-          <strong className="text-foreground">نکته مدیریت توکن:</strong> هزینه توکن بر اساس مدل انتخابی هر کسب‌وکار
-          محاسبه می‌شود. GLM-4-Flash برای پاسخ‌های پرتکرار و ساده پیشنهاد می‌شود تا سهمیه ماهانه بهینه‌تر مصرف شود.
-          مدل‌های پیشرفته برای گفتگوهای فروش و استدلال پیچیده مناسب‌ترند. هر کسب‌وکار می‌تواند مدل را از پنل
-          خود تغییر دهد.
+      <SectionCard title="مدل‌های هوش مصنوعی" description="مدل هر کسب‌وکار از ارائه‌دهنده انتخاب‌شده تعیین می‌شود">
+        <div className="p-3 rounded-lg bg-muted/40 text-xs text-muted-foreground leading-6">
+          <strong className="text-foreground">نکته مدیریت توکن:</strong> مدل و ارائه‌دهنده هر کسب‌وکار در بخش «تنظیم منشی» و از میان ارائه‌دهنده‌های تأییدشده یا اختصاصی خود کسب‌وکار انتخاب می‌شود و
+          هر توکن مصرف‌شده با نام مدل واقعیِ پاسخ‌دهنده در TokenUsageLog ثبت می‌گردد. قیمت‌گذاری توکنی جداگانه‌ای در صورتحساب فعلی وجود ندارد؛
+          سقف توکن ماهانه هر پلن به‌صورت سخت اعمال می‌شود. جزئیات سلامت و خطای هر ارائه‌دهنده در «سلامت سیستم» و «موتور هوش مصنوعی» قابل مشاهده است.
         </div>
       </SectionCard>
 

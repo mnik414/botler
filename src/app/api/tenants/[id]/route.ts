@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getAuthUser, isResponse, requireTenantOwner } from "@/lib/auth";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { parseJsonLimited, handleRouteError } from "@/lib/http";
+import { parseAllowedDomains, parseWidgetSettings, mergeWidgetSettings, normalizeDomainList, parseJsonObject } from "@/lib/tenant-settings";
+import { writeAudit } from "@/lib/audit";
+import { addDays } from "@/lib/date";
+import { effectiveTenantStatus } from "@/lib/tenant-status";
+import { getRetrievalMode } from "@/lib/rag";
 
 const PUBLIC_SELECT = {
   id: true,
@@ -12,76 +18,159 @@ const PUBLIC_SELECT = {
   category: true,
   accentColor: true,
   logoUrl: true,
-  website: true,
-  instagram: true,
-  whatsapp: true,
   phone: true,
   address: true,
-  status: true,
-  createdAt: true,
+  instagram: true,
+  hours: true,
+  language: true,
 } as const;
 
-// Returns public business info to anonymous callers; full (minus secrets/users)
-// info to members of the tenant or super admins.
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+  try {
+    const { id } = await params;
+    const user = await getAuthUser(req);
+    const isOwner = !!user && (user.role === "super_admin" || (user.role === "business_owner" && user.tenantId === id));
 
-  const user = await getAuthUser(req);
-  // Plan/subscription details are owner-level; operators get the public projection.
-  const isOwner = !!user && (user.role === "super_admin" || (user.role === "business_owner" && user.tenantId === id));
+    if (isOwner) {
+      const tenant = await db.tenant.findUnique({
+        where: { id },
+        select: {
+          ...PUBLIC_SELECT,
+          website: true,
+          whatsapp: true,
+          socialJson: true,
+          allowedDomainsJson: true,
+          widgetSettingsJson: true,
+          status: true,
+          deletedAt: true,
+          requestedPlanCode: true,
+          createdAt: true,
+          plan: true,
+          subscription: { include: { plan: true } },
+          agent: { select: { id: true, name: true, greetingMessage: true, voiceEnabled: true, model: true, modelOverride: true, aiProviderId: true } },
+          widgetInstalls: { orderBy: { lastSeenAt: 'desc' }, take: 5 },
+        },
+      });
+      if (!tenant) return NextResponse.json({ error: "not found" }, { status: 404 });
+      const base = parseAllowedDomains(tenant.allowedDomainsJson);
+      const retrievalMode = await getRetrievalMode(id).catch(() => "lexical" as const);
+      const { allowedDomainsJson, widgetSettingsJson, socialJson, ...rest } = tenant;
+      return NextResponse.json({
+        ...rest,
+        allowedDomains: base,
+        widgetSettings: parseWidgetSettings(widgetSettingsJson),
+        social: parseJsonObject(socialJson),
+        effectiveStatus: effectiveTenantStatus(tenant, tenant.subscription),
+        retrievalMode,
+      });
+    }
 
-  if (isOwner) {
-    const tenant = await db.tenant.findUnique({
-      where: { id },
-      select: {
-        ...PUBLIC_SELECT,
-        plan: true,
-        subscription: { include: { plan: true } },
-        agent: { select: { id: true, name: true, greetingMessage: true, voiceEnabled: true } },
-      },
-    });
-    if (!tenant) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(tenant);
+    const limit = await rateLimit(`tenant-public:${clientIp(req)}`, 120, 60_000);
+    if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
+    const tenant = await db.tenant.findUnique({ where: { id }, select: { ...PUBLIC_SELECT, status: true, deletedAt: true } });
+    if (!tenant || tenant.deletedAt || tenant.status === "deleted" || tenant.status === "suspended") {
+      return NextResponse.json({ error: "کسب‌وکار یافت نشد" }, { status: 404 });
+    }
+    const { status: _s, deletedAt: _d, ...publicTenant } = tenant;
+    return NextResponse.json(publicTenant);
+  } catch (e) {
+    return handleRouteError(e, "tenants/[id] GET");
   }
-
-  const limit = await rateLimit(`tenant-public:${clientIp(req)}`, 120, 60_000);
-  if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
-
-  const tenant = await db.tenant.findUnique({ where: { id }, select: PUBLIC_SELECT });
-  if (!tenant) return NextResponse.json({ error: "not found" }, { status: 404 });
-  return NextResponse.json(tenant);
 }
 
-// PATCH /api/tenants/[id] — owner (or super admin) updates business profile
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const auth = await requireTenantOwner(req, id);
-  if (isResponse(auth)) return auth;
+  try {
+    const { id } = await params;
+    const auth = await requireTenantOwner(req, id);
+    if (isResponse(auth)) return auth;
+    const body = await parseJsonLimited<any>(req, 900_000);
+    const existing = await db.tenant.findUnique({ where: { id } });
+    if (!existing) return NextResponse.json({ error: "کسب‌وکار یافت نشد" }, { status: 404 });
+    const isAdmin = auth.user.role === "super_admin";
+    const data: any = {};
+    const stringFields = ["name", "description", "phone", "address", "instagram", "website", "whatsapp", "category", "hours", "language"];
+    for (const k of stringFields) {
+      if (typeof body[k] === "string") data[k] = body[k].trim().slice(0, k === "description" ? 3000 : 500);
+    }
+    if (typeof body.name === "string" && !data.name) return NextResponse.json({ error: "نام کسب‌وکار الزامی است" }, { status: 400 });
+    if (typeof body.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(body.accentColor)) data.accentColor = body.accentColor;
+    if (typeof body.logoUrl === "string") {
+      const v = body.logoUrl.trim();
+      if (v && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && !/^https:\/\/[^\s"'<>]+$/i.test(v)) {
+        return NextResponse.json({ error: "آدرس لوگو نامعتبر است" }, { status: 400 });
+      }
+      if (v.length > 800_000) return NextResponse.json({ error: "حجم لوگو بیش از حد مجاز است" }, { status: 400 });
+      data.logoUrl = v;
+    }
+    if (body.social && typeof body.social === "object" && !Array.isArray(body.social)) {
+      const clean: Record<string, string> = {};
+      for (const [k, v] of Object.entries(body.social).slice(0, 10)) {
+        if (typeof v === "string" && /^[a-zA-Z0-9_]+$/.test(k)) clean[k] = v.slice(0, 300);
+      }
+      data.socialJson = JSON.stringify(clean);
+    }
+    if (body.allowedDomains !== undefined) {
+      const domains = normalizeDomainList(body.allowedDomains);
+      const rawCount = Array.isArray(body.allowedDomains) ? body.allowedDomains.length : String(body.allowedDomains || "").split(/[\n,]/).filter((s: string) => s.trim()).length;
+      if (rawCount > domains.length) return NextResponse.json({ error: "برخی دامنه‌ها نامعتبر هستند. قالب: example.com یا *.example.com" }, { status: 400 });
+      data.allowedDomainsJson = JSON.stringify(domains);
+    }
+    if (body.widgetSettings && typeof body.widgetSettings === "object") {
+      data.widgetSettingsJson = JSON.stringify(mergeWidgetSettings(existing.widgetSettingsJson, body.widgetSettings));
+    }
+    if (typeof body.agentId === "string") { /* ignored */ }
 
-  const body = await req.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
-  }
+    if (isAdmin) {
+      if (typeof body.status === "string") {
+        if (!["active", "suspended", "trial"].includes(body.status)) return NextResponse.json({ error: "وضعیت نامعتبر است" }, { status: 400 });
+        data.status = body.status;
+        data.deletedAt = null;
+      }
+      if (body.deleted === true) { data.status = "deleted"; data.deletedAt = new Date(); }
+      if (body.deleted === false) { data.status = "active"; data.deletedAt = null; }
+      if (body.planId !== undefined) {
+        if (!body.planId) return NextResponse.json({ error: "planId نامعتبر است" }, { status: 400 });
+        const plan = await db.plan.findUnique({ where: { id: body.planId } });
+        if (!plan) return NextResponse.json({ error: "پلن یافت نشد" }, { status: 400 });
+        data.planId = plan.id;
+        await db.subscription.upsert({
+          where: { tenantId: id },
+          create: { tenantId: id, planId: plan.id, status: "trial", renewsAt: addDays(new Date(), 14) },
+          update: { planId: plan.id },
+        });
+      }
+      if (typeof body.extendTrialDays === "number" && body.extendTrialDays > 0 && body.extendTrialDays <= 365) {
+        const days = Math.round(body.extendTrialDays);
+        const targetPlanId = data.planId || existing.planId;
+        await db.subscription.upsert({
+          where: { tenantId: id },
+          create: { tenantId: id, planId: targetPlanId || "", status: "trial", renewsAt: addDays(new Date(), days) },
+          update: { status: "trial", renewsAt: addDays(new Date(), days), ...(targetPlanId ? { planId: targetPlanId } : {}) },
+        });
+      }
+    }
 
-  const stringFields = ["name", "description", "phone", "address", "instagram", "website", "logoUrl", "category"];
-  const data: any = {};
-  for (const k of stringFields) {
-    if (typeof body[k] === "string") data[k] = body[k].slice(0, 2000);
+    const tenant = await db.tenant.update({
+      where: { id },
+      data,
+      select: { ...PUBLIC_SELECT, website: true, whatsapp: true, socialJson: true, allowedDomainsJson: true, widgetSettingsJson: true, status: true, deletedAt: true, planId: true, plan: true, subscription: { include: { plan: true } } },
+    });
+    await writeAudit({
+      req, actor: auth, tenantId: id,
+      action: isAdmin ? "admin.tenant_updated" : "owner.tenant_updated",
+      targetType: "tenant", targetId: id,
+      before: { name: existing.name, status: existing.status, allowedDomainsJson: existing.allowedDomainsJson, widgetSettingsJson: existing.widgetSettingsJson, planId: existing.planId },
+      after: { name: tenant.name, status: tenant.status, allowedDomainsJson: tenant.allowedDomainsJson, widgetSettingsJson: tenant.widgetSettingsJson, planId: tenant.planId },
+    });
+    const { allowedDomainsJson, widgetSettingsJson, socialJson, ...rest } = tenant;
+    return NextResponse.json({
+      ...rest,
+      allowedDomains: parseAllowedDomains(allowedDomainsJson),
+      widgetSettings: parseWidgetSettings(widgetSettingsJson),
+      social: parseJsonObject(socialJson),
+      effectiveStatus: effectiveTenantStatus(tenant, tenant.subscription),
+    });
+  } catch (e) {
+    return handleRouteError(e, "tenants/[id] PATCH");
   }
-  if (typeof body.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(body.accentColor)) {
-    data.accentColor = body.accentColor;
-  }
-  if ("status" in body && auth.user.role === "super_admin" && typeof body.status === "string") {
-    if (["active", "suspended", "trial"].includes(body.status)) data.status = body.status;
-  }
-
-  const existing = await db.tenant.findUnique({ where: { id }, select: { id: true } });
-  if (!existing) return NextResponse.json({ error: "کسب‌وکار یافت نشد" }, { status: 404 });
-
-  const tenant = await db.tenant.update({
-    where: { id },
-    data,
-    select: { ...PUBLIC_SELECT, plan: true, subscription: { include: { plan: true } } },
-  });
-  return NextResponse.json(tenant);
 }

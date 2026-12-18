@@ -1,0 +1,58 @@
+// Single source of truth for the widget embed snippet (Dashboard, onboarding,
+// admin, docs and widget demo all use this generator).
+export const WIDGET_VERSION = "2.1.0";
+export const WIDGET_CONTENT_HASH = "517d840926";
+export const WIDGET_FILE = `widget-${WIDGET_CONTENT_HASH}.js`;
+
+export interface WidgetSnippetOptions {
+  origin: string;
+  tenantId: string;
+  accentColor?: string;
+  position?: "left" | "right";
+  bubbleText?: string;
+  logoUrl?: string;
+  name?: string;
+}
+
+function sanitizeComment(name?: string): string {
+  return (name || "").replace(/--/g, "-").replace(/[<>]/g, "").slice(0, 80);
+}
+
+export function buildWidgetSnippet(opts: WidgetSnippetOptions): string {
+  const origin = (opts.origin || "").replace(/\/+$/, "");
+  const accent = opts.accentColor && /^#[0-9a-fA-F]{3,8}$/.test(opts.accentColor) ? opts.accentColor : "#10b981";
+  const config: Record<string, any> = {
+    tenantId: opts.tenantId,
+    accentColor: accent,
+    position: opts.position === "right" ? "right" : "left",
+  };
+  if (opts.bubbleText) config.bubbleText = String(opts.bubbleText).slice(0, 80);
+  if (opts.logoUrl && /^(https:\/\/|data:image\/)/.test(opts.logoUrl)) config.logoUrl = opts.logoUrl;
+  return `<!-- Butler widget${opts.name ? ` for ${sanitizeComment(opts.name)}` : ""} (v${WIDGET_VERSION}) -->
+<script>
+  window.AIReceptionist = window.AIReceptionist || {
+    _q: [],
+    init: function (o) { (this._q = this._q || []).push(o); if (this.__ready && this._init) this._init(o); },
+    open: function () { (this._q = this._q || []).push({ __open: true }); if (this.__ready && this._open) this._open(); },
+    close: function () { (this._q = this._q || []).push({ __close: true }); if (this.__ready && this._close) this._close(); }
+  };
+</script>
+<script src="${origin}/${WIDGET_FILE}?v=${WIDGET_VERSION}" async></script>
+<script>
+  AIReceptionist.init(${JSON.stringify(config)});
+</script>`;
+}
+
+// Integration instructions block reused by dashboard/docs.
+export const WIDGET_INTEGRATION_GUIDE = {
+  wordpress:
+    "وردپرس: افزونه «Insert Headers and Footers» یا «WPCode» را نصب کنید و این کد را در بخش Footer (یا Header) قرار دهید. اگر قالب از قابلیت Custom Code/WPCode استفاده می‌کند، اسنیپت را در Footer وارد کنید.",
+  shopify:
+    "Shopify: پیشخوان → Online Store → Themes → Edit code → theme.liquid → قبل از تگ </body> کد را قرار دهید و ذخیره کنید.",
+  wix:
+    "Wix: Settings → Custom Code → Add Custom Code → Paste snippet in <body> (All pages) و Apply را بزنید.",
+  gtm:
+    "Google Tag Manager: Tag جدید از نوع Custom HTML → کد را Paste کنید → Trigger: All Pages.",
+  spa:
+    "سایت‌های SPA (React/Vue): کد را یک‌بار در index.html قرار دهید؛ اسکریپت idempotent است و در مسیرهای مختلف دوباره ساخته نمی‌شود.",
+};

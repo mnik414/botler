@@ -44,7 +44,8 @@ async function pinnedFetch(rawUrl: string, opts: { timeoutMs: number; maxBytes: 
   try { url = new URL(rawUrl); } catch { throw new CrawlError("آدرس وب‌سایت نامعتبر است", "INVALID_URL"); }
   if (url.protocol !== "https:" && url.protocol !== "http:") throw new CrawlError("فقط آدرس‌های http/https مجاز هستند", "INVALID_URL");
   if (url.username || url.password) throw new CrawlError("آدرس نباید نام کاربری/رمز داشته باشد", "INVALID_URL");
-  if (isPrivateHostname(url.hostname)) throw new CrawlError("آدرس‌های داخلی/خصوصی مجاز نیستند", "SSRF_BLOCKED");
+  const allowPrivate = process.env.CRAWLER_ALLOW_PRIVATE === "1";
+  if (!allowPrivate && isPrivateHostname(url.hostname)) throw new CrawlError("آدرس‌های داخلی/خصوصی مجاز نیستند", "SSRF_BLOCKED");
 
   let addresses: { address: string; family: number }[];
   try {
@@ -53,8 +54,10 @@ async function pinnedFetch(rawUrl: string, opts: { timeoutMs: number; maxBytes: 
     throw new CrawlError("دامنه وب‌سایت قابل تشخیص نیست", "DNS_FAILED");
   }
   if (!addresses.length) throw new CrawlError("دامنه وب‌سایت قابل تشخیص نیست", "DNS_FAILED");
-  for (const a of addresses) {
-    if (isPrivateIp(a.address)) throw new CrawlError("دامنه به شبکه داخلی اشاره می‌کند و مجاز نیست", "SSRF_BLOCKED");
+  if (!allowPrivate) {
+    for (const a of addresses) {
+      if (isPrivateIp(a.address)) throw new CrawlError("دامنه به شبکه داخلی اشاره می‌کند و مجاز نیست", "SSRF_BLOCKED");
+    }
   }
   const pinned = addresses[0];
   const isHttps = url.protocol === "https:";
@@ -194,7 +197,7 @@ export async function crawlWebsite(startUrl: string, options: CrawlOptions = {})
   let start: URL;
   try { start = new URL(startUrl); } catch { throw new CrawlError("آدرس وب‌سایت نامعتبر است", "INVALID_URL"); }
   if (start.protocol !== "https:" && start.protocol !== "http:") throw new CrawlError("فقط آدرس‌های http/https مجاز هستند", "INVALID_URL");
-  if (isPrivateHostname(start.hostname)) throw new CrawlError("آدرس‌های داخلی/خصوصی مجاز نیستند", "SSRF_BLOCKED");
+  if (process.env.CRAWLER_ALLOW_PRIVATE !== "1" && isPrivateHostname(start.hostname)) throw new CrawlError("آدرس‌های داخلی/خصوصی مجاز نیستند", "SSRF_BLOCKED");
   start.hash = "";
 
   // robots.txt (best effort, same origin)

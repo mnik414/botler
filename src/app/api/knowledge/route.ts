@@ -82,7 +82,7 @@ export async function POST(req: Request) {
       let parsed: URL;
       try { parsed = new URL(url.trim()); } catch { return NextResponse.json({ error: "آدرس وب‌سایت نامعتبر است" }, { status: 400 }); }
       if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return NextResponse.json({ error: "فقط آدرس‌های http/https مجاز هستند" }, { status: 400 });
-      if (isPrivateHostname(parsed.hostname)) return NextResponse.json({ error: "آدرس‌های داخلی/خصوصی مجاز نیستند" }, { status: 400 });
+      if (process.env.CRAWLER_ALLOW_PRIVATE !== "1" && isPrivateHostname(parsed.hostname)) return NextResponse.json({ error: "آدرس‌های داخلی/خصوصی مجاز نیستند" }, { status: 400 });
       const item = await db.knowledgeItem.create({
         data: {
           tenantId: auth.tenantId,

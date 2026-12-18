@@ -947,6 +947,7 @@ function ProviderFormDialog({
     setTesting(true);
     try {
       const payload: any = { type, baseUrl, model: model || pt?.defaultModel };
+      if (isEditing && initial?.id) payload.providerId = initial.id;
       if (apiKey.trim()) payload.apiKey = apiKey.trim();
       const res = await api<{ ok: boolean; reply: string; error?: string }>("/api/ai-providers/test", {
         method: "POST", body: JSON.stringify(payload),

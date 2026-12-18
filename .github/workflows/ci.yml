@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/audit-remediation]
   pull_request:
 
 jobs:
@@ -11,6 +11,8 @@ jobs:
     env:
       DATABASE_URL: "file:./prisma/ci.db"
       JWT_SECRET: "ci-secret-0123456789-0123456789-0123456789"
+      SECRETS_ENCRYPTION_KEY: "ci-encryption-key-0123456789-0123456789"
+      NEXT_PUBLIC_BASE_URL: "http://127.0.0.1:3000"
     steps:
       - uses: actions/checkout@v4
 
@@ -19,11 +21,19 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Security scan (tracked DB/env files & high-confidence secrets)
+        run: npm run verify:secrets
+
       - name: Install dependencies
         run: npm ci
 
-      - name: Generate Prisma client
+      - name: Prisma generate
         run: npx prisma generate
+
+      - name: Validate Prisma schema (SQLite + PostgreSQL variant)
+        run: |
+          npx prisma validate
+          DATABASE_URL="postgresql://user:pass@localhost:5432/butler" npx prisma validate --schema prisma/schema.postgresql.prisma
 
       - name: Apply migrations
         run: npx prisma migrate deploy
@@ -40,6 +50,12 @@ jobs:
             exit 1
           fi
 
+      - name: Duplication guard (single sources of truth)
+        run: npm run verify:duplication
+
+      - name: Dependency audit (offline-tolerant + banned packages)
+        run: npm run audit:deps
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -49,5 +65,29 @@ jobs:
       - name: Unit tests
         run: npm run test
 
-      - name: Build
+      - name: Production build
         run: npm run build
+
+      - name: Integration tests (standalone production server + mock providers)
+        run: npm run test:integration
+
+      - name: Red-team suite (deterministic mock provider)
+        run: npm run test:redteam
+
+      - name: Dev-server PDF ingestion test
+        run: npm run test:dev-pdf
+
+      - name: Ensure Chrome/Chromium for E2E
+        run: |
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y chromium-browser
+          fi
+          if ! command -v google-chrome >/dev/null 2>&1; then
+            echo "CHROME_BIN=chromium-browser" >> "$GITHUB_ENV"
+          fi
+
+      - name: Browser widget E2E tests (Playwright-free headless Chrome/CDP)
+        run: npm run test:e2e
+
+      - name: Load smoke test
+        run: npm run test:load

@@ -53,7 +53,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
     count: s.count,
     fill: STATUS_COLORS[s.status] || "#94a3b8",
   }));
-  const topQuestions: { word: string; count: number }[] = analysis.topQuestions || [];
+  const topQuestions: { question?: string; word?: string; count: number }[] = analysis.topQuestions || analysis.topWords || [];
 
   return (
     <div className="space-y-5">
@@ -170,7 +170,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
                     const p = Math.round((q.count / max) * 100);
                     return (
                       <div key={i} className="flex items-center gap-2">
-                        <span className="text-xs w-20 truncate" dir="rtl">{q.word}</span>
+                        <span className="text-xs w-20 truncate" dir="rtl">{(q.question || q.word || "")}</span>
                         <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
                           <div className="h-full bg-primary" style={{ width: `${p}%` }} />
                         </div>

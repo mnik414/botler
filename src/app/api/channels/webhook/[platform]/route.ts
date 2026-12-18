@@ -2,84 +2,90 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getChannelAdapter } from "@/lib/channel-adapters";
 import { runReceptionist, detectBooking, normalizePhone } from "@/lib/ai-engine";
-import { checkQuota, reserveMessages, recordUsage } from "@/lib/quota";
+import { checkQuota, reserveMessages, reserveConversations, releaseMessages, releaseConversations, recordUsage } from "@/lib/quota";
 import { createHash, randomBytes } from "crypto";
 import { decryptSecret } from "@/lib/crypto";
 import { safeEqual } from "@/lib/safe-equal";
-
-// Webhook receiver for all platforms: /api/channels/webhook/[platform]?tenantId=...
-// Authenticated by the platform-specific signature (see channel-adapters.verifyWebhook).
+import { readTextLimited, HttpError, handleRouteError, parseJsonLimited } from "@/lib/http";
+import { LLMError } from "@/lib/llm-providers";
+import { raiseAlert, notifyTenant } from "@/lib/alerts";
+import { logger } from "@/lib/logger";
+import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
 const MAX_BODY_BYTES = 256 * 1024;
+const MAX_DELIVERY_ATTEMPTS = 3;
 
 export async function POST(req: Request, { params }: { params: Promise<{ platform: string }> }) {
-  const { platform } = await params;
-  const { searchParams } = new URL(req.url);
-  const tenantId = searchParams.get("tenantId");
-  if (!tenantId) return NextResponse.json({ error: "tenantId required" }, { status: 400 });
-
-  const adapter = getChannelAdapter(platform);
-  if (!adapter) return NextResponse.json({ error: "platform not supported" }, { status: 400 });
-
-  const contentLength = Number(req.headers.get("content-length") || 0);
-  if (contentLength > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: "payload too large" }, { status: 413 });
-  }
-
-  const conn = await db.channelConnection.findFirst({ where: { tenantId, platform, status: "connected" } });
-  if (!conn) return NextResponse.json({ error: "channel not connected" }, { status: 404 });
-
-  const rawBody = await req.text();
-  if (rawBody.length > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: "payload too large" }, { status: 413 });
-  }
-  let body: any;
   try {
-    body = JSON.parse(rawBody);
-  } catch {
-    return NextResponse.json({ error: "invalid body" }, { status: 400 });
-  }
+    const { platform } = await params;
+    const { searchParams } = new URL(req.url);
+    const tenantId = searchParams.get("tenantId");
+    const key = searchParams.get("key") || "";
+    if (!tenantId) return NextResponse.json({ error: "tenantId required" }, { status: 400 });
+    const adapter = getChannelAdapter(platform);
+    if (!adapter) return NextResponse.json({ error: "platform not supported" }, { status: 400 });
 
-  let credentials: any = {};
-  try {
-    credentials = JSON.parse(decryptSecret(conn.credentialsJson) || "{}");
-  } catch {
-    credentials = {};
-  }
+    const rl = await rateLimit(`webhook:${platform}:${tenantId}:${clientIp(req)}`, 300, 60_000);
+    if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
-  // Verify webhook signature (mandatory)
-  const headers = Object.fromEntries(req.headers.entries());
-  if (!adapter.verifyWebhook(headers, rawBody, { secret: conn.webhookSecret, credentials })) {
-    return NextResponse.json({ error: "webhook verification failed" }, { status: 403 });
-  }
+    const conn = await db.channelConnection.findFirst({ where: { tenantId, platform, status: "connected" } });
+    if (!conn) return NextResponse.json({ error: "channel not connected" }, { status: 404 });
 
-  const parsedMessages = adapter.parseIncomingMessages(body);
-  if (!parsedMessages.length) {
-    // Meta webhook verification challenge (rare on POST)
-    if (body?.hub?.mode === "subscribe" && body?.hub?.verify_token) {
-      if (typeof credentials.verifyToken === "string" && safeEqual(String(body.hub.verify_token), credentials.verifyToken)) {
-        return NextResponse.json(parseInt(body.hub.challenge) || body.hub.challenge);
-      }
-      return NextResponse.json({ error: "verification failed" }, { status: 403 });
+    // Bounded body read BEFORE auth/parsing.
+    const rawBody = await readTextLimited(req, MAX_BODY_BYTES);
+
+    let credentials: any = {};
+    try { credentials = JSON.parse(decryptSecret(conn.credentialsJson) || "{}"); } catch { credentials = {}; }
+    const webhookSecret = decryptSecret(conn.webhookSecret || "");
+    const headers: Record<string, string> = {};
+    req.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+
+    // Verify signature/secret BEFORE JSON parsing (raw body used for HMAC).
+    if (!adapter.verifyWebhook(headers, rawBody, { secret: webhookSecret, credentials, key })) {
+      return NextResponse.json({ error: "webhook verification failed" }, { status: 403 });
     }
-    return NextResponse.json({ ok: true, message: "no text message" });
+
+    let body: any;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ error: "invalid body" }, { status: 400 });
+    }
+    if (!body || typeof body !== "object") return NextResponse.json({ error: "invalid body" }, { status: 400 });
+
+    const parsedMessages = adapter.parseIncomingMessages(body);
+    if (!parsedMessages.length) return NextResponse.json({ ok: true, message: "no text message" });
+
+    if (!conn.autoReply) return NextResponse.json({ ok: true, message: "auto-reply disabled" });
+
+    const tenant = await db.tenant.findUnique({ where: { id: tenantId }, include: { agent: true } });
+    if (!tenant || !tenant.agent || tenant.deletedAt || tenant.status === "deleted") {
+      return NextResponse.json({ error: "tenant not found" }, { status: 404 });
+    }
+    // Real status reporting: never silently drop on suspension/quota (HTTP 200).
+    if (tenant.status === "suspended") {
+      return NextResponse.json({ error: "این کسب‌وکار موقتاً غیرفعال شده است", code: "TENANT_SUSPENDED" }, { status: 403 });
+    }
+    const quota = await checkQuota(tenantId);
+    if (!quota.ok) {
+      const status = quota.code === "TENANT_SUSPENDED" || quota.code === "TENANT_DELETED" ? 403 : 429;
+      return NextResponse.json({ error: quota.reason || "سهمیه پاسخگویی به پایان رسیده است", code: quota.code }, { status, headers: status === 429 ? { "Retry-After": "60" } : {} });
+    }
+
+    let finalBody: any = null;
+    for (const parsed of parsedMessages) {
+      const outcome = await processMessage({ platform, tenantId, conn, adapter, credentials, parsed, tenant });
+      if (outcome.status !== 200) return NextResponse.json(outcome.body, { status: outcome.status });
+      finalBody = outcome.body;
+    }
+    if (finalBody && (finalBody.duplicate || finalBody.dead || finalBody.resent)) {
+      return NextResponse.json(finalBody);
+    }
+    return NextResponse.json({ ok: true, replied: true });
+  } catch (e) {
+    if (e instanceof HttpError) return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
+    return handleRouteError(e, "channels/webhook");
   }
-
-  if (!conn.autoReply) {
-    return NextResponse.json({ ok: true, message: "auto-reply disabled" });
-  }
-
-  // Load tenant once for the whole batch
-  const tenant = await db.tenant.findUnique({ where: { id: tenantId }, include: { agent: true } });
-  if (!tenant?.agent) return NextResponse.json({ ok: true, message: "agent not found" });
-  if (tenant.status === "suspended") return NextResponse.json({ ok: true, message: "tenant suspended" });
-
-  for (const parsed of parsedMessages) {
-    const outcome = await processMessage({ platform, tenantId, conn, adapter, credentials, parsed, tenant });
-    if (outcome.status !== 200) return NextResponse.json(outcome.body, { status: outcome.status });
-  }
-
-  return NextResponse.json({ ok: true, replied: true });
 }
 
 interface ProcessArgs {
@@ -92,64 +98,144 @@ interface ProcessArgs {
   tenant: any;
 }
 
-// Processes one inbound message with tenant-scoped idempotency:
-// - platform retries after a successful LLM call resend the stored reply
-//   without re-running (and re-billing) the model
-// - any processing failure removes the marker so the retry can re-attempt
-async function processMessage({
-  platform,
-  tenantId,
-  conn,
-  adapter,
-  credentials,
-  parsed,
-  tenant,
-}: ProcessArgs): Promise<{ status: number; body: any }> {
-  if (!parsed.senderId) return { status: 200, body: { ok: true, message: "missing sender id" } };
+async function recordDeliveryFailure(eventRow: { id: string; attempts: number }, conn: any, tenantId: string, error: string): Promise<{ dead: boolean }> {
+  const nextAttempts = (eventRow.attempts || 0) + 1;
+  const dead = nextAttempts >= MAX_DELIVERY_ATTEMPTS;
+  await db.processedEvent.update({
+    where: { id: eventRow.id },
+    data: {
+      attempts: nextAttempts,
+      lastError: error.slice(0, 500),
+      ...(dead ? { status: "failed", failedAt: new Date() } : {}),
+    },
+  }).catch(() => {});
+  await db.channelConnection.update({
+    where: { id: conn.id },
+    data: { errorMessage: error.slice(0, 500), lastErrorAt: new Date(), lastTestOk: false },
+  }).catch(() => {});
+  if (dead) {
+    await raiseAlert({
+      type: "webhook_delivery_failed",
+      title: "ارسال پیام کانال ناموفق ماند (dead-letter)",
+      message: `${conn.platform}: ${error}`.slice(0, 800),
+      severity: "critical",
+      tenantId,
+      dedupeMinutes: 5,
+    });
+    await notifyTenant(tenantId, "channel_failure", "ارسال پاسخ در کانال ناموفق بود", `کانال ${conn.platform} پس از ${MAX_DELIVERY_ATTEMPTS} تلاش موفق نشد.`, "/?view=dashboard");
+  }
+  return { dead };
+}
 
+async function processMessage({ platform, tenantId, conn, adapter, credentials, parsed, tenant }: ProcessArgs): Promise<{ status: number; body: any }> {
+  if (!parsed.senderId) return { status: 200, body: { ok: true, message: "missing sender id" } };
   const eventKey = (parsed.eventKey || createHash("sha256").update(`${parsed.senderId}:${parsed.text}`).digest("hex")).slice(0, 128);
 
   const existing = await db.processedEvent.findUnique({
     where: { tenantId_platform_eventKey: { tenantId, platform, eventKey } },
   });
   if (existing) {
+    if (existing.status === "failed") return { status: 200, body: { ok: true, dead: true, message: "delivery permanently failed" } };
+    if (existing.status === "done") return { status: 200, body: { ok: true, duplicate: true } };
     if (existing.replyText) {
-      // The LLM already ran; only delivery is missing. Resend, do not recharge.
       const sendResult = await adapter.sendMessage(credentials, String(parsed.senderId), existing.replyText);
       if (!sendResult.ok) {
-        await db.channelConnection
-          .update({ where: { id: conn.id }, data: { errorMessage: (sendResult.error || "send failed").slice(0, 500) } })
-          .catch(() => {});
-        return { status: 502, body: { error: "failed to send reply" } };
+        const { dead } = await recordDeliveryFailure(existing, conn, tenantId, sendResult.error || "send failed");
+        return dead ? { status: 200, body: { ok: true, dead: true } } : { status: 502, body: { error: "failed to send reply" } };
       }
-      await db.processedEvent.update({ where: { id: existing.id }, data: { status: "done" } }).catch(() => {});
+      await db.processedEvent.update({ where: { id: existing.id }, data: { status: "done", attempts: 0, lastError: "" } }).catch(() => {});
       return { status: 200, body: { ok: true, replied: true, resent: true } };
     }
     return { status: 200, body: { ok: true, duplicate: true } };
   }
 
-  const quota = await checkQuota(tenantId);
-  if (!quota.ok) {
-    console.warn(`[webhook] quota/status blocked for tenant ${tenantId}: ${quota.reason}`);
-    return { status: 200, body: { ok: true, message: "quota exceeded" } };
-  }
-
+  // Claim event key for idempotency before reserving quota.
+  let event;
   try {
-    await db.processedEvent.create({ data: { platform, eventKey, tenantId, status: "pending" } });
+    event = await db.processedEvent.create({ data: { platform, eventKey, tenantId, status: "pending" } });
   } catch (e: any) {
     if (e?.code === "P2002") return { status: 200, body: { ok: true, duplicate: true } };
     throw e;
   }
 
+  let reservedMsg = false;
+  let reservedConv = false;
+  const senderKey = `${tenantId}:${platform}:${parsed.senderId}`.slice(0, 300);
+  let existingConv = await db.conversation.findUnique({ where: { senderKey }, select: { id: true, status: true } });
+  const isNewConversation = !existingConv;
+
   try {
+    if (isNewConversation) {
+      const convReserve = await reserveConversations(tenantId, 1);
+      if (!convReserve.ok) {
+        await db.processedEvent.delete({ where: { id: event.id } }).catch(() => {});
+        return { status: 429, body: { error: convReserve.reason, code: convReserve.code } };
+      }
+      reservedConv = true;
+    }
     const reserved = await reserveMessages(tenantId, 1);
     if (!reserved.ok) {
-      await db.processedEvent.delete({ where: { tenantId_platform_eventKey: { tenantId, platform, eventKey } } }).catch(() => {});
-      return { status: 200, body: { ok: true, message: "quota exceeded" } };
+      if (reservedConv) await releaseConversations(tenantId, 1);
+      await db.processedEvent.delete({ where: { id: event.id } }).catch(() => {});
+      return { status: 429, body: { error: reserved.reason, code: reserved.code } };
+    }
+    reservedMsg = true;
+
+    let history: { role: "user" | "assistant"; content: string; createdAt: string }[] = [];
+    if (existingConv) {
+      const recent = await db.message.findMany({
+        where: { conversationId: existingConv.id, role: { in: ["user", "assistant", "operator"] } },
+        orderBy: { createdAt: "desc" },
+        take: 8,
+        select: { role: true, content: true, createdAt: true },
+      });
+      history = recent.reverse().map((m) => ({
+        role: (m.role === "assistant" || m.role === "operator" ? "assistant" : "user") as "user" | "assistant",
+        content: m.content,
+        createdAt: m.createdAt.toISOString(),
+      }));
     }
 
-    // Atomic conversation resolution per (tenant, platform, sender)
-    const senderKey = `${tenantId}:${platform}:${parsed.senderId}`.slice(0, 300);
+    let result;
+    try {
+      result = await runReceptionist({
+        tenantId,
+        agent: {
+          systemPrompt: tenant.agent.systemPrompt,
+          temperature: tenant.agent.temperature,
+          confidenceThreshold: tenant.agent.confidenceThreshold,
+          humanHandoff: conn.handoffEnabled && tenant.agent.humanHandoff,
+          growthLoop: tenant.agent.growthLoop,
+          name: tenant.agent.name,
+          model: tenant.agent.model,
+          modelOverride: tenant.agent.modelOverride,
+          aiProviderId: tenant.agent.aiProviderId,
+          captureLeads: tenant.agent.captureLeads,
+          greetingMessage: tenant.agent.greetingMessage,
+        },
+        businessName: tenant.name,
+        businessType: tenant.businessType,
+        businessProfile: { phone: tenant.phone, address: tenant.address, hours: tenant.hours, website: tenant.website, instagram: tenant.instagram, whatsapp: tenant.whatsapp },
+        history,
+        userMessage: String(parsed.text).slice(0, 4000),
+      });
+    } catch (e: any) {
+      const code = e instanceof LLMError ? e.code : "AI_UNAVAILABLE";
+      if (reservedMsg) await releaseMessages(tenantId, 1);
+      if (reservedConv) await releaseConversations(tenantId, 1);
+      await db.processedEvent.delete({ where: { id: event.id } }).catch(() => {});
+      logger.error("webhook AI failure — quota released", { tenantId, platform, code, error: e?.message });
+      await raiseAlert({
+        type: code === "AI_NOT_CONFIGURED" ? "ai_not_configured" : "ai_provider_outage",
+        title: "خطای سرویس هوش مصنوعی در کانال",
+        message: e?.message || "provider failure",
+        severity: code === "AI_NOT_CONFIGURED" ? "warning" : "critical",
+        tenantId,
+        dedupeMinutes: 5,
+      });
+      return { status: 503, body: { error: "سرویس هوش مصنوعی موقتاً در دسترس نیست", code, retryable: true } };
+    }
+
     const conversation = await db.conversation.upsert({
       where: { senderKey },
       create: {
@@ -164,42 +250,8 @@ async function processMessage({
       update: {},
     });
 
-    // Conversation history for context
-    const recent = await db.message.findMany({
-      where: { conversationId: conversation.id },
-      orderBy: { createdAt: "desc" },
-      take: 8,
-      select: { role: true, content: true },
-    });
-    const history = recent.reverse().map((m) => ({
-      role: (m.role === "assistant" || m.role === "operator" ? "assistant" : "user") as "user" | "assistant",
-      content: m.content,
-      createdAt: new Date().toISOString(),
-    }));
-
-    await db.message.create({
-      data: { conversationId: conversation.id, role: "user", content: String(parsed.text).slice(0, 5000) },
-    });
-
-    const result = await runReceptionist({
-      tenantId,
-      agent: {
-        systemPrompt: tenant.agent.systemPrompt,
-        temperature: tenant.agent.temperature,
-        confidenceThreshold: tenant.agent.confidenceThreshold,
-        humanHandoff: conn.handoffEnabled && tenant.agent.humanHandoff,
-        growthLoop: tenant.agent.growthLoop,
-        name: tenant.agent.name,
-        model: tenant.agent.model,
-        aiProviderId: tenant.agent.aiProviderId,
-      },
-      businessName: tenant.name,
-      businessType: tenant.businessType,
-      history,
-      userMessage: String(parsed.text).slice(0, 5000),
-    });
-
-    await db.message.create({
+    await db.message.create({ data: { conversationId: conversation.id, role: "user", content: String(parsed.text).slice(0, 4000) } });
+    const assistantMessage = await db.message.create({
       data: {
         conversationId: conversation.id,
         role: "assistant",
@@ -208,165 +260,111 @@ async function processMessage({
         tokens: result.tokens,
         sourcesJson: JSON.stringify(result.sources.map((s) => s.id)),
         handoff: result.handoff,
+        deliveryStatus: "pending",
+        channelPlatform: platform,
+        externalRecipient: String(parsed.senderId),
       },
     });
 
-    // Lead capture — canonical phone (E.164) deduped per tenant
-    const leadPhone = normalizePhone(result.lead.phone || String(parsed.senderId) || "");
-    if (result.lead.detected && leadPhone) {
+    const allowSideEffects = !result.guard;
+    const leadPhone = normalizePhone(parsed.senderId || "") || normalizePhone(result.lead.phone || "");
+    let storedPhone = leadPhone || String(parsed.senderId).slice(0, 50);
+    if (allowSideEffects && tenant.agent.captureLeads !== false && result.lead.detected && leadPhone) {
       await db.lead.upsert({
         where: { tenantId_phone: { tenantId, phone: leadPhone } },
         create: {
-          tenantId,
-          conversationId: conversation.id,
-          name: (result.lead.name || parsed.senderName || "مهمان").slice(0, 200),
-          phone: leadPhone,
-          email: (result.lead.email || "").slice(0, 200),
-          source: platform === "voice" ? "voice" : "chat",
-          intent: "inquiry",
-          status: "new",
+          tenantId, conversationId: conversation.id, name: (result.lead.name || parsed.senderName || "مهمان").slice(0, 200),
+          phone: leadPhone, email: (result.lead.email || "").slice(0, 200), source: platform === "voice" ? "voice" : "chat", intent: "inquiry", status: "new",
         },
         update: {},
       });
-      await db.conversation.update({
-        where: { id: conversation.id },
-        data: { leadCaptured: true, endUserPhone: leadPhone },
-      });
+      await db.conversation.update({ where: { id: conversation.id }, data: { leadCaptured: true, endUserPhone: leadPhone } });
+      await notifyTenant(tenantId, "lead", "لید جدید از کانال", `کانال ${platform}`, "/?view=dashboard");
     }
 
-    // Booking intent (same dedupe key as the widget path)
     const booking = detectBooking(String(parsed.text));
-    if (booking.detected && booking.type) {
+    if (allowSideEffects && booking.detected && booking.type) {
       try {
         await db.booking.create({
           data: {
-            tenantId,
-            conversationId: conversation.id,
-            type: booking.type,
+            tenantId, conversationId: conversation.id, type: booking.type,
             dedupeKey: `${conversation.id}:${booking.type}`,
-            payloadJson: JSON.stringify({
-              details: booking.details,
-              label: booking.type,
-              endUserName: parsed.senderName || "کاربر",
-              endUserPhone: leadPhone,
-              capturedAt: new Date().toISOString(),
-            }),
+            payloadJson: JSON.stringify({ details: booking.details, label: booking.type, endUserName: parsed.senderName || "کاربر", endUserPhone: storedPhone, capturedAt: new Date().toISOString() }),
             status: "pending",
           },
         });
-      } catch (e: any) {
-        if (e?.code !== "P2002") throw e;
-        const dedupeKey = `${conversation.id}:${booking.type}`;
-        const existing = await db.booking.findUnique({ where: { dedupeKey }, select: { id: true, status: true } });
-        if (existing?.status === "cancelled") {
-          await db.booking.update({
-            where: { id: existing.id },
-            data: {
-              status: "pending",
-              payloadJson: JSON.stringify({
-                details: booking.details,
-                label: booking.type,
-                endUserName: parsed.senderName || "کاربر",
-                endUserPhone: leadPhone,
-                capturedAt: new Date().toISOString(),
-              }),
-            },
-          });
-        }
-      }
+        await notifyTenant(tenantId, "booking", "درخواست جدید از کانال", `کانال ${platform}`, "/?view=dashboard");
+      } catch (e: any) { if (e?.code !== "P2002") throw e; }
     }
 
-    // Growth-loop internal lead (unique per tenant+conversation)
-    if (result.growth.isBusinessOwner) {
+    if (allowSideEffects && result.growth.isBusinessOwner) {
       try {
         await db.internalLead.create({
-          data: {
-            tenantId,
-            conversationId: conversation.id,
-            endUserName: "کاربر نهایی",
-            signal: "business_owner_signal",
-            score: result.growth.score,
-            status: "new",
-          },
+          data: { tenantId, conversationId: conversation.id, endUserName: "کاربر نهایی", signal: "business_owner_signal", score: result.growth.score, status: "new" },
         });
-      } catch (e: any) {
-        if (e?.code !== "P2002") throw e;
-      }
+      } catch (e: any) { if (e?.code !== "P2002") throw e; }
     }
 
-    await db.conversation.update({
-      where: { id: conversation.id },
-      data: {
-        confidence: result.confidence,
-        messageCount: { increment: 2 },
-        updatedAt: new Date(),
-        status: result.handoff ? "handoff" : "ai",
-      },
-    });
+    if (result.handoff) {
+      await db.conversation.update({
+        where: { id: conversation.id },
+        data: { confidence: result.confidence, messageCount: { increment: 2 }, updatedAt: new Date(), status: "handoff", handoffAt: conversation.handoffAt || new Date(), operatorUnread: { increment: 1 } },
+      });
+      await db.unansweredQuestion.create({ data: { tenantId, conversationId: conversation.id, question: String(parsed.text).slice(0, 500), reason: "low_confidence" } });
+      await notifyTenant(tenantId, "handoff", "گفتگوی کانال نیازمند اپراتور است", `کانال ${platform}`, "/?view=operator");
+    } else {
+      await db.conversation.update({
+        where: { id: conversation.id },
+        data: { confidence: result.confidence, messageCount: { increment: 2 }, updatedAt: new Date(), ...(conversation.status === "handoff" ? {} : { status: "ai" }) },
+      });
+    }
 
-    await db.channelConnection.update({
-      where: { id: conn.id },
-      data: { messageCount: { increment: 1 }, lastMessageAt: new Date(), errorMessage: "" },
-    });
+    await db.channelConnection.update({ where: { id: conn.id }, data: { messageCount: { increment: 1 }, lastMessageAt: new Date(), errorMessage: "" } });
+    await recordUsage(tenantId, { tokens: result.tokens, feature: `channel:${platform}`, model: result.model || "unknown" });
 
-    await recordUsage(tenantId, { tokens: result.tokens, feature: `channel:${platform}`, model: tenant.agent.model });
-
-    // Persist the reply BEFORE sending so a delivery failure can be retried
-    // without re-running the model.
-    await db.processedEvent.update({
-      where: { tenantId_platform_eventKey: { tenantId, platform, eventKey } },
-      data: { replyText: result.reply },
-    });
+    // Persist reply text before outbound delivery for retry without re-billing.
+    await db.processedEvent.update({ where: { id: event.id }, data: { replyText: result.reply } });
 
     const sendResult = await adapter.sendMessage(credentials, String(parsed.senderId), result.reply);
     if (!sendResult.ok) {
-      // Keep the stored reply; the platform retry will only resend it.
-      await db.channelConnection
-        .update({ where: { id: conn.id }, data: { errorMessage: (sendResult.error || "send failed").slice(0, 500) } })
-        .catch(() => {});
-      return { status: 502, body: { error: "failed to send reply" } };
+      const error = sendResult.error || "send failed";
+      await db.message.update({ where: { id: assistantMessage.id }, data: { deliveryStatus: "failed", deliveryError: error.slice(0, 500) } }).catch(() => {});
+      const { dead } = await recordDeliveryFailure(event, conn, tenantId, error);
+      return dead ? { status: 200, body: { ok: true, dead: true } } : { status: 502, body: { error: "failed to send reply" } };
     }
-
-    await db.processedEvent.update({
-      where: { tenantId_platform_eventKey: { tenantId, platform, eventKey } },
-      data: { status: "done" },
-    });
+    await db.message.update({ where: { id: assistantMessage.id }, data: { deliveryStatus: "delivered", deliveredAt: new Date(), deliveryError: "" } }).catch(() => {});
+    await db.processedEvent.update({ where: { id: event.id }, data: { status: "done", attempts: 0, lastError: "" } });
     return { status: 200, body: { ok: true, replied: true } };
   } catch (e: any) {
+    if (reservedMsg) await releaseMessages(tenantId, 1);
+    if (reservedConv) await releaseConversations(tenantId, 1);
     console.error("[webhook] processing error", e);
-    // Remove the marker when no reply was generated so the retry reprocesses.
-    await db.processedEvent
-      .deleteMany({ where: { tenantId, platform, eventKey, replyText: "" } })
-      .catch(() => {});
+    await db.processedEvent.deleteMany({ where: { id: event.id, replyText: "" } }).catch(() => {});
     return { status: 500, body: { error: "خطای سرور در پردازش پیام" } };
   }
 }
 
-// GET handler for Meta webhook verification (Instagram/WhatsApp)
 export async function GET(req: Request, { params }: { params: Promise<{ platform: string }> }) {
-  const { platform } = await params;
-  const { searchParams } = new URL(req.url);
-  const tenantId = searchParams.get("tenantId");
-  const mode = searchParams.get("hub.mode");
-  const token = searchParams.get("hub.verify_token");
-  const challenge = searchParams.get("hub.challenge");
-
-  if (mode === "subscribe" && token && tenantId) {
-    const conn = await db.channelConnection.findFirst({ where: { tenantId, platform, status: "connected" } });
-    if (conn) {
-      let creds: any = {};
-      try {
-        creds = JSON.parse(decryptSecret(conn.credentialsJson) || "{}");
-      } catch {
-        creds = {};
+  try {
+    const { platform } = await params;
+    const { searchParams } = new URL(req.url);
+    const tenantId = searchParams.get("tenantId");
+    const mode = searchParams.get("hub.mode");
+    const token = searchParams.get("hub.verify_token");
+    const challenge = searchParams.get("hub.challenge");
+    if (mode === "subscribe" && token && tenantId) {
+      const conn = await db.channelConnection.findFirst({ where: { tenantId, platform, status: "connected" } });
+      if (conn) {
+        let creds: any = {};
+        try { creds = JSON.parse(decryptSecret(conn.credentialsJson) || "{}"); } catch { creds = {}; }
+        if (typeof creds.verifyToken === "string" && safeEqual(token, creds.verifyToken)) {
+          return new NextResponse(challenge || "", { status: 200 });
+        }
       }
-      if (typeof creds.verifyToken === "string" && safeEqual(token, creds.verifyToken)) {
-        return new NextResponse(challenge || "", { status: 200 });
-      }
+      return new NextResponse("forbidden", { status: 403 });
     }
-    return new NextResponse("forbidden", { status: 403 });
+    return new NextResponse("OK", { status: 200 });
+  } catch (e) {
+    return handleRouteError(e, "channels/webhook GET");
   }
-
-  // Telegram/Bale webhook checks expect a plain 200
-  return new NextResponse("OK", { status: 200 });
 }

@@ -58,14 +58,13 @@ export function AdminPlans() {
         description="قیمت‌گذاری، محدودیت‌ها و ویژگی‌های هر پلن را ویرایش کنید"
       >
         <div className="grid gap-3 md:grid-cols-3 text-sm">
-          <BillingFactor icon={<MessageSquare className="size-4" />} title="پذیرش گفتگو" desc="هر پلن محدودیت ماهانه گفتگو دارد. محدوده از ۵۰۰ گفتگو در Starter تا نامحدود در Enterprise." />
-          <BillingFactor icon={<Phone className="size-4" />} title="دقیقه صوتی" desc="تماس صوتی با منشی هوشمند. Business و Enterprise شامل سهمیه دقیقه هستند." />
-          <BillingFactor icon={<Cpu className="size-4" />} title="توکن هوش مصنوعی" desc="مصرف LLM (glm-4.6/4.5/4-flash) بر اساس طول مکالمه و پایگاه دانش محاسبه می‌شود." />
+          <BillingFactor icon={<MessageSquare className="size-4" />} title="سقف گفتگو و پیام" desc="هر پلن سقف ماهانه پیام و گفتگو دارد؛ با رسیدن به سقف، سرویس تا تمدید دوره یا ارتقای پلن متوقف می‌شود." />
+          <BillingFactor icon={<Phone className="size-4" />} title="دقیقه صوتی" desc="پاسخگویی تلفنی هنوز فعال نشده است؛ سهمیه صوتی صرفاً برای آمادگی آینده در پلن‌ها ذخیره می‌شود." />
+          <BillingFactor icon={<Cpu className="size-4" />} title="توکن هوش مصنوعی" desc="مدل مصرفی از ارائه‌دهنده انتخاب‌شده هر کسب‌وکار (پیش‌فرض پلتفرم یا اختصاصی) تعیین می‌شود و مصرف توکن در پنل قابل مشاهده است." />
         </div>
         <div className="mt-3 p-3 rounded-lg bg-muted/40 text-xs text-muted-foreground leading-6">
-          <strong className="text-foreground">مدل ترکیبی:</strong> مبلغ اشتراک ماهانه (ثابت) +
-          هزینه پیام اضافه (هر پیام) + هزینه لید ثبت‌شده (هر لید) + هزینه توکن فراتر از سهمیه (هر ۱K توکن) +
-          هزینه دقیقه صوتی. صورتحساب در پایان دوره صادر می‌شود.
+          <strong className="text-foreground">مدل فعلی پرداخت:</strong> اشتراک ماهانه/فصلی/سالانه با مبلغ ثابت پلن (به‌علاوه ۹٪ مالیات در فاکتور) —
+          پرداخت به‌صورت دستی انجام و توسط مدیر پلتفرم در بخش «پرداخت‌ها» تأیید می‌شود. صورتحساب مبتنی بر مصرف (Overage) فعلاً فعال نیست و سقف‌ها سخت‌گیرانه اعمال می‌شوند.
         </div>
       </SectionCard>
 

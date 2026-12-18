@@ -1,6 +1,7 @@
 // Rate-limit store abstraction: in-memory default, Redis when REDIS_URL is set,
 // plus DB-durable buckets for critical limits (login/signup).
 import net from "node:net";
+import tls from "node:tls";
 import { db } from "@/lib/db";
 
 export interface RateStoreResult {
@@ -58,7 +59,7 @@ class MiniRedis {
     return new Promise((resolve, reject) => {
       const port = Number(this.url.port || 6379);
       const sock = this.url.protocol === "rediss:"
-        ? require("node:tls").connect({ host: this.url.hostname, port })
+        ? tls.connect({ host: this.url.hostname, port })
         : net.connect({ host: this.url.hostname, port });
       let ready = false;
       const fail = (e: any) => { if (!ready) reject(e); else { this.socket = null; } };

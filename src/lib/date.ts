@@ -14,6 +14,7 @@ export function addMonthsClamped(from: Date, months: number): Date {
   return result;
 }
 
-export function addMonthsClampedFromNow(months: number, now = new Date()): Date {
-  return addMonthsClamped(now, months);
+
+export function addDays(date: Date, days: number): Date {
+  return new Date(date.getTime() + days * 86400000);
 }

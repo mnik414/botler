@@ -1,6 +1,21 @@
 // Client-side API helpers
 import type { ChatMessage, RagSource } from "@/lib/types";
 
+export function readClientCookie(name: string): string {
+  if (typeof document === "undefined") return "";
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return v.join("=");
+  }
+  return "";
+}
+
+export function csrfHeader(): Record<string, string> {
+  const token = readClientCookie("csrf");
+  return token ? { "x-csrf-token": token } : {};
+}
+
 export async function api<T = any>(path: string, opts?: RequestInit & { skipAuthEvent?: boolean }): Promise<T> {
   const { skipAuthEvent, ...init } = opts || {};
   const res = await fetch(path, {
@@ -8,6 +23,7 @@ export async function api<T = any>(path: string, opts?: RequestInit & { skipAuth
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...csrfHeader(),
       ...(init.headers || {}),
     },
   });
@@ -28,7 +44,10 @@ export interface Session {
   name: string;
   role: string;
   avatarUrl?: string;
-  tenant: { id: string; slug: string; name: string; businessType: string; accentColor: string } | null;
+  emailVerified?: boolean;
+  twoFactorEnabled?: boolean;
+  impersonatedBy?: string | null;
+  tenant: { id: string; slug: string; name: string; businessType: string; accentColor: string; status?: string } | null;
 }
 
 export interface Plan {
@@ -87,6 +106,7 @@ export interface Conversation {
   status: string;
   confidence: number;
   satisfaction: number;
+  operatorUnread?: number;
   messageCount: number;
   leadCaptured: boolean;
   createdAt: string;
@@ -168,12 +188,12 @@ export interface ChatResponse {
   conversationId: string;
   trackToken?: string;
   reply: string;
-  confidence: number;
-  sources: RagSource[];
+  confidence?: number;
+  sources?: RagSource[];
   handoff: boolean;
-  lead: { name?: string; phone?: string; email?: string; detected: boolean };
+  lead: { detected: boolean; saved?: boolean };
   growth: { isBusinessOwner: boolean; score: number; signals: string[] };
-  leadCreated: { id: string; name: string } | null;
-  bookingCreated: { id: string; type: string; label: string } | null;
-  tokens: number;
+  leadCaptured?: boolean;
+  bookingCreated: { type: string; label: string } | null;
+  duplicate?: boolean;
 }

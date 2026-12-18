@@ -89,21 +89,15 @@ export function AdminRevenue() {
       </SectionCard>
 
       {/* Billing model explainer */}
-      <SectionCard title="مدل صورتحساب" description="نحوه محاسبه هزینه ماهانه هر کسب‌وکار">
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4 text-sm">
-          <BillingFactor title="قیمت پایه اشتراک" formula="ثابت" desc="مبلغ ماهانه پلن انتخابی" />
-          <BillingFactor title="پیام اضافه" formula="هر پیام × قیمت" desc="پیام‌های فراتر از سهمیه پلن" />
-          <BillingFactor title="لید ثبت‌شده" formula="هر لید × قیمت" desc="لیدهای قابل‌پیگیری ایجادشده توسط هوش مصنوعی" />
-          <BillingFactor title="توکن اضافه" formula="هر ۱K توکن × قیمت" desc="مصرف LLM فراتر از سهمیه ماهانه" />
-          <BillingFactor title="دقیقه صوتی" formula="هر دقیقه × قیمت" desc="تماس‌های صوتی با منشی هوشمند" />
-          <BillingFactor title="گفتگو اضافه" formula="هر گفتگو × قیمت" desc="گفتگوهای فراتر از محدودیت پلن" />
-          <BillingFactor title="پایگاه دانش" formula="هر مگابایت" desc="فضای ذخیره‌سازی محتوای RAG" />
-          <BillingFactor title="کمیسیون ارجاع" formula="درصد از MRR" desc="پاداش دعوت کسب‌وکار جدید" />
+      <SectionCard title="مدل صورتحساب" description="نحوه محاسبه درآمد فعلی پلتفرم">
+        <div className="grid gap-3 md:grid-cols-3 text-sm">
+          <BillingFactor title="پلن ثابت ماهانه" formula="MRR" desc="مجموع قیمت ماهانه پلن کسب‌وکارهای دارای اشتراک پرداخت‌شده و فعال (بدون دوره آزمایشی و معلق)" />
+          <BillingFactor title="فاکتور پرداخت‌شده" formula="درآمد کل" desc="مجموع مبالغ فاکتورهایی که وضعیت آن‌ها paid شده است (شامل ۹٪ مالیات)" />
+          <BillingFactor title="دوره‌های چندماهه" formula="فصلی/سالانه" desc="فاکتور فصلی ۳ ماه و سالانه ۱۰ ماه محاسبه می‌شود؛ تأیید پرداخت، پلن و تاریخ تمدید را به‌روزرسانی می‌کند." />
         </div>
         <div className="mt-4 p-4 rounded-lg border bg-muted/30 text-xs leading-6">
-          <strong className="text-foreground">فرمول کلی:</strong> هزینه کل = اشتراک ثابت + (پیام‌های اضافه × تعرفه پیام) +
-          (لیدها × تعرفه لید) + (توکن اضافه / ۱۰۰۰ × تعرفه توکن) + (دقیقه صوتی × تعرفه دقیقه).
-          صورتحساب در پایان هر دوره ماهانه صادر و بر اساس وضعیت پرداخت (paid/pending/failed) ردیابی می‌شود.
+          <strong className="text-foreground">فرمول:</strong> درآمد کل = مجموع فاکتورهای تأییدشده (paid). MRR = مجموع قیمت ماهانه پلن کسب‌وکارهایی که اشتراک active دارند و معلق/حذف نشده‌اند.
+          صورتحساب مصرف اضافه (per-message / per-token) در نسخه فعلی وجود ندارد و سقف‌های پلن به‌صورت سخت اعمال می‌شوند. تأیید پرداخت از صفحه «پرداخت‌ها» انجام می‌شود و در Audit Log ثبت می‌گردد.
         </div>
       </SectionCard>
 

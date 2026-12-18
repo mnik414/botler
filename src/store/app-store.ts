@@ -15,7 +15,9 @@ export type View =
   | "widget-demo"
   | "business"
   | "referral"
-  | "track";
+  | "track"
+  | "verify-email"
+  | "reset-password";
 
 // Map view → URL path (for browser history sync)
 const VIEW_PATHS: Record<string, string> = {
@@ -28,6 +30,8 @@ const VIEW_PATHS: Record<string, string> = {
   business: "", // dynamic: uses /?tenant=SLUG
   referral: "/?view=referral",
   track: "/?view=track",
+  "verify-email": "/?view=verify-email",
+  "reset-password": "/?view=reset-password",
   dashboard: "/?view=dashboard",
   admin: "/?view=admin",
   operator: "/?view=operator",
@@ -37,7 +41,7 @@ export function updateUrl(view: View, slug?: string | null) {
   if (typeof window === "undefined") return;
   let path: string;
   if (view === "business" && slug) {
-    path = `/?tenant=${encodeURIComponent(slug)}`;
+    path = `/${encodeURIComponent(slug)}`;
   } else {
     path = VIEW_PATHS[view] || "/";
   }

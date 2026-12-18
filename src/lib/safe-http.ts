@@ -99,10 +99,20 @@ export class SafeHttpError extends Error {
 }
 
 export async function safeRequest(url: string, opts: SafeRequestOptions = {}): Promise<SafeResponse> {
-  const check = validateBaseUrl(url);
-  if (!check.ok) throw new SafeHttpError(check.error, "SSRF_BLOCKED", { retryable: false });
-  const parsed = new URL(url);
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new SafeHttpError("آدرس درخواست نامعتبر است", "SSRF_BLOCKED", { retryable: false });
+  }
+  if (parsed.username || parsed.password) throw new SafeHttpError("آدرس نباید نام کاربری/رمز داشته باشد", "SSRF_BLOCKED", { retryable: false });
   const allowPrivate = process.env.ALLOW_PRIVATE_AI_BASE_URL === "1";
+  if (!allowPrivate) {
+    if (parsed.protocol !== "https:") throw new SafeHttpError("Base URL باید با https شروع شود", "SSRF_BLOCKED", { retryable: false });
+    if (isPrivateHostname(parsed.hostname)) throw new SafeHttpError("آدرس‌های داخلی/خصوصی مجاز نیستند", "SSRF_BLOCKED", { retryable: false });
+  } else if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new SafeHttpError("پروتکل آدرس نامعتبر است", "SSRF_BLOCKED", { retryable: false });
+  }
 
   let pinned: { address: string; family: number } | null = null;
   if (!allowPrivate) {

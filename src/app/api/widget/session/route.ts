@@ -57,7 +57,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "مبدأ درخواست مشخص نیست", code: "ORIGIN_REQUIRED" }, { status: 403 });
       }
       const platform = platformHost(req);
-      const allowed = hostAllowed(effectiveHost, domains) || (!!platform && effectiveHost === platform);
+      const hostHeader = (req.headers.get("host") || req.headers.get("x-forwarded-host") || "").split(":")[0].toLowerCase();
+      const allowed = hostAllowed(effectiveHost, domains) || (!!platform && effectiveHost === platform) || (!!hostHeader && effectiveHost === hostHeader);
       if (!allowed) {
         return NextResponse.json({ error: "این دامنه برای نصب ویجت مجاز نیست", code: "ORIGIN_NOT_ALLOWED" }, { status: 403 });
       }

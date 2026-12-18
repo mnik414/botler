@@ -9,55 +9,172 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  Save, Loader2, Wand2, Globe, MessageSquare, Instagram, Phone, Mic,
-  Headphones, TrendingUp, Sparkles,
-} from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { Save, Loader2, Wand2, Globe, MessageSquare, Instagram, Phone, Mic, Headphones, TrendingUp, Sparkles, Plus, Trash2, PlugZap, KeyRound, AlertTriangle } from "lucide-react";
 import { api, type AgentConfig } from "@/lib/api-client";
 import { useApp } from "@/store/app-store";
-import { toFa, BUSINESS_TYPE_LABELS } from "@/lib/format";
+import { toFa } from "@/lib/format";
 import { getBusinessType } from "@/lib/business-types";
 import { toast } from "sonner";
 import { FloatingWidget } from "@/components/widget/chat-widget";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { SectionCard, LoadingBlock, ErrorBlock, useAsync } from "./shared";
-
-const MODELS = [
-  { value: "glm-4.6", label: "GLM-4.6 (پیشرفته)" },
-  { value: "glm-4.5", label: "GLM-4.5" },
-  { value: "glm-4-flash", label: "GLM-4 Flash (سریع و اقتصادی)" },
-];
 
 const CHANNELS = [
   { value: "website", label: "وب‌سایت", icon: Globe },
   { value: "widget", label: "ویجت", icon: MessageSquare },
   { value: "instagram", label: "اینستاگرام", icon: Instagram },
   { value: "whatsapp", label: "واتساپ", icon: Phone },
+  { value: "telegram", label: "تلگرام", icon: MessageSquare },
+  { value: "bale", label: "بله", icon: MessageSquare },
   { value: "voice", label: "صوتی", icon: Mic },
 ];
 
+interface ProviderRow {
+  id: string; name: string; type: string; model: string; baseUrl: string; isActive: boolean; isGlobal: boolean;
+  healthState?: string; lastError?: string; lastTestedAt?: string | null; lastTestOk?: boolean | null; createdAt?: string;
+}
+
+function ProviderManager({ tenantId, providers, reload, onChanged }: { tenantId: string; providers: ProviderRow[]; reload: () => void; onChanged: () => void }) {
+  const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const [testingId, setTestingId] = React.useState<string | null>(null);
+  const [form, setForm] = React.useState({ name: "", type: "openai", apiKey: "", baseUrl: "", model: "" });
+  const [types, setTypes] = React.useState<any[]>([]);
+
+  React.useEffect(() => {
+    api<{ providerTypes: any[] }>(`/api/ai-providers?tenantId=${tenantId}`).then((d) => setTypes(d.providerTypes || [])).catch(() => {});
+  }, [tenantId]);
+  const typeMeta = types.find((t) => t.code === form.type);
+
+  const create = async () => {
+    if (!form.name.trim()) { toast.error("نام ارائه‌دهنده الزامی است"); return; }
+    setSaving(true);
+    try {
+      await api("/api/ai-providers", { method: "POST", body: JSON.stringify({ tenantId, ...form, model: form.model || typeMeta?.defaultModel || "" }) });
+      toast.success("ارائه‌دهنده اضافه شد. با دکمه «تست اتصال» آن را بررسی کنید.");
+      setDialogOpen(false);
+      setForm({ name: "", type: "openai", apiKey: "", baseUrl: "", model: "" });
+      reload();
+    } catch (e: any) { toast.error(e.message || "خطا در افزودن ارائه‌دهنده"); } finally { setSaving(false); }
+  };
+
+  const test = async (p: ProviderRow) => {
+    setTestingId(p.id);
+    try {
+      const res = await api<{ ok: boolean; reply?: string; error?: string }>("/api/ai-providers/test", { method: "POST", body: JSON.stringify({ tenantId, providerId: p.id }) });
+      if (res.ok) toast.success("اتصال موفق: " + (res.reply || "OK")); else toast.error(res.error || "تست ناموفق بود");
+      reload();
+    } catch (e: any) { toast.error(e.message || "تست ناموفق بود"); } finally { setTestingId(null); }
+  };
+
+  const remove = async (p: ProviderRow) => {
+    if (!window.confirm(`ارائه‌دهنده «${p.name}» حذف شود؟`)) return;
+    try {
+      await api(`/api/ai-providers/${p.id}?tenantId=${tenantId}`, { method: "DELETE" });
+      toast.success("حذف شد."); reload(); onChanged();
+    } catch (e: any) { toast.error(e.message || "خطا"); }
+  };
+
+  return (
+    <SectionCard
+      title="ارائه‌دهنده هوش مصنوعی"
+      description="ارائه‌دهنده‌های تأییدشده پلتفرم یا ارائه‌دهنده اختصاصی خودتان (کلید به‌صورت رمزنگاری‌شده ذخیره می‌شود)"
+      action={<Button size="sm" variant="outline" className="gap-1.5" onClick={() => setDialogOpen(true)}><Plus className="size-4" /> افزودن ارائه‌دهنده</Button>}
+    >
+      <div className="space-y-2">
+        {providers.length === 0 && (
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-700">
+            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+            هنوز هیچ ارائه‌دهنده هوش مصنوعی برای پلتفرم یا کسب‌وکار شما پیکربندی نشده است؛ تا زمان پیکربندی، پاسخ‌گویی هوشمند با خطای «پیکربندی نشده» متوقف می‌شود و سهمیه مصرف نمی‌شود. یک ارائه‌دهنده اضافه و تست کنید.
+          </div>
+        )}
+        {providers.map((p) => (
+          <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg border p-3 flex-wrap">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-sm font-medium flex-wrap">
+                <span className="truncate">{p.name}</span>
+                <Badge variant="outline" className="text-[10px]">{p.type}</Badge>
+                <Badge variant="secondary" className="text-[10px] font-mono" dir="ltr">{p.model}</Badge>
+                {p.isGlobal ? <Badge variant="outline" className="text-[10px]">عمومی پلتفرم</Badge> : <Badge variant="outline" className="text-[10px]">اختصاصی</Badge>}
+                {p.healthState === "down" && <Badge variant="destructive" className="text-[10px]">قطع</Badge>}
+                {p.healthState === "degraded" && <Badge className="text-[10px] bg-amber-500/15 text-amber-700">ناتراز</Badge>}
+                {p.healthState === "healthy" && <Badge className="text-[10px] bg-emerald-500/15 text-emerald-700">سالم</Badge>}
+              </div>
+              {p.lastError && <div className="text-[11px] text-rose-600 mt-1 truncate">{p.lastError}</div>}
+              <div className="text-[10px] text-muted-foreground mt-1" dir="ltr">{p.baseUrl}</div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Button size="sm" variant="outline" className="gap-1" onClick={() => test(p)} disabled={testingId === p.id}>
+                {testingId === p.id ? <Loader2 className="size-3.5 animate-spin" /> : <PlugZap className="size-3.5" />} تست اتصال
+              </Button>
+              {!p.isGlobal && (
+                <Button size="icon" variant="ghost" className="size-8 text-destructive" onClick={() => remove(p)}><Trash2 className="size-4" /></Button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>افزودن ارائه‌دهنده اختصاصی</DialogTitle>
+            <DialogDescription>کلید API فقط رمزنگاری‌شده ذخیره می‌شود و هرگز به مرورگر بازگردانده نمی‌شود. آدرس‌های داخلی/خصوصی مسدود هستند.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5"><Label>نام نمایشی</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثلاً OpenAI شرکت" /></div>
+              <div className="space-y-1.5">
+                <Label>نوع ارائه‌دهنده</Label>
+                <Select value={form.type} onValueChange={(v) => setForm({ ...form, type: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{types.map((t) => <SelectItem key={t.code} value={t.code}>{t.label}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>کلید API {typeMeta?.needsKey === false ? "(اختیاری)" : ""}</Label>
+              <Input dir="ltr" type="password" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} placeholder="sk-..." autoComplete="off" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Base URL {typeMeta?.needsBaseUrl ? "(الزامی)" : "(اختیاری)"}</Label>
+              <Input dir="ltr" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} placeholder={typeMeta?.needsBaseUrl ? "https://your-provider.example/v1" : "پیش‌فرض ارائه‌دهنده"} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>مدل</Label>
+              <Input dir="ltr" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder={typeMeta?.defaultModel || "gpt-4o-mini"} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>انصراف</Button>
+            <Button onClick={create} disabled={saving} className="gap-1.5">{saving && <Loader2 className="size-4 animate-spin" />} افزودن</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </SectionCard>
+  );
+}
+
 export function AgentTab({ tenantId }: { tenantId: string }) {
   const { session } = useApp();
-  const { data, loading, error, reload } = useAsync<AgentConfig>(() => api(`/api/agent/${tenantId}`), [tenantId]);
+  const { data, loading, error, reload } = useAsync<AgentConfig & { modelOverride?: string; aiProviderId?: string | null; captureLeads?: boolean }>(() => api(`/api/agent/${tenantId}`), [tenantId]);
+  const providersReq = useAsync<{ providers: ProviderRow[]; activeProviderId: string | null; modelOverride: string }>(() => api(`/api/ai-providers?tenantId=${tenantId}`), [tenantId]);
 
-  const [form, setForm] = React.useState<AgentConfig | null>(null);
+  const [form, setForm] = React.useState<(AgentConfig & { modelOverride?: string; aiProviderId?: string | null; captureLeads?: boolean }) | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [generating, setGenerating] = React.useState(false);
 
-  React.useEffect(() => {
-    if (data) setForm({ ...data });
-  }, [data]);
+  React.useEffect(() => { if (data) setForm({ ...data, modelOverride: data.modelOverride || "", aiProviderId: data.aiProviderId || "", captureLeads: data.captureLeads !== false }); }, [data]);
 
   if (loading) return <LoadingBlock lines={4} />;
   if (error || !data || !form) return <ErrorBlock message={error || undefined} onRetry={reload} />;
 
-  const set = <K extends keyof AgentConfig>(k: K, v: AgentConfig[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
+  const set = <K extends keyof typeof form>(k: K, v: any) => setForm((f) => (f ? { ...f, [k]: v } : f));
+  const providers = providersReq.data?.providers || [];
+  const activeProviders = providers.filter((p) => p.isActive);
+  const selectedProvider = activeProviders.find((p) => p.id === form.aiProviderId);
 
   const save = async () => {
     setSaving(true);
@@ -67,7 +184,8 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
         body: JSON.stringify({
           name: form.name,
           systemPrompt: form.systemPrompt,
-          model: form.model,
+          modelOverride: form.modelOverride || "",
+          aiProviderId: form.aiProviderId || null,
           temperature: form.temperature,
           confidenceThreshold: form.confidenceThreshold,
           greetingMessage: form.greetingMessage,
@@ -75,116 +193,93 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
           voiceEnabled: form.voiceEnabled,
           humanHandoff: form.humanHandoff,
           growthLoop: form.growthLoop,
+          captureLeads: form.captureLeads !== false,
         }),
       });
       toast.success("تنظیمات منشی ذخیره شد.");
-      reload();
-    } catch (e: any) {
-      toast.error(e.message || "خطا");
-    } finally {
-      setSaving(false);
-    }
+      reload(); providersReq.reload();
+    } catch (e: any) { toast.error(e.message || "خطا"); } finally { setSaving(false); }
   };
 
   const generatePrompt = async () => {
     setGenerating(true);
-    // Simulate async
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 300));
     const bt = getBusinessType(session?.tenant?.businessType || "other");
     set("systemPrompt", bt.prompt);
     setGenerating(false);
     toast.success("پرامپت به قالب پیش‌فرض نوع کسب‌وکار بازنشانی شد. برای اعمال، ذخیره کنید.");
   };
 
-  const toggleChannel = (ch: string, checked: boolean) => {
-    set("channels", checked ? [...form.channels, ch] : form.channels.filter((c) => c !== ch));
-  };
+  const toggleChannel = (ch: string, checked: boolean) => set("channels", checked ? [...form.channels, ch] : form.channels.filter((c) => c !== ch));
 
   return (
     <div className="grid lg:grid-cols-[1fr_360px] gap-4">
       <div className="space-y-4">
         <SectionCard title="هویت منشی" description="نام و پیام خوش‌آمدگویی">
           <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>نام منشی</Label>
-              <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="منشی هوشمند" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>پیام خوش‌آمدگویی</Label>
-              <Textarea value={form.greetingMessage} onChange={(e) => set("greetingMessage", e.target.value)} rows={2} placeholder="سلام! من منشی هوشمند …" />
-            </div>
+            <div className="space-y-1.5"><Label>نام منشی</Label><Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="منشی هوشمند" /></div>
+            <div className="space-y-1.5"><Label>پیام خوش‌آمدگویی</Label><Textarea value={form.greetingMessage} onChange={(e) => set("greetingMessage", e.target.value)} rows={2} /></div>
           </div>
         </SectionCard>
 
-        <SectionCard
-          title="پرامپت سیستم (System Prompt)"
-          description="دستورالعمل رفتار منشی هوشمند — این متن به عنوان زمینه به مدل داده می‌شود"
+        <SectionCard title="پرامپت سیستم (System Prompt)" description="دستورالعمل رفتار منشی — قوانین امنیتی سرور همیشه بالاتر از این متن اعمال می‌شوند"
           action={
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm" className="gap-1.5" disabled={generating}>
-                  {generating ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
-                  بازنشانی به قالب پیش‌فرض
-                </Button>
+                <Button variant="outline" size="sm" className="gap-1.5" disabled={generating}>{generating ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />} بازنشانی به قالب پیش‌فرض</Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>بازنشانی پرامپت؟</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    این عملیات پرامپت فعلی را در فرم با قالب آماده برای نوع کسب‌وکار «{BUSINESS_TYPE_LABELS[session?.tenant?.businessType || ""] || "سایر"}» جایگزین می‌کند (تا زمانی که ذخیره نکنید اعمال نمی‌شود). آیا مطمئن هستید؟
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>انصراف</AlertDialogCancel>
-                  <AlertDialogAction onClick={generatePrompt}>بله، بازنویسی کن</AlertDialogAction>
-                </AlertDialogFooter>
+                <AlertDialogHeader><AlertDialogTitle>بازنشانی پرامپت؟</AlertDialogTitle><AlertDialogDescription>پرامپت فعلی در فرم با قالب آماده نوع کسب‌وکار جایگزین می‌شود (تا ذخیره نکنید اعمال نمی‌شود).</AlertDialogDescription></AlertDialogHeader>
+                <AlertDialogFooter><AlertDialogCancel>انصراف</AlertDialogCancel><AlertDialogAction onClick={generatePrompt}>بله، بازنویسی کن</AlertDialogAction></AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
           }
         >
-          <Textarea
-            value={form.systemPrompt}
-            onChange={(e) => set("systemPrompt", e.target.value)}
-            rows={10}
-            className="font-mono text-xs leading-6 resize-y"
-            placeholder="تو یک منشی هوشمند هستی…"
-          />
+          <Textarea value={form.systemPrompt} onChange={(e) => set("systemPrompt", e.target.value)} rows={9} className="font-mono text-xs leading-6 resize-y" />
         </SectionCard>
 
-        <SectionCard title="پارامترهای مدل" description="تنظیمات فنی پاسخگویی">
-          <div className="space-y-5">
+        <SectionCard title="مدل و ارائه‌دهنده" description="انتخاب ارائه‌دهنده تأییدشده یا اختصاصی و مدل مؤثر">
+          <div className="space-y-4">
             <div className="space-y-1.5">
-              <Label>مدل زبان</Label>
-              <Select value={form.model} onValueChange={(v) => set("model", v)}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <Label>ارائه‌دهنده فعال</Label>
+              <Select value={form.aiProviderId || "__auto__"} onValueChange={(v) => set("aiProviderId", v === "__auto__" ? "" : v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {MODELS.map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
+                  <SelectItem value="__auto__">خودکار (اولویت ارائه‌دهنده‌های پلتفرم)</SelectItem>
+                  {activeProviders.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>{p.name} — {p.model}{p.isGlobal ? " (عمومی)" : ""}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+              <p className="text-[11px] text-muted-foreground">
+                در صورت خطای ارائه‌دهنده، سیستم به‌صورت خودکار به ارائه‌دهنده‌های بعدی (زنجیره جایگزین) با circuit breaker و backoff تلاش می‌کند.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <Label>بازنویسی مدل (اختیاری)</Label>
+              <Input dir="ltr" value={form.modelOverride || ""} onChange={(e) => set("modelOverride", e.target.value)} placeholder={selectedProvider?.model || "مدل پیش‌فرض ارائه‌دهنده"} />
+              <p className="text-[11px] text-muted-foreground">خالی بگذارید تا مدل تعریف‌شده روی ارائه‌دهنده استفاده شود.</p>
+            </div>
+            {activeProviders.length === 0 && !providersReq.loading && (
+              <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-700">
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" /> هیچ ارائه‌دهنده فعالی وجود ندارد؛ پاسخ‌گویی هوشمند تا پیکربندی، با پیام «پیکربندی نشده» متوقف می‌ماند.
+              </div>
+            )}
+          </div>
+        </SectionCard>
+
+        <ProviderManager tenantId={tenantId} providers={providers} reload={providersReq.reload} onChanged={reload} />
+
+        <SectionCard title="پارامترهای پاسخگویی" description="دما، آستانه اطمینان و جریان‌ها">
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between"><Label>دمای پاسخگویی (Temperature)</Label><span className="text-xs tabular-nums text-muted-foreground">{toFa(form.temperature.toFixed(2))}</span></div>
+              <Slider value={[form.temperature]} min={0} max={1} step={0.05} onValueChange={(v) => set("temperature", v[0])} />
             </div>
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label>دمای پاسخگویی (Temperature)</Label>
-                <span className="text-xs tabular-nums text-muted-foreground">{toFa(form.temperature.toFixed(2))}</span>
-              </div>
-              <Slider
-                value={[form.temperature]}
-                min={0} max={1} step={0.05}
-                onValueChange={(v) => set("temperature", v[0])}
-              />
-              <p className="text-[11px] text-muted-foreground">مقادیر پایین‌تر = پاسخ‌های دقیق‌تر و ثابت؛ مقادیر بالاتر = پاسخ‌های خلاقانه‌تر</p>
-            </div>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label>آستانه اطمینان (Confidence Threshold)</Label>
-                <span className="text-xs tabular-nums text-muted-foreground">{toFa(Math.round(form.confidenceThreshold * 100))}٪</span>
-              </div>
-              <Slider
-                value={[form.confidenceThreshold]}
-                min={0} max={1} step={0.05}
-                onValueChange={(v) => set("confidenceThreshold", v[0])}
-              />
-              <p className="text-[11px] text-muted-foreground">اگر اطمینان منشی به پاسخ کمتر از این مقدار باشد، گفتگو به اپراتور ارجاع داده می‌شود.</p>
+              <div className="flex items-center justify-between"><Label>آستانه اطمینان (Confidence Threshold)</Label><span className="text-xs tabular-nums text-muted-foreground">{toFa(Math.round(form.confidenceThreshold * 100))}٪</span></div>
+              <Slider value={[form.confidenceThreshold]} min={0} max={1} step={0.05} onValueChange={(v) => set("confidenceThreshold", v[0])} />
+              <p className="text-[11px] text-muted-foreground">اگر اطمینان پاسخ کمتر از این مقدار باشد، گفتگو به اپراتور ارجاع و سوال در گزارش «سوالات بی‌پاسخ» ثبت می‌شود.</p>
             </div>
           </div>
         </SectionCard>
@@ -197,12 +292,7 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
                 {CHANNELS.map((c) => {
                   const active = form.channels.includes(c.value);
                   return (
-                    <label
-                      key={c.value}
-                      className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${
-                        active ? "border-primary bg-primary/5" : "hover:bg-accent"
-                      }`}
-                    >
+                    <label key={c.value} className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition ${active ? "border-primary bg-primary/5" : "hover:bg-accent"}`}>
                       <Checkbox checked={active} onCheckedChange={(v) => toggleChannel(c.value, !!v)} />
                       <c.icon className="size-4 text-muted-foreground" />
                       <span className="text-sm">{c.label}</span>
@@ -211,73 +301,35 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
                 })}
               </div>
             </div>
-
             <div className="space-y-3">
-              <ToggleRow
-                icon={Mic}
-                title="پاسخگویی صوتی"
-                description="اجازه ورودی صوتی به مشتریان (در نسخه صوتی فعال می‌شود)"
-                checked={form.voiceEnabled}
-                onChange={(v) => set("voiceEnabled", v)}
-              />
-              <ToggleRow
-                icon={Headphones}
-                title="انتقال به اپراتور"
-                description="در صورت پایین بودن اطمینان، گفتگو به اپراتور انسانی ارجاع داده شود"
-                checked={form.humanHandoff}
-                onChange={(v) => set("humanHandoff", v)}
-              />
-              <ToggleRow
-                icon={TrendingUp}
-                title="حلقه رشد (Growth Loop)"
-                description="تشخیص خودکار صاحبان کسب‌وکار در میان مشتریان و تبدیل به لید داخلی"
-                checked={form.growthLoop}
-                onChange={(v) => set("growthLoop", v)}
-              />
+              <ToggleRow icon={Sparkles} title="ثبت خودکار لید" description="وقت تشخیص شماره/ایمیل/نام در گفتگو، لید در CRM ثبت شود" checked={form.captureLeads !== false} onChange={(v) => set("captureLeads", v)} />
+              <ToggleRow icon={Mic} title="پاسخگویی صوتی" description="پاسخگویی تلفنی در نسخه فعلی پیاده‌سازی نشده است" checked={form.voiceEnabled} onChange={(v) => set("voiceEnabled", v)} />
+              <ToggleRow icon={Headphones} title="انتقال به اپراتور" description="در صورت پایین بودن اطمینان، گفتگو به اپراتور انسانی ارجاع شود" checked={form.humanHandoff} onChange={(v) => set("humanHandoff", v)} />
+              <ToggleRow icon={TrendingUp} title="حلقه رشد (Growth Loop)" description="تشخیص صاحبان کسب‌وکار در میان مشتریان" checked={form.growthLoop} onChange={(v) => set("growthLoop", v)} />
             </div>
           </div>
         </SectionCard>
 
         <div className="flex justify-end">
-          <Button onClick={save} disabled={saving} size="lg" className="gap-1.5 w-full sm:w-auto">
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-            ذخیره تنظیمات
-          </Button>
+          <Button onClick={save} disabled={saving} size="lg" className="gap-1.5 w-full sm:w-auto">{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} ذخیره تنظیمات</Button>
         </div>
       </div>
 
-      {/* Live test + summary */}
       <div className="space-y-4 lg:sticky lg:top-20 h-fit">
         <Card className="bg-primary/5 border-primary/20">
           <CardContent className="pt-6">
-            <div className="flex items-center gap-2 mb-3">
-              <Sparkles className="size-4 text-primary" />
-              <div className="font-semibold text-sm">تست زنده منشی</div>
-            </div>
-            <p className="text-xs text-muted-foreground mb-3">پس از ذخیره تغییرات، می‌توانید منشی را همین‌جا امتحان کنید.</p>
-            <div className="h-[460px]">
-              <FloatingWidget tenantId={tenantId} variant="panel" initialOpen />
-            </div>
+            <div className="flex items-center gap-2 mb-3"><Sparkles className="size-4 text-primary" /><div className="font-semibold text-sm">تست زنده منشی</div></div>
+            <p className="text-xs text-muted-foreground mb-3">پس از ذخیره تغییرات، منشی را همین‌جا امتحان کنید.</p>
+            <div className="h-[460px]"><FloatingWidget tenantId={tenantId} variant="panel" initialOpen /></div>
           </CardContent>
         </Card>
-
         <SectionCard title="خلاصه پیکربندی">
           <div className="space-y-2 text-sm">
             <SumRow label="نام منشی" value={form.name} />
-            <SumRow label="مدل" value={MODELS.find((m) => m.value === form.model)?.label || form.model} />
+            <SumRow label="ارائه‌دهنده" value={selectedProvider ? selectedProvider.name : "خودکار"} />
+            <SumRow label="مدل مؤثر" value={form.modelOverride || selectedProvider?.model || "—"} />
             <SumRow label="دمای پاسخگویی" value={toFa(form.temperature.toFixed(2))} />
-            <SumRow label="آستانه اطمینان" value={`${toFa(Math.round(form.confidenceThreshold * 100))}٪`} />
-            <SumRow
-              label="کانال‌ها"
-              value={
-                <div className="flex flex-wrap gap-1 justify-end">
-                  {form.channels.map((c) => (
-                    <Badge key={c} variant="secondary" className="text-[10px]">{CHANNELS.find((x) => x.value === c)?.label || c}</Badge>
-                  ))}
-                </div>
-              }
-            />
-            <SumRow label="صوتی" value={<Badge variant="outline" className="text-[10px]">{form.voiceEnabled ? "روشن" : "خاموش"}</Badge>} />
+            <SumRow label="ثبت لید" value={<Badge variant="outline" className="text-[10px]">{form.captureLeads !== false ? "روشن" : "خاموش"}</Badge>} />
             <SumRow label="انتقال به اپراتور" value={<Badge variant="outline" className="text-[10px]">{form.humanHandoff ? "روشن" : "خاموش"}</Badge>} />
             <SumRow label="حلقه رشد" value={<Badge variant="outline" className="text-[10px]">{form.growthLoop ? "روشن" : "خاموش"}</Badge>} />
           </div>
@@ -290,13 +342,8 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
 function ToggleRow({ icon: Icon, title, description, checked, onChange }: { icon: any; title: string; description: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <div className="flex items-start gap-3 p-3 rounded-lg border">
-      <div className="grid place-items-center size-8 rounded-lg bg-muted text-muted-foreground shrink-0">
-        <Icon className="size-4" />
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium">{title}</div>
-        <div className="text-[11px] text-muted-foreground">{description}</div>
-      </div>
+      <div className="grid place-items-center size-8 rounded-lg bg-muted text-muted-foreground shrink-0"><Icon className="size-4" /></div>
+      <div className="flex-1 min-w-0"><div className="text-sm font-medium">{title}</div><div className="text-[11px] text-muted-foreground">{description}</div></div>
       <Switch checked={checked} onCheckedChange={onChange} />
     </div>
   );

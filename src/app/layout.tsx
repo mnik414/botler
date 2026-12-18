@@ -4,6 +4,7 @@ import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme/theme-provider";
+import { PLATFORM_META_DESCRIPTION, PLATFORM_META_TITLE, LOGO_PATH } from "@/lib/branding";
 
 const vazirmatn = Vazirmatn({
   subsets: ["arabic", "latin"],
@@ -12,10 +13,13 @@ const vazirmatn = Vazirmatn({
 });
 
 export const metadata: Metadata = {
-  title: "منشی هوشمند | پلتفرم منشی هوش مصنوعی کسب‌وکارها",
-  description: "پلتفرم چندمستاجری ساخت و مدیریت منشی‌های هوش مصنوعی اختصاصی برای کسب‌وکارها. پاسخگویی، فروش، رزرو و پشتیبانی ۲۴ ساعته با هوش مصنوعی.",
-  keywords: ["منشی هوشمند", "منشی هوش مصنوعی", "چت بات", "پاسخگوی خودکار", "SaaS"],
-  icons: { icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg" },
+  metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000"),
+  title: { default: PLATFORM_META_TITLE, template: "%s | باتلر" },
+  description: PLATFORM_META_DESCRIPTION,
+  keywords: ["منشی هوشمند", "منشی هوش مصنوعی", "باتلر", "چت بات", "پاسخگوی خودکار", "SaaS"],
+  icons: { icon: LOGO_PATH },
+  openGraph: { title: PLATFORM_META_TITLE, description: PLATFORM_META_DESCRIPTION, siteName: "باتلر", locale: "fa_IR", type: "website" },
+  twitter: { card: "summary_large_image", title: PLATFORM_META_TITLE, description: PLATFORM_META_DESCRIPTION },
 };
 
 export default function RootLayout({

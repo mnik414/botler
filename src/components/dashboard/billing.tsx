@@ -9,7 +9,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import {
-  Check, Sparkles, Zap, Crown, Building2, Loader2, Calendar, Coins, CreditCard, Bitcoin, Wallet, AlertCircle,
+  Check, Sparkles, Zap, Crown, Building2, Loader2, Calendar, Coins, CreditCard, Bitcoin, Wallet, AlertCircle, AlertTriangle,
 } from "lucide-react";
 import { api, type Plan } from "@/lib/api-client";
 import { toFa, formatToman, formatNumber, formatDate } from "@/lib/format";
@@ -63,8 +63,17 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
       ]
     : [];
 
+  const overWarnings = usage.filter((u) => u.limit > 0 && pct(u.used, u.limit) >= 80);
   return (
     <div className="space-y-5">
+      {overWarnings.length > 0 && (
+        <div className="space-y-1.5">
+          {overWarnings.map((u) => {
+            const p = pct(u.used, u.limit);
+            return <div key={u.label} className={`rounded-lg border p-2.5 text-xs flex items-center gap-2 ${p >= 100 ? "border-rose-500/40 bg-rose-500/10 text-rose-700" : "border-amber-500/40 bg-amber-500/10 text-amber-800"}`}><AlertTriangle className="size-4 shrink-0" /> {p >= 100 ? `سقف ${u.label} پر شده است.` : `مصرف ${u.label} به ${toFa(p)}٪ رسیده است.`}</div>;
+          })}
+        </div>
+      )}
       {/* USDT rate banner */}
       {usdtRate ? (
         <div className="flex items-center gap-2 text-xs text-muted-foreground bg-teal-500/5 border border-teal-500/20 rounded-lg px-3 py-2">
@@ -127,7 +136,7 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
 
       {/* Token usage + estimated cost */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <KpiCard icon={Coins} label="توکن این ماه" value={formatNumber(subscription?.tokenUsage || 0)} hint="مجموع مصرف" />
+        <KpiCard icon={Coins} label="توکن دوره جاری" value={formatNumber(subscription?.tokenUsage || 0)} hint={`از سقف ${formatNumber(plan?.tokenLimit || 0)}`} />
         <KpiCard icon={Zap} label="هزینه تخمینی توکن" value={formatToman(estimateTokenCost(subscription?.tokenUsage || 0))} hint={`بر اساس ${toFa(TOKEN_COST_TOMAN)} تومان/توکن`} accent="#f59e0b" />
         <KpiCard icon={Calendar} label="روزهای باقی‌مانده" value={toFa(Math.max(0, Math.ceil((subscription?.renewsAt ? new Date(subscription.renewsAt).getTime() - Date.now() : 0) / 86400000)))} hint="تا تمدید سیکل" accent="#06b6d4" />
       </div>

@@ -5,7 +5,7 @@ import { logger } from "@/lib/logger";
 
 export interface AuditInput {
   req?: Request;
-  actor?: { id?: string | null; email?: string | null; role?: string | null } | null;
+  actor?: any;
   tenantId?: string | null;
   action: string;
   targetType?: string;
@@ -29,11 +29,13 @@ function safeJson(v: any): string {
 
 export async function writeAudit(input: AuditInput): Promise<void> {
   try {
+    const rawActor: any = input.actor;
+    const actor = rawActor?.user && typeof rawActor.user === "object" ? rawActor.user : rawActor;
     await db.auditLog.create({
       data: {
-        actorId: input.actor?.id || null,
-        actorEmail: (input.actor?.email || "").slice(0, 200),
-        actorRole: (input.actor?.role || "").slice(0, 50),
+        actorId: actor?.id || null,
+        actorEmail: (actor?.email || "").slice(0, 200),
+        actorRole: (actor?.role || "").slice(0, 50),
         tenantId: input.tenantId || null,
         action: input.action.slice(0, 100),
         targetType: (input.targetType || "").slice(0, 100),

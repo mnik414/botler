@@ -1,33 +1,32 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
-import { REFERRAL_WELCOME_CREDITS } from "@/lib/referral";
+import { REFERRAL_WELCOME_CREDITS, REFERRAL_COMMISSION_PERCENT } from "@/lib/referral";
+import { handleRouteError } from "@/lib/http";
 
-// Look up a referral by its code (public landing page).
-// Side-effect free: click tracking happens through the dedicated POST
-// /api/referral/by-code/[code]/click endpoint so crawlers/previews do not
-// inflate clicks and GET stays cacheable/idempotent.
 export async function GET(req: Request, { params }: { params: Promise<{ code: string }> }) {
-  const limit = await rateLimit(`ref-code:${clientIp(req)}`, 30, 60_000);
-  if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
-
-  const { code } = await params;
-  if (code.length > 32) return NextResponse.json({ error: "کد معرفی یافت نشد" }, { status: 404 });
-
-  const referral = await db.referral.findUnique({
-    where: { code: code.toUpperCase() },
-    include: {
+  try {
+    const limit = await rateLimit(`ref-code:${clientIp(req)}`, 30, 60_000);
+    if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
+    const { code } = await params;
+    if (!code || code.length > 32) return NextResponse.json({ error: "کد معرفی یافت نشد" }, { status: 404 });
+    const referral = await db.referral.findUnique({
+      where: { code: code.toUpperCase() },
+      include: { tenant: { select: { name: true, slug: true, businessType: true, accentColor: true } } },
+    });
+    if (!referral) return NextResponse.json({ error: "کد معرفی یافت نشد" }, { status: 404 });
+    return NextResponse.json({
+      code: referral.code,
+      rewardCredits: REFERRAL_WELCOME_CREDITS,
+      commissionPercent: REFERRAL_COMMISSION_PERCENT,
       tenant: {
-        select: { id: true, name: true, slug: true, businessType: true, accentColor: true, description: true },
+        name: referral.tenant.name,
+        slug: referral.tenant.slug,
+        businessType: referral.tenant.businessType,
+        accentColor: referral.tenant.accentColor,
       },
-    },
-  });
-  if (!referral) return NextResponse.json({ error: "کد معرفی یافت نشد" }, { status: 404 });
-
-  return NextResponse.json({
-    code: referral.code,
-    rewardCredits: REFERRAL_WELCOME_CREDITS,
-    commissionPercent: 10,
-    tenant: referral.tenant,
-  });
+    });
+  } catch (e) {
+    return handleRouteError(e, "referral/by-code");
+  }
 }

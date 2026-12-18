@@ -11,6 +11,7 @@ import { api } from "@/lib/api-client";
 import { formatToman, formatNumber } from "@/lib/format";
 import { toast } from "sonner";
 import { useApp } from "@/store/app-store";
+import { REFERRAL_SIGNUP_CREDITS, REFERRAL_SIGNUP_COMMISSION } from "@/lib/referral";
 import { SectionCard, LoadingBlock, ErrorBlock, useAsync, KpiCard } from "./shared";
 
 interface ReferralData {
@@ -55,7 +56,7 @@ export function ReferralTab({ tenantId }: { tenantId: string }) {
               <div>
                 <h2 className="font-bold text-lg">برنامه همکاری در فروش</h2>
                 <p className="text-sm text-muted-foreground mt-0.5 max-w-md">
-                  با معرفی پلتفرم به دیگر کسب‌وکارها، به ازای هر ثبت‌نام موفق ۱۰۰٬۰۰۰ تومان اعتبار رایگان و ۵۰٬۰۰۰ تومان پورسانت دریافت کنید.
+                  با معرفی پلتفرم به دیگر کسب‌وکارها، به ازای هر ثبت‌نام موفق {formatToman(REFERRAL_SIGNUP_CREDITS)} اعتبار رایگان و {formatToman(REFERRAL_SIGNUP_COMMISSION)} پورسانت دریافت کنید.
                 </p>
               </div>
             </div>
@@ -114,7 +115,7 @@ export function ReferralTab({ tenantId }: { tenantId: string }) {
             <li>منشی هوشمند تشخیص می‌دهد که این شخص خودش صاحب یک کسب‌وکار است (با تشخیص سیگنال‌هایی مانند «فروشگاه دارم»، «کسب‌وکار من…»).</li>
             <li>این شخص به‌صورت خودکار به عنوان <span className="text-primary font-medium">لید داخلی</span> در داشبورد شما ثبت می‌شود.</li>
             <li>منشی به او پیشنهاد می‌دهد که می‌تواند برای کسب‌وکار خودش هم منشی هوشمند بسازد — همراه با کد معرفی شما.</li>
-            <li>اگر او ثبت‌نام کند، شما ۱۰۰٬۰۰۰ تومان اعتبار رایگان و ۵۰٬۰۰۰ تومان پورسانت دریافت می‌کنید.</li>
+            <li>اگر او ثبت‌نام کند، شما {formatToman(REFERRAL_SIGNUP_CREDITS)} اعتبار رایگان و {formatToman(REFERRAL_SIGNUP_COMMISSION)} پورسانت دریافت می‌کنید.</li>
           </ol>
           <div className="mt-4 p-3 rounded-lg bg-primary/5 border border-primary/20 flex items-center gap-2 text-xs">
             <Sparkles className="size-4 text-primary shrink-0" />
@@ -128,14 +129,14 @@ export function ReferralTab({ tenantId }: { tenantId: string }) {
         title="شریک فعالیتی شو"
         description="برای کسب درآمد بیشتر از معرفی پلتفرم"
         action={
-          <Button variant="ghost" size="sm" className="gap-1 text-muted-foreground" onClick={() => toast.info("به‌زودی!")}>
+          <Button variant="ghost" size="sm" className="gap-1 text-muted-foreground" onClick={() => toast.info("ثبت شریک رسمی از طریق پشتیبانی انجام می‌شود: support@botler.help")}>
             درخواست همکاری رسمی
           </Button>
         }
       >
         <p className="text-sm text-muted-foreground leading-7">
           علاوه بر اعتبار رایگان، اگر حجم معرفی‌های شما بالا باشد، می‌توانید به‌عنوان <span className="font-medium text-foreground">همکار رسمی فروش</span> پذیرفته شوید و
-          از هر مشتری معرفی‌شده ۲۰٪ مبلغ اشتراک ماهانه را به‌صورت دائمی دریافت کنید. برای اطلاعات بیشتر با تیم فروش ما در تماس باشید.
+          از هر مشتری معرفی‌شده پاداش ثابت معرفی (طبق قوانین پنل) ثبت می‌شود. اعتبارها فعلاً اطلاعاتی هستند و تسویه از طریق پشتیبانی انجام می‌شود.
         </p>
       </SectionCard>
     </div>

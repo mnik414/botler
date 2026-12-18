@@ -1,48 +1,83 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
-import { signAuthToken } from "@/lib/auth";
-import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { clientIp, rateLimit, rateLimitDurable, tooManyRequests } from "@/lib/rate-limit";
+import { parseJsonLimited, handleRouteError } from "@/lib/http";
+import { issueSessionForUser, setAuthCookies } from "@/lib/session";
+import { signPurposeToken } from "@/lib/purpose-token";
+import { decryptSecret, encryptSecret, generateTotpSecret, otpauthUrl, verifyTotp } from "@/lib/crypto";
+import { getPlatformSettings } from "@/lib/config";
+import { logger } from "@/lib/logger";
 
-// Used to equalize response time for unknown accounts (anti user-enumeration).
 const DUMMY_PASSWORD_HASH = "$2b$12$t2IIkOpzlh.ZbAxothK/j./mnELYB65i8NCUmebqUJDgxofIlutPC";
 
 export async function POST(req: Request) {
   try {
-    const limit = await rateLimit(`login:${clientIp(req)}`, 10, 5 * 60_000);
-    if (!limit.ok) return tooManyRequests(limit.retryAfterSec, "تلاش‌های ورود بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.");
+    const ip = clientIp(req);
+    // Durable limits survive restarts: per-IP and per-IP+account (never global account lockout).
+    const ipLimit = await rateLimitDurable(`login-ip:${ip}`, 30, 5 * 60_000);
+    if (!ipLimit.ok) return tooManyRequests(ipLimit.retryAfterSec, "تلاش‌های ورود از این نشانی بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.");
+    const softLimit = await rateLimit(`login-soft:${ip}`, 15, 60_000);
+    if (!softLimit.ok) return tooManyRequests(softLimit.retryAfterSec);
 
-    const { email, password } = await req.json();
-    if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
-      return NextResponse.json({ error: "ایمیل و رمز عبور را وارد کنید" }, { status: 400 });
+    const body = await parseJsonLimited<any>(req, 8 * 1024);
+    const email = typeof body.email === "string" ? body.email.toLowerCase().trim() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!email || !password) return NextResponse.json({ error: "ایمیل و رمز عبور را وارد کنید" }, { status: 400 });
+
+    const comboKey = `login-combo:${ip}:${email.slice(0, 200)}`;
+    const comboLimit = await rateLimitDurable(comboKey, 8, 15 * 60_000);
+    if (!comboLimit.ok) {
+      return tooManyRequests(comboLimit.retryAfterSec, "تلاش‌های ورود برای این حساب از این نشانی بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.");
     }
 
-    // Per-account throttle so distributed IPs cannot brute-force one account.
-    const accountLimit = await rateLimit(`login-account:${email.toLowerCase().slice(0, 200)}`, 20, 15 * 60_000);
-    if (!accountLimit.ok) {
-      return tooManyRequests(accountLimit.retryAfterSec, "تلاش‌های ورود برای این حساب بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.");
-    }
-
-    const user = await db.user.findUnique({
-      where: { email: email.toLowerCase() },
-      include: { tenant: true },
-    });
-    if (!user || !user.passwordHash) {
+    const user = await db.user.findUnique({ where: { email }, include: { tenant: true } });
+    if (!user || !user.passwordHash || user.deletedAt) {
       await bcrypt.compare(password, DUMMY_PASSWORD_HASH).catch(() => {});
+      await new Promise((r) => setTimeout(r, 250));
       return NextResponse.json({ error: "ایمیل یا رمز عبور اشتباه است" }, { status: 401 });
     }
-
     const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) {
+      await new Promise((r) => setTimeout(r, 250));
       return NextResponse.json({ error: "ایمیل یا رمز عبور اشتباه است" }, { status: 401 });
     }
 
-    const token = await signAuthToken({
-      id: user.id,
-      role: user.role,
-      tenantId: user.tenantId,
-      tokenVersion: user.tokenVersion,
-    });
+    const settings = await getPlatformSettings();
+
+    // 2FA check
+    if (user.twoFactorEnabled && user.twoFactorSecret) {
+      const code = typeof body.totp === "string" ? body.totp.trim() : "";
+      if (!code) {
+        return NextResponse.json({ error: "کد ورود دو مرحله‌ای را وارد کنید", code: "TOTP_REQUIRED", requires2fa: true }, { status: 401 });
+      }
+      const secret = decryptSecret(user.twoFactorSecret);
+      if (!verifyTotp(secret, code)) {
+        return NextResponse.json({ error: "کد دو مرحله‌ای نامعتبر است", code: "TOTP_INVALID", requires2fa: true }, { status: 401 });
+      }
+    } else if (user.role === "super_admin") {
+      // Mandatory TOTP enrollment for super_admin accounts.
+      let secret = user.twoFactorSecret ? decryptSecret(user.twoFactorSecret) : "";
+      if (!secret) {
+        secret = generateTotpSecret();
+        await db.user.update({ where: { id: user.id }, data: { twoFactorSecret: encryptSecret(secret) } });
+      }
+      const setupToken = await signPurposeToken("2fa_setup", user.id, 10);
+      return NextResponse.json(
+        {
+          error: "برای حساب مدیر پلتفرم، فعال‌سازی ورود دو مرحله‌ای (2FA) الزامی است.",
+          code: "2FA_SETUP_REQUIRED",
+          requires2fa: true,
+          setupToken,
+          secret,
+          otpauthUrl: otpauthUrl(settings.platformName || "Butler", user.email, secret),
+        },
+        { status: 403 }
+      );
+    }
+
+    const { token, csrf } = await issueSessionForUser(user, req);
+    await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }).catch(() => {});
 
     const response = NextResponse.json({
       id: user.id,
@@ -50,6 +85,8 @@ export async function POST(req: Request) {
       name: user.name,
       role: user.role,
       avatarUrl: user.avatarUrl,
+      emailVerified: !!user.emailVerifiedAt,
+      twoFactorEnabled: user.twoFactorEnabled,
       tenant: user.tenant
         ? {
             id: user.tenant.id,
@@ -57,21 +94,14 @@ export async function POST(req: Request) {
             name: user.tenant.name,
             businessType: user.tenant.businessType,
             accentColor: user.tenant.accentColor,
+            status: user.tenant.status,
           }
         : null,
     });
-
-    response.cookies.set("token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60,
-      path: "/",
-    });
-
+    setAuthCookies(response, token, csrf);
+    logger.info("login success", { userId: user.id, role: user.role });
     return response;
-  } catch (e: any) {
-    console.error("[auth/login]", e);
-    return NextResponse.json({ error: "خطای سرور" }, { status: 500 });
+  } catch (e) {
+    return handleRouteError(e, "auth/login");
   }
 }

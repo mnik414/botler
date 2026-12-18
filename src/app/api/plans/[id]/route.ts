@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonLimited } from "@/lib/http";
 import { db } from "@/lib/db";
 import { isResponse, requireRole } from "@/lib/auth";
 
@@ -8,7 +9,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (isResponse(auth)) return auth;
 
   const { id } = await params;
-  const body = await req.json().catch(() => null);
+  const body = await parseJsonLimited<any>(req, 64 * 1024).catch(() => null);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }

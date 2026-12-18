@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   LayoutDashboard, Building2, CreditCard, Wallet, Cpu, Sparkles, LogOut, Menu, ShieldAlert, Moon, Sun, ChevronLeft, UserPlus, Receipt, Lock,
+  Users, MessageSquare, Settings, Activity, FileText, LifeBuoy, ShieldCheck,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { motion } from "framer-motion";
@@ -23,6 +24,8 @@ import { AdminTokens } from "./tokens";
 import { AdminLeads } from "./leads";
 import { AdminPayments } from "./payments";
 import { AdminAiProviders } from "./ai-providers";
+import { AdminUsers, AdminSettings, AdminHealth, AdminAudit, AdminConversations, AdminSupport } from "./ops";
+import { SecurityTab } from "@/components/dashboard/extras";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -32,12 +35,19 @@ import { api } from "@/lib/api-client";
 const NAV = [
   { key: "overview", label: "نمای کلی", icon: LayoutDashboard, title: "نمای کلی پلتفرم" },
   { key: "tenants", label: "کسب‌وکارها", icon: Building2, title: "مدیریت کسب‌وکارها" },
+  { key: "users", label: "کاربران", icon: Users, title: "مدیریت کاربران" },
+  { key: "conversations", label: "گفتگوها", icon: MessageSquare, title: "پایش و مدیریت گفتگوها" },
   { key: "leads", label: "لیدها", icon: UserPlus, title: "لیدهای جذب‌شده در کل پلتفرم" },
   { key: "payments", label: "پرداخت‌ها", icon: Receipt, title: "مدیریت صورتحساب و پرداخت‌ها" },
   { key: "plans", label: "تعرفه‌ها", icon: CreditCard, title: "مدیریت تعرفه و پلن‌ها" },
   { key: "revenue", label: "درآمد", icon: Wallet, title: "تحلیل درآمد پلتفرم" },
   { key: "tokens", label: "توکن‌ها", icon: Cpu, title: "مصرف توکن هوش مصنوعی" },
   { key: "ai-providers", label: "موتور هوش مصنوعی", icon: Cpu, title: "مدیریت مدل‌ها و APIهای هوش مصنوعی" },
+  { key: "settings", label: "تنظیمات پلتفرم", icon: Settings, title: "تنظیمات سراسری پلتفرم" },
+  { key: "health", label: "سلامت سیستم", icon: Activity, title: "پایش سلامت، صف‌ها و هشدارها" },
+  { key: "audit", label: "Audit Log", icon: FileText, title: "گزارش تغییرات حساس" },
+  { key: "support", label: "پشتیبانی و اطلاعیه", icon: LifeBuoy, title: "تیکت‌های پشتیبانی و اطلاعیه‌ها" },
+  { key: "security", label: "امنیت حساب", icon: ShieldCheck, title: "امنیت حساب مدیر" },
 ] as const;
 
 export function AdminView() {
@@ -49,11 +59,20 @@ export function AdminView() {
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [changingPassword, setChangingPassword] = React.useState(false);
+  const [healthStatus, setHealthStatus] = React.useState<"ok" | "degraded" | "down" | "loading">("loading");
 
   // Safe-mount flag for theme toggle (avoids hydration mismatch)
   React.useEffect(() => {
     setMounted(true);
   }, []);
+  React.useEffect(() => {
+    if (!session || session.role !== "super_admin") return;
+    let active = true;
+    const check = () => api<{ status: string }>("/api/admin/health").then((h) => active && setHealthStatus((h.status as any) || "degraded")).catch(() => active && setHealthStatus("down"));
+    check();
+    const t = setInterval(check, 20000);
+    return () => { active = false; clearInterval(t); };
+  }, [session]);
 
   // Internal guard: super_admin only
   if (!session || session.role !== "super_admin") {
@@ -201,10 +220,10 @@ export function AdminView() {
                   {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
                 </Button>
               )}
-              <div className="hidden sm:flex items-center gap-2 text-xs">
-                <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-muted-foreground">سیستم فعال</span>
-              </div>
+              <button onClick={() => setAdminTab("health")} className="hidden sm:flex items-center gap-2 text-xs rounded-full border px-2.5 py-1 hover:bg-accent transition">
+                <span className={`size-2 rounded-full ${healthStatus === "ok" ? "bg-emerald-500" : healthStatus === "degraded" ? "bg-amber-500" : healthStatus === "down" ? "bg-rose-500" : "bg-zinc-400 animate-pulse"}`} />
+                <span className="text-muted-foreground">{healthStatus === "ok" ? "سیستم سالم" : healthStatus === "degraded" ? "ناتراز — بررسی شود" : healthStatus === "down" ? "خطای سیستم" : "در حال بررسی…"}</span>
+              </button>
             </div>
           </div>
         </header>
@@ -220,12 +239,19 @@ export function AdminView() {
           >
             {adminTab === "overview" && <AdminOverview />}
             {adminTab === "tenants" && <AdminTenants />}
+            {adminTab === "users" && <AdminUsers />}
+            {adminTab === "conversations" && <AdminConversations />}
             {adminTab === "leads" && <AdminLeads />}
             {adminTab === "payments" && <AdminPayments />}
             {adminTab === "plans" && <AdminPlans />}
             {adminTab === "revenue" && <AdminRevenue />}
             {adminTab === "tokens" && <AdminTokens />}
             {adminTab === "ai-providers" && <AdminAiProviders />}
+            {adminTab === "settings" && <AdminSettings />}
+            {adminTab === "health" && <AdminHealth />}
+            {adminTab === "audit" && <AdminAudit />}
+            {adminTab === "support" && <AdminSupport />}
+            {adminTab === "security" && <div className="max-w-3xl"><SecurityTab /></div>}
           </motion.div>
         </main>
       </div>

@@ -167,3 +167,12 @@ export function verifyPow(challenge: string, nonce: string, minDifficulty = 3): 
   const hash = createHash("sha256").update(`${challenge}:${nonce}`).digest("hex");
   return hash.startsWith("0".repeat(minDifficulty));
 }
+
+export function parseJsonObject<T = any>(raw: string | null | undefined): T {
+  try {
+    const v = JSON.parse(raw || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as T) : ({} as T);
+  } catch {
+    return {} as T;
+  }
+}

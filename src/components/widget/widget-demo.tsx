@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowRight, Code2, Copy, Check, Store } from "lucide-react";
 import { toast } from "sonner";
 import { toFa } from "@/lib/format";
+import { buildWidgetSnippet } from "@/lib/widget-snippet";
 
 export function WidgetDemoPage() {
   const { setActiveTenant } = useApp();
@@ -25,7 +26,6 @@ export function WidgetDemoPage() {
     ])
       .then(([businesses, assistant]) => {
         if (!mounted) return;
-        // Botler's own assistant always comes first; customer demos follow.
         const assistantItem: MarketplaceItem | null = assistant?.id
           ? {
               id: assistant.id,
@@ -44,7 +44,6 @@ export function WidgetDemoPage() {
           : null;
         const list = assistantItem ? [assistantItem, ...businesses] : businesses;
         setItems(list);
-        // Deep link: /?view=widget-demo&tenantId=... shows that business first.
         const params = new URLSearchParams(window.location.search);
         const requestedId = params.get("tenantId");
         const target = (requestedId && list.find((x) => x.id === requestedId)) || list[0];
@@ -55,21 +54,17 @@ export function WidgetDemoPage() {
       })
       .catch((e: any) => mounted && setLoadError(e?.message || "خطا در دریافت لیست کسب‌وکارها"))
       .finally(() => mounted && setLoading(false));
-    return () => {
-      mounted = false;
-    };
+    return () => { mounted = false; };
   }, [setActiveTenant]);
 
-  // Never interpolate tenant-controlled display names into HTML/JS: comments
-  // and script payloads are built from JSON-encoded, sanitized values only.
-  const safeName = selected ? selected.name.replace(/--/g, "-").replace(/[<>]/g, "") : "";
-  const safeAccent = selected && /^#[0-9a-fA-F]{3,8}$/.test(selected.accentColor) ? selected.accentColor : "#10b981";
   const embedCode = selected
-    ? `<!-- AI Receptionist widget for ${safeName} -->
-<script src="${typeof window !== "undefined" ? window.location.origin : "https://your-platform.com"}/widget.js"></script>
-<script>
-  AIReceptionist.init(${JSON.stringify({ tenantId: selected.id, accentColor: safeAccent, position: "left" }, null, 2)});
-</script>`
+    ? buildWidgetSnippet({
+        origin: typeof window !== "undefined" ? window.location.origin : "https://your-platform.com",
+        tenantId: selected.id,
+        accentColor: selected.accentColor,
+        position: "left",
+        name: selected.name,
+      })
     : "";
 
   return (
@@ -80,7 +75,6 @@ export function WidgetDemoPage() {
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">
-        {/* Business picker */}
         <Card className="p-4">
           <div className="flex items-center gap-2 mb-3">
             <Store className="size-4 text-primary" />
@@ -89,14 +83,8 @@ export function WidgetDemoPage() {
           </div>
           <div className="space-y-2 max-h-[480px] overflow-y-auto scroll-area">
             {items.map((it) => (
-              <button
-                key={it.id}
-                onClick={() => { setSelected(it); setActiveTenant(it.id, it.slug); }}
-                className={`w-full text-right p-3 rounded-xl border transition flex items-center gap-3 ${selected?.id === it.id ? "border-primary bg-primary/5" : "hover:bg-accent"}`}
-              >
-                <div className="grid place-items-center size-10 rounded-lg text-white shrink-0" style={{ background: it.accentColor }}>
-                  <Store className="size-5" />
-                </div>
+              <button key={it.id} onClick={() => { setSelected(it); setActiveTenant(it.id, it.slug); }} className={`w-full text-right p-3 rounded-xl border transition flex items-center gap-3 ${selected?.id === it.id ? "border-primary bg-primary/5" : "hover:bg-accent"}`}>
+                <div className="grid place-items-center size-10 rounded-lg text-white shrink-0" style={{ background: it.accentColor }}><Store className="size-5" /></div>
                 <div className="min-w-0 flex-1">
                   <div className="font-medium text-sm truncate">{it.name}</div>
                   <div className="text-xs text-muted-foreground truncate">{it.businessTypeLabel}</div>
@@ -107,33 +95,25 @@ export function WidgetDemoPage() {
           </div>
         </Card>
 
-        {/* Embed code */}
         <Card className="p-4">
           <div className="flex items-center gap-2 mb-3">
             <Code2 className="size-4 text-primary" />
             <h3 className="font-semibold">کد امبد</h3>
           </div>
-          <p className="text-xs text-muted-foreground mb-3 leading-5">این کد را در سایت خود قرار دهید تا منشی هوشمند در سایت شما فعال شود:</p>
-          <pre className="bg-muted rounded-lg p-3 text-[11px] leading-5 overflow-x-auto scroll-area dir-ltr text-left" dir="ltr">
-            <code>{embedCode}</code>
-          </pre>
-          <Button
-            variant="outline" size="sm" className="w-full mt-3 gap-2"
-            onClick={() => { navigator.clipboard.writeText(embedCode); setCopied(true); toast.success("کد کپی شد"); setTimeout(() => setCopied(false), 1500); }}
-          >
-            {copied ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />}
-            کپی کد
+          <p className="text-xs text-muted-foreground mb-3 leading-5">این کد (اسنیپت واحد پلتفرم) را در سایت خود قرار دهید تا منشی هوشمند فعال شود:</p>
+          <pre className="bg-muted rounded-lg p-3 text-[11px] leading-5 overflow-x-auto scroll-area text-left" dir="ltr"><code>{embedCode}</code></pre>
+          <Button variant="outline" size="sm" className="w-full mt-3 gap-2" onClick={() => { navigator.clipboard.writeText(embedCode); setCopied(true); toast.success("کد کپی شد"); setTimeout(() => setCopied(false), 1500); }}>
+            {copied ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />} کپی کد
           </Button>
           <div className="mt-4 pt-4 border-t space-y-2 text-xs text-muted-foreground">
-            <div className="flex items-center justify-between"><span>Responsive</span><Check className="size-3.5 text-emerald-600" /></div>
+            <div className="flex items-center justify-between"><span>Shadow DOM Isolation</span><Check className="size-3.5 text-emerald-600" /></div>
+            <div className="flex items-center justify-between"><span>Lazy Iframe Load</span><Check className="size-3.5 text-emerald-600" /></div>
             <div className="flex items-center justify-between"><span>RTL / LTR</span><Check className="size-3.5 text-emerald-600" /></div>
-            <div className="flex items-center justify-between"><span>Dark Mode</span><Check className="size-3.5 text-emerald-600" /></div>
-            <div className="flex items-center justify-between"><span>Voice Input</span><Check className="size-3.5 text-emerald-600" /></div>
-            <div className="flex items-center justify-between"><span>File Upload</span><Check className="size-3.5 text-emerald-600" /></div>
+            <div className="flex items-center justify-between"><span>Mobile Safe Area</span><Check className="size-3.5 text-emerald-600" /></div>
+            <div className="flex items-center justify-between"><span>Async / Defer Safe</span><Check className="size-3.5 text-emerald-600" /></div>
           </div>
         </Card>
 
-        {/* Live preview */}
         <Card className="p-4">
           <h3 className="font-semibold mb-3">پیش‌نمایش زنده</h3>
           {selected ? (
@@ -141,13 +121,9 @@ export function WidgetDemoPage() {
               <FloatingWidget key={selected.id} tenantId={selected.id} variant="panel" initialOpen accentColor={selected.accentColor} businessName={selected.name} />
             </div>
           ) : (
-            <div className="h-[480px] grid place-items-center text-sm text-muted-foreground px-6 text-center">
-              {loading ? "در حال بارگذاری…" : loadError || "کسب‌وکاری برای پیش‌نمایش یافت نشد"}
-            </div>
+            <div className="h-[480px] grid place-items-center text-sm text-muted-foreground px-6 text-center">{loading ? "در حال بارگذاری…" : loadError || "کسب‌وکاری برای پیش‌نمایش یافت نشد"}</div>
           )}
-          <Button variant="ghost" size="sm" className="w-full mt-3" onClick={() => useApp.getState().setView("signup")}>
-            می‌خواهم برای کسب‌وکارم بسازم <ArrowRight className="size-4" />
-          </Button>
+          <Button variant="ghost" size="sm" className="w-full mt-3" onClick={() => useApp.getState().setView("signup")}>می‌خواهم برای کسب‌وکارم بسازم <ArrowRight className="size-4" /></Button>
         </Card>
       </div>
     </div>

@@ -1,15 +1,11 @@
 import { NextResponse } from "next/server";
+import { parseJsonLimited } from "@/lib/http";
 import { db } from "@/lib/db";
 import { isResponse, requireTenantOwner } from "@/lib/auth";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { addMonthsClamped } from "@/lib/date";
 
-const TAX_RATE = 0.09;
-const CYCLE_MONTHS: Record<string, number> = { monthly: 1, quarterly: 3, yearly: 12 };
-// Yearly = 10 months charged (2 free), quarterly = 3 months charged
-const CYCLE_MONTHS_CHARGED: Record<string, number> = { monthly: 1, quarterly: 3, yearly: 10 };
-const SELF_SERVE_PLANS = ["starter", "growth", "business"];
-const OPEN_INVOICE_WINDOW_MS = 30 * 60_000;
+import { TAX_RATE, CYCLE_MONTHS, CYCLE_MONTHS_CHARGED, SELF_SERVE_PLANS, OPEN_INVOICE_WINDOW_MS } from "@/lib/plans";
 
 // POST /api/billing/checkout
 // Creates (or reuses) a pending invoice. Payment confirmation is performed by
@@ -19,7 +15,7 @@ export async function POST(req: Request) {
     const limit = await rateLimit(`checkout:${clientIp(req)}`, 10, 10 * 60_000);
     if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
-    const body = await req.json().catch(() => null);
+    const body = await parseJsonLimited<any>(req, 64 * 1024).catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
     }
@@ -39,7 +35,7 @@ export async function POST(req: Request) {
     if (!plan) return NextResponse.json({ error: "پلن یافت نشد" }, { status: 404 });
 
     // Enterprise is sales-assisted; only a super admin can self-checkout it.
-    if (!SELF_SERVE_PLANS.includes(plan.code) && auth.user.role !== "super_admin") {
+    if (!(SELF_SERVE_PLANS as readonly string[]).includes(plan.code) && auth.user.role !== "super_admin") {
       return NextResponse.json({ error: "این پلن از طریق خرید آنلاین قابل انتخاب نیست. با فروش تماس بگیرید." }, { status: 403 });
     }
 

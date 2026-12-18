@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { getBusinessType } from "@/lib/business-types";
 import { getAuthUser, isResponse, requireTenantOwner } from "@/lib/auth";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { parseJsonLimited, handleRouteError } from "@/lib/http";
+import { writeAudit } from "@/lib/audit";
 
 function safeChannels(json: string): string[] {
   try {
@@ -44,14 +46,24 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
   const auth = await requireTenantOwner(req, tenantId);
   if (isResponse(auth)) return auth;
 
-  const body = await req.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
-  }
-
-  const allowed = ["name", "systemPrompt", "model", "temperature", "confidenceThreshold", "greetingMessage", "voiceEnabled", "humanHandoff", "growthLoop"];
-  const data: any = {};
-  for (const k of allowed) if (k in body) data[k] = body[k];
+  try {
+    const body = await parseJsonLimited<any>(req, 64 * 1024);
+    const allowed = ["name", "systemPrompt", "model", "modelOverride", "temperature", "confidenceThreshold", "greetingMessage", "voiceEnabled", "humanHandoff", "growthLoop", "captureLeads", "aiProviderId"];
+    const data: any = {};
+    for (const k of allowed) if (k in body) data[k] = body[k];
+    if (data.modelOverride !== undefined) {
+      if (typeof data.modelOverride !== "string") delete data.modelOverride;
+      else data.modelOverride = data.modelOverride.trim().slice(0, 100);
+    }
+    if (data.aiProviderId !== undefined) {
+      if (data.aiProviderId === null || data.aiProviderId === "") data.aiProviderId = null;
+      else if (typeof data.aiProviderId !== "string") delete data.aiProviderId;
+      else {
+        const provider = await db.aiProvider.findFirst({ where: { id: data.aiProviderId, isActive: true, OR: [{ tenantId: auth.tenantId }, { isGlobal: true }] }, select: { id: true } });
+        if (!provider) return NextResponse.json({ error: "ارائه‌دهنده انتخاب‌شده معتبر یا فعال نیست" }, { status: 400 });
+        data.aiProviderId = provider.id;
+      }
+    }
 
   if (typeof data.name === "string" && data.name.length > 120) data.name = data.name.slice(0, 120);
   if (typeof data.systemPrompt === "string" && data.systemPrompt.length > 20000) data.systemPrompt = data.systemPrompt.slice(0, 20000);
@@ -60,7 +72,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
   else if (typeof data.model === "string") data.model = data.model.slice(0, 100);
   if (data.temperature !== undefined && (typeof data.temperature !== "number" || data.temperature < 0 || data.temperature > 2)) delete data.temperature;
   if (data.confidenceThreshold !== undefined && (typeof data.confidenceThreshold !== "number" || data.confidenceThreshold < 0 || data.confidenceThreshold > 1)) delete data.confidenceThreshold;
-  for (const k of ["voiceEnabled", "humanHandoff", "growthLoop"] as const) {
+  for (const k of ["voiceEnabled", "humanHandoff", "growthLoop", "captureLeads"] as const) {
     if (data[k] !== undefined && typeof data[k] !== "boolean") delete data[k];
   }
 
@@ -79,5 +91,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
   } else {
     agent = await db.agent.update({ where: { tenantId: auth.tenantId }, data });
   }
+  await writeAudit({
+    req, actor: auth.user, tenantId: auth.tenantId, action: "owner.agent_updated", targetType: "agent", targetId: agent.id,
+    before: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, humanHandoff: agent.humanHandoff },
+    after: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, humanHandoff: agent.humanHandoff },
+  });
   return NextResponse.json({ ...agent, channels: safeChannels(agent.channelsJson) });
+  } catch (e) {
+    return handleRouteError(e, "agent PATCH");
+  }
 }

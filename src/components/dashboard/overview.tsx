@@ -70,15 +70,29 @@ export function OverviewTab({ tenantId }: { tenantId: string }) {
       ] as const)
     : [];
 
+  const usageWarnings = usageMeters.filter((m) => pct(m.used, m.limit) >= 80);
   return (
     <div className="space-y-5">
+      {usageWarnings.length > 0 && (
+        <div className="space-y-1.5">
+          {usageWarnings.map((m) => {
+            const p = pct(m.used, m.limit);
+            return (
+              <div key={m.label} className={`flex items-center gap-2 rounded-lg border p-2.5 text-xs ${p >= 100 ? "border-rose-500/40 bg-rose-500/10 text-rose-700" : "border-amber-500/40 bg-amber-500/10 text-amber-800"}`}>
+                <Activity className="size-4 shrink-0" /> {p >= 100 ? `سقف ${m.label} به پایان رسیده است؛ برای ادامه سرویس، پلن را ارتقا دهید یا منتظر تمدید دوره بمانید.` : `مصرف ${m.label} به ${toFa(p)}٪ سقف پلن رسیده است.`}
+                <Button size="sm" variant="outline" className="h-6 text-[10px] mr-auto" onClick={() => setDashboardTab("billing")}>مشاهده پلن‌ها</Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {/* KPI cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
         <KpiCard icon={MessageSquare} label="گفتگوها" value={formatNumber(k.totalConversations)} hint="کل گفتگوها" />
         <KpiCard icon={UserPlus} label="لیدها" value={formatNumber(k.totalLeads)} hint={`نرخ تبدیل ${toFa(Math.round(k.conversionRate * 100))}٪`} accent="#f59e0b" />
         <KpiCard icon={Target} label="نرخ تبدیل" value={`${toFa(Math.round(k.conversionRate * 100))}٪`} hint={`${formatNumber(k.convertedLeads)} لید تبدیل‌شده`} accent="#8b5cf6" />
         <KpiCard icon={Gauge} label="میانگین اطمینان" value={`${toFa(Math.round(k.avgConfidence * 100))}٪`} hint="اعتماد منشی به پاسخ" accent="#06b6d4" />
-        <KpiCard icon={Coins} label="توکن مصرفی" value={formatCompact(k.totalTokens)} hint="این ماه" accent="#ec4899" />
+        <KpiCard icon={Coins} label="توکن مصرفی" value={formatCompact(k.totalTokens)} hint="دوره جاری/اخیر" accent="#ec4899" />
         <KpiCard icon={TrendingUp} label="درآمد ثبت‌شده" value={formatToman(k.revenue)} hint="از لیدهای تبدیل‌شده" accent="#10b981" />
         <KpiCard icon={Sparkles} label="لید داخلی (Growth)" value={formatNumber(k.internalLeads)} hint="سرنخ کسب‌وکار جدید" accent="#0ea5e9" />
         <KpiCard icon={Activity} label="انتقال به اپراتور" value={formatNumber(k.handoffCount)} hint="گفتگوهای ارجاع‌شده" accent="#f43f5e" />

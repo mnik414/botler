@@ -67,6 +67,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "این کسب‌وکار موقتاً غیرفعال است", code: "TENANT_SUSPENDED" }, { status: 403 });
     }
     tenantIdForRelease = tenantId;
+    let enabledChannels: string[] = ["website", "widget"];
+    try {
+      const parsedChannels = JSON.parse(tenant.agent.channelsJson || "[]");
+      if (Array.isArray(parsedChannels)) enabledChannels = parsedChannels.filter((x: any) => typeof x === "string");
+    } catch {}
+    if (!enabledChannels.includes("widget") && !enabledChannels.includes("website")) {
+      return NextResponse.json({ error: "کانال ویجت/وب‌سایت برای این منشی غیرفعال است", code: "CHANNEL_DISABLED" }, { status: 403 });
+    }
     const widgetSettings = parseWidgetSettings(tenant.widgetSettingsJson);
 
     // Resolve existing conversation (requires matching secret trackToken).

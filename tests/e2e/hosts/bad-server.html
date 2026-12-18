@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bad Server Host</title>
+<script>
+  window.__errors = [];
+  window.addEventListener("error", function (e) { window.__errors.push(String((e && e.message) || "resource-error")); }, true);
+</script>
+</head>
+<body>
+  <h1>Bad server host (widget script unreachable)</h1>
+  <script>
+    window.AIReceptionist = window.AIReceptionist || {
+      _q: [],
+      init: function (o) { (this._q = this._q || []).push(o); if (this.__ready && this._init) this._init(o); }
+    };
+  </script>
+  <script src="http://127.0.0.1:9/widget.js?v={{VERSION}}" async></script>
+  <script>AIReceptionist.init({ tenantId: "{{TENANT}}", accentColor: "#10b981" });</script>
+</body>
+</html>

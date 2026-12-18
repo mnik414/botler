@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonLimited } from "@/lib/http";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
 import { testProvider, PROVIDER_TYPES, defaultBaseUrl, validateBaseUrl } from "@/lib/llm-providers";
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
   const auth = await requireRole(req, ["super_admin"]);
   if (auth instanceof Response) return auth;
 
-  const body = await req.json();
+  const body = await parseJsonLimited<any>(req, 64 * 1024);
   const { action, tenantIds } = body as { action: string; tenantIds: string[] };
 
   if (!action || !Array.isArray(tenantIds) || tenantIds.length === 0) {

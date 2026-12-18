@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonLimited } from "@/lib/http";
 import { db } from "@/lib/db";
 import { isResponse, requireTenant } from "@/lib/auth";
 import { normalizePhone } from "@/lib/ai-engine";
@@ -24,7 +25,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = await req.json().catch(() => null);
+  const body = await parseJsonLimited<any>(req, 64 * 1024).catch(() => null);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }

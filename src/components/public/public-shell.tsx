@@ -12,6 +12,8 @@ import {
 import { useTheme } from "next-themes";
 import { ROLE_LABELS } from "@/lib/format";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { PLATFORM_NAME, SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_ADDRESS } from "@/lib/branding";
+import { api } from "@/lib/api-client";
 
 const NAV = [
   { key: "landing", label: "خانه" },
@@ -26,6 +28,11 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [announcements, setAnnouncements] = useState<any[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  useEffect(() => {
+    api<any[]>("/api/announcements").then((a) => setAnnouncements(Array.isArray(a) ? a : [])).catch(() => {});
+  }, []);
   useEffect(() => {
     // next-themes needs a client-only render to avoid hydration mismatch
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -121,7 +128,17 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Main */}
-      <main className="flex-1">{children}</main>
+      <main className="flex-1">
+        {announcements.filter((a) => !dismissed.includes(a.id)).map((a) => (
+          <div key={a.id} className="bg-primary/10 border-b border-primary/20 text-sm">
+            <div className="container mx-auto px-4 py-2 flex items-center justify-between gap-3">
+              <span><strong>{a.title}</strong> — {a.body}</span>
+              <button className="text-xs text-muted-foreground hover:text-foreground shrink-0" onClick={() => setDismissed((d) => [...d, a.id])}>بستن</button>
+            </div>
+          </div>
+        ))}
+        {children}
+      </main>
 
       {/* Footer (sticky to bottom) */}
       <footer className="mt-auto border-t bg-muted/30">
@@ -154,14 +171,14 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
           <div>
             <h4 className="font-semibold mb-3 text-sm">تماس</h4>
             <ul className="space-y-2 text-sm text-muted-foreground">
-              <li>support@receptionist.ai</li>
-              <li>۰۲۱-۹۱۰۰۲۰۳۰</li>
-              <li>تهران، سعادت‌آباد</li>
+              <li dir="ltr">{SUPPORT_EMAIL}</li>
+              <li>{SUPPORT_PHONE}</li>
+              <li>{SUPPORT_ADDRESS}</li>
             </ul>
           </div>
         </div>
         <div className="border-t py-4 text-center text-xs text-muted-foreground">
-          © ۱۴۰۵ باتلر | منشی هوشمند — تمام حقوق محفوظ است. ساخته‌شده توسط تیم باتلر
+          © ۱۴۰۵ {PLATFORM_NAME} | منشی هوشمند — تمام حقوق محفوظ است.
         </div>
       </footer>
     </div>

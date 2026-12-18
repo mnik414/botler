@@ -15,6 +15,8 @@ import {
   Copy, ExternalLink, ChevronDown, ChevronUp, Settings2, Zap, Bot,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { buildWidgetSnippet } from "@/lib/widget-snippet";
+import { useApp } from "@/store/app-store";
 import { toFa, formatDate, timeAgo } from "@/lib/format";
 import { toast } from "sonner";
 import { SectionCard, LoadingBlock, ErrorBlock, useAsync } from "./shared";
@@ -32,10 +34,12 @@ interface ChannelInfo {
   setupSteps: string[];
   credentialsFields: { key: string; label: string; type: string; placeholder: string; required: boolean }[];
   connected: boolean;
+  connectable?: boolean;
   connection: any;
 }
 
 export function ChannelsTab({ tenantId }: { tenantId: string }) {
+  const { setDashboardTab } = useApp();
   const { data, loading, error, reload } = useAsync<ChannelInfo[]>(() => api(`/api/channels?tenantId=${tenantId}`), [tenantId]);
   const [configChannel, setConfigChannel] = React.useState<ChannelInfo | null>(null);
   const [testingId, setTestingId] = React.useState<string | null>(null);
@@ -123,13 +127,23 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
                     <Badge className="text-[10px] gap-0.5">
                       <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" /> متصل
                     </Badge>
+                  ) : conn?.status === "error" ? (
+                    <Badge variant="destructive" className="text-[10px]">خطا</Badge>
+                  ) : conn?.status === "needs_action" ? (
+                    <Badge className="text-[10px] bg-amber-500/15 text-amber-700 border-amber-500/30">نیاز به اقدام</Badge>
                   ) : (
-                    <Badge variant="outline" className="text-[10px] text-muted-foreground">غیرفعال</Badge>
+                    <Badge variant="outline" className="text-[10px] text-muted-foreground">{ch.connectable === false ? "غیرقابل اتصال" : "غیرفعال"}</Badge>
                   )}
                 </div>
 
                 {/* Description */}
                 <p className="text-[11px] text-muted-foreground leading-5 min-h-[2.5em]">{ch.description}</p>
+
+                {conn && !ch.connected && conn.errorMessage && (
+                  <div className="text-[10px] text-rose-600 bg-rose-500/5 border border-rose-500/20 rounded-lg p-2 flex items-start gap-1.5">
+                    <AlertCircle className="size-3.5 shrink-0 mt-0.5" /> <span className="break-words">{conn.errorMessage.slice(0, 160)}</span>
+                  </div>
+                )}
 
                 {/* Status info */}
                 {ch.connected && conn && (
@@ -156,7 +170,13 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
 
                 {/* Actions */}
                 <div className="flex items-center gap-2 pt-1">
-                  {ch.connected ? (
+                  {ch.platform === "widget" ? (
+                    <Button size="sm" variant="outline" className="gap-1.5 w-full" onClick={() => setDashboardTab("widget")}>
+                      <Globe className="size-3.5" /> نصب ویجت (کد واحد)
+                    </Button>
+                  ) : ch.connectable === false && !conn ? (
+                    <Button size="sm" variant="outline" className="w-full" disabled>در حال حاضر پشتیبانی نمی‌شود</Button>
+                  ) : ch.connected ? (
                     <>
                       <Button variant="outline" size="sm" className="gap-1.5 flex-1" disabled={testingId === conn.id} onClick={() => testChannel(conn)}>
                         {testingId === conn.id ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
@@ -377,15 +397,12 @@ function ChannelConfigDialog({ channel, tenantId, onClose, onSaved }: {
               <div className="space-y-1.5">
                 <Label className="text-xs">کد امبد</Label>
                 <pre className="bg-muted rounded-lg p-3 text-[10px] overflow-x-auto scroll-area font-mono" dir="ltr">
-{`<script src="${typeof window !== "undefined" ? window.location.origin : ""}/widget.js"></script>
-<script>
-  AIReceptionist.init(${JSON.stringify({ tenantId }, null, 2)});
-</script>`}
+{buildWidgetSnippet({ origin: typeof window !== "undefined" ? window.location.origin : "", tenantId })}
                 </pre>
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { const origin = typeof window !== "undefined" ? window.location.origin : ""; navigator.clipboard.writeText('<script src="' + origin + '/widget.js"></script>\n<script>AIReceptionist.init(' + JSON.stringify({ tenantId }) + ');</script>'); toast.success("کد کپی شد"); }}>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { const origin = typeof window !== "undefined" ? window.location.origin : ""; navigator.clipboard.writeText(buildWidgetSnippet({ origin, tenantId })); toast.success("کد کپی شد"); }}>
                   <Copy className="size-3.5" /> کپی کد
                 </Button>
                 <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { window.open("/?view=widget-demo&tenantId=" + encodeURIComponent(tenantId), "_blank"); }}>

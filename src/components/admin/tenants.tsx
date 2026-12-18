@@ -2,298 +2,231 @@
 import * as React from "react";
 import { useAsync, ErrorState, SectionCard, statusBadgeClass, statusLabel } from "./shared";
 import { api } from "@/lib/api-client";
-import { useApp } from "@/store/app-store";
-import { formatToman, formatNumber, formatDate, BUSINESS_TYPE_LABELS } from "@/lib/format";
+import { formatToman, formatNumber, formatDate, BUSINESS_TYPE_LABELS, toFa } from "@/lib/format";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
-} from "@/components/ui/dialog";
-import { Search, Building2, LogIn, Pause, Play, MessageSquare, UserPlus, BookOpen, Users, Phone, Globe, Instagram } from "lucide-react";
+import { Search, Building2, Pause, Play, MessageSquare, BookOpen, Users, Eye, Trash2, RotateCcw, KeyRound, UserCheck, Clock, AlertTriangle, ExternalLink } from "lucide-react";
 
-interface TenantRow {
-  id: string;
-  name: string;
-  slug: string;
-  businessType: string;
-  description: string;
-  phone: string;
-  website: string;
-  instagram: string;
-  address: string;
-  accentColor: string;
-  status: string;
-  createdAt: string;
-  plan: { id: string; code: string; name: string; priceMonthly: number } | null;
-  subscription: { status: string; renewsAt: string } | null;
-  _count: { conversations: number; leads: number; knowledge: number; users: number };
-}
-
-const STATUS_FILTERS = [
-  { value: "all", label: "همه" },
-  { value: "active", label: "فعال" },
-  { value: "trial", label: "آزمایشی" },
-  { value: "suspended", label: "معلق" },
-];
-
-const PLAN_FILTERS = [
-  { value: "all", label: "همه پلن‌ها" },
-  { value: "starter", label: "Starter" },
-  { value: "growth", label: "Growth" },
-  { value: "business", label: "Business" },
-  { value: "enterprise", label: "Enterprise" },
-];
+const STATUS_FILTERS = ["all", "active", "trial", "trial_expired", "suspended", "past_due", "canceled", "deleted"];
+const STATUS_LABELS_FA: Record<string, string> = {
+  all: "همه", active: "فعال", trial: "آزمایشی", trial_expired: "آزمایش منقضی", suspended: "معلق",
+  past_due: "پرداخت معوق", canceled: "لغو شده", deleted: "حذف‌شده",
+};
 
 export function AdminTenants() {
-  const { setActiveTenant, setView } = useApp();
-  const { data, loading, error, reload, setData } = useAsync<TenantRow[]>(() => api("/api/tenants"), []);
+  const { data, loading, error, reload, setData } = useAsync<any[]>(() => api("/api/tenants"), []);
   const [query, setQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("all");
   const [planFilter, setPlanFilter] = React.useState("all");
-  const [selected, setSelected] = React.useState<TenantRow | null>(null);
-  const [actionLoading, setActionLoading] = React.useState(false);
+  const [detailId, setDetailId] = React.useState<string | null>(null);
+  const [detail, setDetail] = React.useState<any | null>(null);
+  const [detailLoading, setDetailLoading] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [plans, setPlans] = React.useState<any[]>([]);
+  const [trialDays, setTrialDays] = React.useState(14);
+
+  React.useEffect(() => { api<any[]>("/api/plans").then(setPlans).catch(() => {}); }, []);
 
   const filtered = React.useMemo(() => {
     if (!data) return [];
     return data.filter((t) => {
-      const matchesQuery = !query || t.name.includes(query) || t.slug.includes(query) || t.phone.includes(query);
-      const matchesStatus = statusFilter === "all" || t.status === statusFilter;
+      const st = t.effectiveStatus || t.status;
+      const matchesQuery = !query || t.name.includes(query) || t.slug.includes(query) || (t.phone || "").includes(query);
+      const matchesStatus = statusFilter === "all" || st === statusFilter;
       const matchesPlan = planFilter === "all" || t.plan?.code === planFilter;
       return matchesQuery && matchesStatus && matchesPlan;
     });
   }, [data, query, statusFilter, planFilter]);
 
-  async function changeStatus(t: TenantRow, newStatus: string) {
-    setActionLoading(true);
+  const patchTenant = async (t: any, body: any, msg: string) => {
+    setBusy(true);
     try {
-      await api(`/api/tenants/${t.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: newStatus }),
-      });
-      toast.success(newStatus === "suspended" ? "کسب‌وکار معلق شد" : "کسب‌وکار فعال شد");
-      // Update local list
-      if (setData && data) {
-        setData(data.map((x) => (x.id === t.id ? { ...x, status: newStatus } : x)));
-      }
-      if (selected?.id === t.id) {
-        setSelected({ ...t, status: newStatus });
-      }
-    } catch (e: any) {
-      toast.error(e?.message || "خطا در عملیات");
-    } finally {
-      setActionLoading(false);
-    }
-  }
+      await api(`/api/tenants/${t.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      toast.success(msg); reload();
+      if (detailId === t.id) openDetail(t.id);
+    } catch (e: any) { toast.error(e?.message || "خطا در عملیات"); } finally { setBusy(false); }
+  };
 
-  function viewWidget(t: TenantRow) {
-    // Opens the tenant's live widget — this is NOT session impersonation.
-    setActiveTenant(t.id, t.slug);
-    setView("widget-demo");
-    toast.success(`پیش‌نمایش ویجت ${t.name}`);
-  }
+  const openDetail = async (id: string) => {
+    setDetailId(id); setDetailLoading(true);
+    try { setDetail(await api(`/api/admin/tenants/${id}`)); }
+    catch (e: any) { toast.error(e.message || "خطا در دریافت جزئیات"); setDetail(null); }
+    finally { setDetailLoading(false); }
+  };
 
-  if (loading) {
-    return (
-      <div className="space-y-4">
-        <Card className="p-4"><Skeleton className="h-10 w-full" /></Card>
-        <Card className="p-0"><Skeleton className="h-96 w-full" /></Card>
-      </div>
-    );
-  }
-  if (error || !data) {
-    return <ErrorState message={error || "اطلاعات یافت نشد"} onReload={reload} />;
-  }
+  const impersonate = async (tenantId: string) => {
+    if (!window.confirm("حالت پشتیبانی (جعل هویت موقت ۱۵ دقیقه‌ای با ثبت در audit log) فعال شود؟")) return;
+    try {
+      await api("/api/admin/impersonate", { method: "POST", body: JSON.stringify({ tenantId }) });
+      toast.success("حالت پشتیبانی فعال شد؛ در حال انتقال به داشبورد کسب‌وکار…");
+      window.location.href = "/?view=dashboard";
+    } catch (e: any) { toast.error(e.message || "خطا"); }
+  };
+
+  if (loading) return <div className="space-y-4"><Card className="p-4"><Skeleton className="h-10 w-full" /></Card><Card className="p-0"><Skeleton className="h-96 w-full" /></Card></div>;
+  if (error || !data) return <ErrorState message={error || "اطلاعات یافت نشد"} onReload={reload} />;
 
   return (
     <div className="space-y-4">
-      {/* Filters */}
-      <Card className="p-3">
-        <div className="flex flex-col md:flex-row gap-2">
-          <div className="relative flex-1">
-            <Search className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-            <Input
-              placeholder="جستجو بر اساس نام، slug یا تلفن…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="pr-9"
-            />
-          </div>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-full md:w-40"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {STATUS_FILTERS.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={planFilter} onValueChange={setPlanFilter}>
-            <SelectTrigger className="w-full md:w-44"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {PLAN_FILTERS.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <div className="text-xs text-muted-foreground self-center whitespace-nowrap px-2">
-            {formatNumber(filtered.length)} از {formatNumber(data.length)}
-          </div>
+      <Card className="p-3 flex flex-wrap gap-2">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="size-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="جستجو نام، اسلاگ یا تلفن…" className="pr-8 h-9 text-sm" />
         </div>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-40 h-9"><SelectValue /></SelectTrigger>
+          <SelectContent>{STATUS_FILTERS.map((s) => <SelectItem key={s} value={s}>{STATUS_LABELS_FA[s]}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={planFilter} onValueChange={setPlanFilter}>
+          <SelectTrigger className="w-36 h-9"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="all">همه پلن‌ها</SelectItem>{["starter", "growth", "business", "enterprise"].map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+        </Select>
+        <Button variant="outline" size="sm" onClick={reload}>تازه‌سازی</Button>
       </Card>
 
-      {/* Table */}
-      <SectionCard title="کسب‌وکارها" description={`مجموع ${formatNumber(data.length)} کسب‌وکار`}>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>کسب‌وکار</TableHead>
-              <TableHead>نوع</TableHead>
-              <TableHead>پلن</TableHead>
-              <TableHead>وضعیت</TableHead>
-              <TableHead className="text-left">گفتگو</TableHead>
-              <TableHead className="text-left">لید</TableHead>
-              <TableHead className="text-left">دانش</TableHead>
-              <TableHead className="text-left">کاربر</TableHead>
-              <TableHead className="text-left">MRR</TableHead>
-              <TableHead className="text-left">عضویت</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filtered.map((t) => (
-              <TableRow
-                key={t.id}
-                className="cursor-pointer"
-                onClick={() => setSelected(t)}
-              >
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <span className="size-2.5 rounded-full shrink-0" style={{ background: t.accentColor }} />
-                    <div className="min-w-0">
-                      <div className="font-medium truncate">{t.name}</div>
-                      <div className="text-[11px] text-muted-foreground font-mono">{t.slug}</div>
-                    </div>
-                  </div>
-                </TableCell>
-                <TableCell className="text-xs">{BUSINESS_TYPE_LABELS[t.businessType] || t.businessType}</TableCell>
-                <TableCell>
-                  <Badge variant="secondary" className="text-[10px] font-mono">{t.plan?.code || "-"}</Badge>
-                </TableCell>
-                <TableCell onClick={(e) => e.stopPropagation()}>
-                  <Select
-                    value={t.status}
-                    onValueChange={(v) => {
-                      changeStatus(t, v);
-                    }}
-                  >
-                    <SelectTrigger className="h-7 w-28 text-[11px] border-0 px-2">
-                      <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] ${statusBadgeClass(t.status)}`}>
-                        {statusLabel(t.status)}
-                      </span>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {STATUS_FILTERS.filter((s) => s.value !== "all").map((s) => (
-                        <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </TableCell>
-                <TableCell className="text-left text-xs font-mono">{formatNumber(t._count.conversations)}</TableCell>
-                <TableCell className="text-left text-xs font-mono">{formatNumber(t._count.leads)}</TableCell>
-                <TableCell className="text-left text-xs font-mono">{formatNumber(t._count.knowledge)}</TableCell>
-                <TableCell className="text-left text-xs font-mono">{formatNumber(t._count.users)}</TableCell>
-                <TableCell className="text-left text-xs font-mono">{formatToman(t.plan?.priceMonthly || 0)}</TableCell>
-                <TableCell className="text-left text-xs text-muted-foreground">{formatDate(t.createdAt)}</TableCell>
-              </TableRow>
-            ))}
-            {filtered.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={10} className="text-center text-sm text-muted-foreground py-10">
-                  نتیجه‌ای یافت نشد
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
+      <SectionCard title="کسب‌وکارها" description={`${formatNumber(filtered.length)} از ${formatNumber(data.length)} کسب‌وکار`}>
+        <div className="max-h-[65vh] overflow-y-auto scroll-area">
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>کسب‌وکار</TableHead><TableHead>وضعیت</TableHead><TableHead>پلن</TableHead>
+              <TableHead className="hidden lg:table-cell">مصرف</TableHead><TableHead className="hidden md:table-cell">تاریخ عضویت</TableHead><TableHead>عملیات</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {filtered.map((t) => {
+                const st = t.effectiveStatus || t.status;
+                return (
+                  <TableRow key={t.id} className={st === "deleted" ? "opacity-50" : ""}>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <span className="size-2.5 rounded-full shrink-0" style={{ background: t.accentColor }} />
+                        <div className="min-w-0"><div className="font-medium text-sm truncate">{t.name}</div><div className="text-[10px] text-muted-foreground font-mono">{t.slug} · {BUSINESS_TYPE_LABELS[t.businessType] || t.businessType}</div></div>
+                      </div>
+                    </TableCell>
+                    <TableCell><Badge variant="outline" className={`text-[10px] ${statusBadgeClass(st)}`}>{STATUS_LABELS_FA[st] || statusLabel(st)}</Badge></TableCell>
+                    <TableCell className="text-xs">{t.plan?.name || "—"}</TableCell>
+                    <TableCell className="hidden lg:table-cell text-[11px] text-muted-foreground">
+                      {toFa(t._count?.conversations || 0)} گفتگو · {toFa(t._count?.leads || 0)} لید · {toFa(t._count?.knowledge || 0)} دانش
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-[11px] text-muted-foreground">{formatDate(t.createdAt)}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" onClick={() => openDetail(t.id)}><Eye className="size-3" /> جزئیات</Button>
+                        {st === "suspended" ? (
+                          <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" disabled={busy} onClick={() => patchTenant(t, { status: "active" }, "فعال شد")}><Play className="size-3" /> فعال‌سازی</Button>
+                        ) : st !== "deleted" ? (
+                          <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" disabled={busy} onClick={() => patchTenant(t, { status: "suspended" }, "معلق شد")}><Pause className="size-3" /> تعلیق</Button>
+                        ) : null}
+                        {st === "deleted" ? (
+                          <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" disabled={busy} onClick={() => patchTenant(t, { deleted: false }, "بازیابی شد")}><RotateCcw className="size-3" /> بازیابی</Button>
+                        ) : (
+                          <Button size="sm" variant="ghost" className="h-7 text-[10px] gap-1 text-destructive" disabled={busy} onClick={() => { if (window.confirm("کسب‌وکار حذف نرم شود؟ قابل بازیابی است.")) patchTenant(t, { deleted: true }, "حذف نرم شد"); }}><Trash2 className="size-3" /> حذف</Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
       </SectionCard>
 
-      {/* Detail Dialog */}
-      <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
-        <DialogContent className="sm:max-w-lg">
-          {selected && (
-            <>
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
-                  <span className="size-3 rounded-full" style={{ background: selected.accentColor }} />
-                  {selected.name}
-                </DialogTitle>
-                <DialogDescription>
-                  {BUSINESS_TYPE_LABELS[selected.businessType]} • {selected.slug}
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <DetailItem icon={<Building2 className="size-3.5" />} label="پلن" value={selected.plan?.name || "-"} />
-                <DetailItem icon={<Badge variant="outline" className="size-3.5 p-0" />} label="کد پلن" value={selected.plan?.code || "-"} />
-                <DetailItem icon={<MessageSquare className="size-3.5" />} label="گفتگوها" value={formatNumber(selected._count.conversations)} />
-                <DetailItem icon={<UserPlus className="size-3.5" />} label="لیدها" value={formatNumber(selected._count.leads)} />
-                <DetailItem icon={<BookOpen className="size-3.5" />} label="دانش" value={formatNumber(selected._count.knowledge)} />
-                <DetailItem icon={<Users className="size-3.5" />} label="کاربران" value={formatNumber(selected._count.users)} />
+      <Dialog open={!!detailId} onOpenChange={(o) => { if (!o) { setDetailId(null); setDetail(null); } }}>
+        <DialogContent className="max-w-3xl max-h-[88vh] overflow-y-auto scroll-area">
+          <DialogHeader>
+            <DialogTitle>جزئیات کسب‌وکار</DialogTitle>
+            <DialogDescription>{detail?.name} ({detail?.slug}) — نمای کامل وضعیت دانش، کانال‌ها، مصرف، فاکتورها و کاربران</DialogDescription>
+          </DialogHeader>
+          {detailLoading || !detail ? <div className="space-y-2"><Skeleton className="h-20 w-full" /><Skeleton className="h-40 w-full" /></div> : (
+            <div className="space-y-4 text-xs">
+              <div className="flex flex-wrap gap-2 items-center">
+                <Badge variant="outline" className={statusBadgeClass(detail.effectiveStatus)}>{STATUS_LABELS_FA[detail.effectiveStatus] || detail.effectiveStatus}</Badge>
+                <Badge variant="secondary">{detail.plan?.name || "بدون پلن"}</Badge>
+                {detail.subscription?.status === "trial" && <Badge variant="outline">پایان آزمایش: {formatDate(detail.subscription.renewsAt)}</Badge>}
+                {detail.planId && (
+                  <Button size="sm" variant="ghost" className="h-7 text-[10px] gap-1" onClick={() => impersonate(detail.id)}><UserCheck className="size-3" /> ورود پشتیبانی (۱۵ دقیقه)</Button>
+                )}
+                {detail.planId && <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" onClick={() => openDetail(detail.id)}><KeyRound className="size-3" /> بازنشانی</Button>}
               </div>
 
-              {selected.description && (
-                <div className="text-sm text-muted-foreground border rounded-lg p-3 bg-muted/30">
-                  {selected.description}
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div className="rounded-lg border p-3 space-y-2">
+                  <div className="font-semibold">تغییر پلن و دوره آزمایشی</div>
+                  <Select value={detail.plan?.id || ""} onValueChange={(v) => patchTenant(detail, { planId: v }, "پلن تغییر کرد")}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="انتخاب پلن" /></SelectTrigger>
+                    <SelectContent>{plans.map((p) => <SelectItem key={p.id} value={p.id}>{p.name} ({p.code})</SelectItem>)}</SelectContent>
+                  </Select>
+                  <div className="flex gap-2 items-center">
+                    <Input dir="ltr" type="number" className="h-8 w-20 text-xs" value={trialDays} onChange={(e) => setTrialDays(Number(e.target.value))} />
+                    <Button size="sm" variant="outline" className="h-8 text-[11px]" onClick={() => patchTenant(detail, { extendTrialDays: trialDays }, "دوره آزمایشی تمدید شد")}>تمدید آزمایشی از امروز</Button>
+                  </div>
                 </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {selected.phone && <ContactItem icon={<Phone className="size-3" />} label={selected.phone} />}
-                {selected.website && <ContactItem icon={<Globe className="size-3" />} label={selected.website} />}
-                {selected.instagram && <ContactItem icon={<Instagram className="size-3" />} label={selected.instagram} />}
-                <ContactItem label={"عضویت: " + formatDate(selected.createdAt)} />
+                <div className="rounded-lg border p-3 space-y-2">
+                  <div className="font-semibold">مصرف و درآمد</div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    <span>گفتگوها: {toFa(detail.recentConversations?.length || 0)} (اخیر)</span>
+                    <span>توکن‌ها: {formatNumber(detail.totalTokens || 0)}</span>
+                    <span>دانش: {toFa(detail.knowledge?.length || 0)} منبع</span>
+                    <span>کاربران: {toFa(detail.users?.length || 0)}</span>
+                    <span>مصرف پیام: {toFa(detail.subscription?.messageUsage || 0)} / {toFa(detail.plan?.messageLimit || 0)}</span>
+                    <span>مقایسه: {toFa(detail.subscription?.conversationUsage || 0)} / {toFa(detail.plan?.conversationLimit || 0)}</span>
+                  </div>
+                  <div className="text-[11px] font-semibold mt-2">آخرین فاکتورها</div>
+                  {(detail.invoices || []).slice(0, 4).map((inv: any) => (
+                    <div key={inv.id} className="flex justify-between text-[10px]"><span>INV-{inv.id.slice(-6).toUpperCase()} · {inv.plan?.code} · {inv.status}</span><span>{formatToman(inv.amount)}</span></div>
+                  ))}
+                </div>
               </div>
 
-              <DialogFooter className="gap-2 sm:gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5"
-                  disabled={actionLoading}
-                  onClick={() => changeStatus(selected, selected.status === "suspended" ? "active" : "suspended")}
-                >
-                  {selected.status === "suspended" ? <><Play className="size-3.5" /> فعال‌سازی</> : <><Pause className="size-3.5" /> تعلیق</>}
-                </Button>
-                <Button size="sm" className="gap-1.5" onClick={() => viewWidget(selected)}>
-                  <LogIn className="size-3.5" />
-                  مشاهده ویجت
-                </Button>
-              </DialogFooter>
-            </>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div className="rounded-lg border p-3">
+                  <div className="font-semibold mb-1.5 flex items-center gap-1"><BookOpen className="size-3.5" /> منابع دانش</div>
+                  {(detail.knowledge || []).slice(0, 8).map((k: any) => (
+                    <div key={k.id} className="flex justify-between gap-2 py-0.5 text-[11px]"><span className="truncate">{k.title}</span><span className={k.status === "failed" ? "text-rose-600" : "text-muted-foreground"}>{k.status}{k.status === "failed" && k.errorMessage ? `: ${k.errorMessage.slice(0, 40)}` : ""}</span></div>
+                  ))}
+                  {(detail.knowledge || []).length === 0 && <div className="text-muted-foreground">منبعی ثبت نشده است.</div>}
+                </div>
+                <div className="rounded-lg border p-3">
+                  <div className="font-semibold mb-1.5 flex items-center gap-1"><MessageSquare className="size-3.5" /> کانال‌ها و سلامت</div>
+                  {(detail.channelConnections || []).map((c: any) => (
+                    <div key={c.id} className="flex justify-between gap-2 py-0.5 text-[11px]"><span>{c.platform} {c.handle}</span><span className={c.status === "connected" ? "text-emerald-600" : "text-rose-600"}>{c.status}{c.errorMessage ? `: ${c.errorMessage.slice(0, 40)}` : ""}</span></div>
+                  ))}
+                  {(detail.channelConnections || []).length === 0 && <div className="text-muted-foreground">کانالی متصل نشده است.</div>}
+                  {(detail.widgetInstalls || []).map((w: any) => (
+                    <div key={w.id} className="text-[10px] text-muted-foreground mt-1" dir="ltr">Widget seen on {w.origin} · {formatDate(w.lastSeenAt)}</div>
+                  ))}
+                  <div className="font-semibold mt-2 mb-1">آخرین اعلان‌ها/هشدارها</div>
+                  {(detail.alerts || []).slice(0, 3).map((a: any) => <div key={a.id} className="text-[10px] text-amber-700">{a.title}: {a.message?.slice(0, 60)}</div>)}
+                </div>
+              </div>
+
+              <div className="rounded-lg border p-3">
+                <div className="font-semibold mb-1.5 flex items-center gap-1"><Users className="size-3.5" /> کاربران</div>
+                {(detail.users || []).map((u: any) => (
+                  <div key={u.id} className="flex justify-between gap-2 py-0.5 text-[11px]">
+                    <span>{u.name} <span className="text-muted-foreground font-mono" dir="ltr">{u.email}</span></span>
+                    <span className="text-muted-foreground">{u.role} · {u.emailVerifiedAt ? "تأیید ایمیل ✓" : "تأیید نشده"} · {u.twoFactorEnabled ? "2FA ✓" : "بدون 2FA"}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-lg border p-3">
+                <div className="font-semibold mb-1.5">آخرین گفتگوها</div>
+                {(detail.recentConversations || []).map((c: any) => (
+                  <div key={c.id} className="flex justify-between gap-2 py-0.5 text-[11px]"><span>{c.endUserName} · {c.channel} · {c.status}</span><span className="text-muted-foreground">{formatDate(c.updatedAt)} · {toFa(c.messageCount)} پیام · رضایت {c.satisfaction || "—"}</span></div>
+                ))}
+              </div>
+            </div>
           )}
         </DialogContent>
       </Dialog>
     </div>
-  );
-}
-
-function DetailItem({ icon, label, value }: { icon?: React.ReactNode; label: string; value: string }) {
-  return (
-    <div className="flex flex-col gap-0.5 p-2 rounded-lg bg-muted/40">
-      <span className="text-[10px] text-muted-foreground flex items-center gap-1.5">{icon}{label}</span>
-      <span className="font-medium text-xs">{value}</span>
-    </div>
-  );
-}
-
-function ContactItem({ icon, label }: { icon?: React.ReactNode; label: string }) {
-  return (
-    <span className="flex items-center gap-1.5 text-muted-foreground truncate font-mono">
-      {icon}{label}
-    </span>
   );
 }

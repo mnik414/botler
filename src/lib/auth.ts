@@ -5,26 +5,22 @@ export interface AuthUser {
   id: string;
   role: string;
   tenantId: string | null;
+  sessionId?: string;
+  impersonatedBy?: string;
+  adminSid?: string;
 }
 
 let cachedSecret: Uint8Array | null = null;
 
-// In production a real secret is mandatory. The dev fallback exists only so
-// local development without .env keeps working — it is never used in production.
 export function getJwtSecret(): Uint8Array {
   if (cachedSecret) return cachedSecret;
   const raw = process.env.JWT_SECRET;
   if (!raw || raw.length < 32) {
     if (process.env.NODE_ENV === "production") {
-      throw new Error(
-        "JWT_SECRET is missing or too short (min 32 chars). Refusing to sign/verify tokens in production."
-      );
+      throw new Error("JWT_SECRET is missing or too short (min 32 chars). Refusing to sign/verify tokens in production.");
     }
-    if (!raw) {
-      console.warn("[auth] JWT_SECRET not set — using INSECURE development secret. Do NOT use in production.");
-    } else {
-      console.warn("[auth] JWT_SECRET is shorter than 32 chars — insecure. Do NOT use in production.");
-    }
+    if (!raw) console.warn("[auth] JWT_SECRET not set — using INSECURE development secret. Do NOT use in production.");
+    else console.warn("[auth] JWT_SECRET is shorter than 32 chars — insecure. Do NOT use in production.");
     cachedSecret = new TextEncoder().encode("insecure-dev-only-secret-change-me-0123456789");
     return cachedSecret;
   }
@@ -32,29 +28,27 @@ export function getJwtSecret(): Uint8Array {
   return cachedSecret;
 }
 
-export async function signAuthToken(user: {
-  id: string;
-  role: string;
-  tenantId: string | null;
-  tokenVersion: number;
-}): Promise<string> {
+export async function signAuthToken(
+  user: { id: string; role: string; tenantId: string | null; tokenVersion: number },
+  extra: { sid?: string; impersonatedBy?: string; adminSid?: string; expiresIn?: string } = {}
+): Promise<string> {
   return new SignJWT({
     sub: user.id,
     role: user.role,
     tenantId: user.tenantId,
     tv: user.tokenVersion,
+    ...(extra.sid ? { sid: extra.sid } : {}),
+    ...(extra.impersonatedBy ? { imp: extra.impersonatedBy } : {}),
+    ...(extra.adminSid ? { asid: extra.adminSid } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("7d")
+    .setExpirationTime(extra.expiresIn || "7d")
     .sign(getJwtSecret());
 }
 
 function jsonError(status: number, error: string): Response {
-  return new Response(JSON.stringify({ error }), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+  return new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } });
 }
 
 export function unauthorized(error = "لطفاً ابتدا وارد حساب خود شوید"): Response {
@@ -65,7 +59,7 @@ export function forbidden(error = "دسترسی غیرمجاز — این عمل
   return jsonError(403, error);
 }
 
-// Verify JWT from the request cookie and re-check the user against the DB.
+// Verify JWT from the request cookie and re-check the user + session in DB.
 export async function getAuthUser(req: Request): Promise<AuthUser | null> {
   try {
     const cookieHeader = req.headers.get("cookie") || "";
@@ -80,16 +74,42 @@ export async function getAuthUser(req: Request): Promise<AuthUser | null> {
 
     const { payload } = await jwtVerify(token, getJwtSecret());
     if (!payload.sub || !payload.role) return null;
+    const sid = typeof payload.sid === "string" ? payload.sid : "";
+    if (!sid) return null; // pre-session tokens are no longer accepted
 
-    // Verify the user still exists in DB, role/token version unchanged
+    const session = await db.authSession.findUnique({
+      where: { id: sid },
+      select: { id: true, userId: true, revokedAt: true, expiresAt: true },
+    });
+    if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) return null;
+    if (session.userId !== (payload.sub as string)) return null;
+
     const user = await db.user.findUnique({
       where: { id: payload.sub as string },
-      select: { id: true, role: true, tenantId: true, tokenVersion: true },
+      select: { id: true, role: true, tenantId: true, tokenVersion: true, deletedAt: true },
     });
-    if (!user || user.role !== payload.role) return null;
+    if (!user || user.deletedAt || user.role !== payload.role) return null;
     if ((payload.tv ?? 0) !== user.tokenVersion) return null;
 
-    return { id: user.id, role: user.role, tenantId: user.tenantId };
+    const impersonatedBy = typeof payload.imp === "string" ? payload.imp : undefined;
+    const adminSid = typeof payload.asid === "string" ? payload.asid : undefined;
+    if (impersonatedBy) {
+      const admin = await db.user.findUnique({ where: { id: impersonatedBy }, select: { role: true, deletedAt: true } });
+      if (!admin || admin.role !== "super_admin" || admin.deletedAt) return null;
+      if (adminSid) {
+        const as = await db.authSession.findUnique({ where: { id: adminSid }, select: { userId: true, revokedAt: true, expiresAt: true } });
+        if (!as || as.userId !== impersonatedBy || as.revokedAt || as.expiresAt.getTime() <= Date.now()) return null;
+      }
+    }
+
+    return {
+      id: user.id,
+      role: user.role,
+      tenantId: user.tenantId,
+      sessionId: sid,
+      ...(impersonatedBy ? { impersonatedBy } : {}),
+      ...(adminSid ? { adminSid } : {}),
+    };
   } catch {
     return null;
   }
@@ -99,14 +119,12 @@ export function isResponse(value: unknown): value is Response {
   return value instanceof Response;
 }
 
-// Require authentication (any role). Returns the user or a 401 Response.
 export async function requireAuth(req: Request): Promise<AuthUser | Response> {
   const user = await getAuthUser(req);
   if (!user) return unauthorized();
   return user;
 }
 
-// Require one of the given roles. Returns the user or a 401/403 Response.
 export async function requireRole(req: Request, roles: string[]): Promise<AuthUser | Response> {
   const user = await getAuthUser(req);
   if (!user) return unauthorized();
@@ -123,16 +141,10 @@ export const TENANT_ROLES = ["business_owner", "operator"];
 export const OWNER_ROLES = ["business_owner", "super_admin"];
 
 interface RequireTenantOptions {
-  // Extra allowlist on top of the default tenant roles (super_admin is always allowed)
   roles?: string[];
-  // Bypass the tenant-status gate (used by admin/platform-level reads)
   allowSuspended?: boolean;
 }
 
-// Resolve the tenant a request is allowed to act on and verify access:
-// - super_admin may target any tenant (tenantId must be provided)
-// - business_owner/operator may only target their own tenant
-// - suspended tenants are blocked for normal member operations
 export async function requireTenant(
   req: Request,
   requestedTenantId?: string | null,
@@ -155,24 +167,15 @@ export async function requireTenant(
   }
 
   if (!opts.allowSuspended) {
-    const tenant = await db.tenant.findUnique({
-      where: { id: tenantId },
-      select: { status: true },
-    });
-    if (!tenant) return jsonError(404, "کسب‌وکار یافت نشد");
-    if (tenant.status === "suspended") {
-      return forbidden("این کسب‌وکار موقتاً غیرفعال شده است");
-    }
+    const tenant = await db.tenant.findUnique({ where: { id: tenantId }, select: { status: true, deletedAt: true } });
+    if (!tenant || tenant.deletedAt || tenant.status === "deleted") return jsonError(404, "کسب‌وکار یافت نشد");
+    if (tenant.status === "suspended") return forbidden("این کسب‌وکار موقتاً غیرفعال شده است");
   }
 
   return { user, tenantId };
 }
 
-// Require an owner-level tenant actor (business_owner or super_admin).
-export async function requireTenantOwner(
-  req: Request,
-  requestedTenantId?: string | null
-): Promise<TenantAuth | Response> {
+export async function requireTenantOwner(req: Request, requestedTenantId?: string | null): Promise<TenantAuth | Response> {
   const user = await getAuthUser(req);
   if (!user) return unauthorized();
   if (!OWNER_ROLES.includes(user.role)) return forbidden();

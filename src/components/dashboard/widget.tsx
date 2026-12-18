@@ -4,270 +4,235 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
-  Copy, Check, Globe, Instagram, MessageSquare, Phone, Mic,
-  Palette, Loader2, ExternalLink, Smartphone, AlertCircle,
+  Copy, Check, Globe, Palette, Loader2, ExternalLink, Smartphone, AlertCircle,
+  ShieldCheck, Code2, LayoutGrid, Clock, Save, Info,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useApp } from "@/store/app-store";
 import { toast } from "sonner";
 import { FloatingWidget } from "@/components/widget/chat-widget";
+import { buildWidgetSnippet, WIDGET_INTEGRATION_GUIDE, WIDGET_VERSION } from "@/lib/widget-snippet";
+import { toFa, timeAgo } from "@/lib/format";
 import { SectionCard, LoadingBlock, ErrorBlock, useAsync } from "./shared";
 
 const ACCENT_PRESETS = ["#10b981", "#06b6d4", "#8b5cf6", "#f59e0b", "#ef4444", "#ec4899", "#0ea5e9", "#84cc16"];
 
-const CHANNEL_SETUP: { value: string; label: string; icon: any; instructions: string }[] = [
-  {
-    value: "website",
-    label: "وب‌سایت",
-    icon: Globe,
-    instructions: "کد جاوااسکریپت زیر را در تگ <head> یا <body> وب‌سایت خود قرار دهید. ویجت به‌صورت خودکار نمایش داده می‌شود.",
-  },
-  {
-    value: "widget",
-    label: "ویجت (Chat Widget)",
-    icon: MessageSquare,
-    instructions: "ویجت همان پنجره شناور گفتگو است که در گوشه وب‌سایت شما نمایش داده می‌شود. با قرار دادن کد زیر فعال می‌شود.",
-  },
-  {
-    value: "instagram",
-    label: "اینستاگرام",
-    icon: Instagram,
-    instructions: "برای اتصال دایرکت اینستاگرام، باید یک حساب تجاری داشته باشید و از طریق Meta Business API به ما دسترسی دهید. در نسخه کامل فعال می‌شود.",
-  },
-  {
-    value: "whatsapp",
-    label: "واتساپ",
-    icon: Phone,
-    instructions: "برای اتصال واتساپ بیزینس، شماره خود را در پنل تنظیمات وارد کنید. از طریق WhatsApp Business API فعال می‌شود.",
-  },
-  {
-    value: "voice",
-    label: "پاسخگویی صوتی",
-    icon: Mic,
-    instructions: "در نسخه صوتی، یک شماره تلفن اختصاصی به شما داده می‌شود و منشی به‌صورت صوتی پاسخ مشتریان را می‌دهد.",
-  },
-];
-
 export function WidgetTab({ tenantId }: { tenantId: string }) {
   const { session } = useApp();
   const { data: tenant, loading, error, reload } = useAsync<any>(() => api(`/api/tenants/${tenantId}`), [tenantId]);
-  const [accent, setAccent] = React.useState<string>(tenant?.accentColor || "#10b981");
-  const [savingAccent, setSavingAccent] = React.useState(false);
+  const [accent, setAccent] = React.useState("#10b981");
+  const [domainsText, setDomainsText] = React.useState("");
+  const [position, setPosition] = React.useState<"left" | "right">("left");
+  const [bubbleText, setBubbleText] = React.useState("گفتگو با منشی");
+  const [logoUrl, setLogoUrl] = React.useState("");
+  const [quickText, setQuickText] = React.useState("");
+  const [showSources, setShowSources] = React.useState(false);
+  const [showConfidence, setShowConfidence] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
 
   React.useEffect(() => {
-    if (tenant?.accentColor) setAccent(tenant.accentColor);
-  }, [tenant?.accentColor]);
+    if (!tenant) return;
+    setAccent(tenant.accentColor || tenant.widgetSettings?.accentColor || "#10b981");
+    setDomainsText((tenant.allowedDomains || []).join("\n"));
+    setPosition(tenant.widgetSettings?.position === "right" ? "right" : "left");
+    setBubbleText(tenant.widgetSettings?.bubbleText || "گفتگو با منشی");
+    setLogoUrl(tenant.widgetSettings?.logoUrl || "");
+    setQuickText((tenant.widgetSettings?.quickQuestions || []).join("\n"));
+    setShowSources(!!tenant.widgetSettings?.showSources);
+    setShowConfidence(!!tenant.widgetSettings?.showConfidence);
+  }, [tenant]);
 
   if (loading) return <LoadingBlock lines={4} />;
   if (error || !tenant) return <ErrorBlock message={error || undefined} onRetry={reload} />;
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  // Tenant name is user-controlled — sanitize before embedding it in HTML/JS.
-  const safeName = tenant.name.replace(/--/g, "-").replace(/[<>]/g, "");
   const safeAccent = /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : "#10b981";
-  const embedCode = `<!-- AI Receptionist widget for ${safeName} -->
-<script src="${origin}/widget.js" async></script>
-<script>
-  AIReceptionist.init(${JSON.stringify({ tenantId, accentColor: safeAccent, position: "left" }, null, 2)});
-</script>`;
+  const embedCode = buildWidgetSnippet({
+    origin,
+    tenantId,
+    accentColor: safeAccent,
+    position,
+    bubbleText,
+    logoUrl,
+    name: tenant.name,
+  });
+  const domains = String(domainsText || "").split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+  const unrestricted = domains.length === 0;
 
   const copyEmbed = () => {
     navigator.clipboard.writeText(embedCode).then(() => {
       setCopied(true);
-      toast.success("کد embed کپی شد.");
+      toast.success("کد نصب کپی شد.");
       setTimeout(() => setCopied(false), 2000);
     });
   };
 
-  const saveAccent = async () => {
-    setSavingAccent(true);
+  const save = async () => {
+    setSaving(true);
     try {
+      const quickQuestions = quickText.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 8);
       await api(`/api/tenants/${tenantId}`, {
         method: "PATCH",
-        body: JSON.stringify({ accentColor: accent }),
+        body: JSON.stringify({
+          accentColor: safeAccent,
+          allowedDomains: domainsText,
+          widgetSettings: { position, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, accentColor: safeAccent },
+        }),
       });
-      toast.success("رنگ برند ذخیره شد.");
+      toast.success("تنظیمات ویجت ذخیره شد.");
       reload();
     } catch (e: any) {
-      toast.error(e.message || "خطا");
+      toast.error(e.message || "خطا در ذخیره");
     } finally {
-      setSavingAccent(false);
+      setSaving(false);
     }
   };
 
-  const subdomain = `${origin}`;
+  const installs: any[] = tenant.widgetInstalls || [];
 
   return (
     <div className="space-y-5">
-      {/* Subdomain + embed code */}
-      <div className="grid lg:grid-cols-2 gap-4">
-        <SectionCard title="آدرس اختصاصی شما" description="صفحه عمومی کسب‌وکار شما در پلتفرم">
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/40 border">
-              <Globe className="size-4 text-muted-foreground" />
-              <code className="text-sm font-mono flex-1" dir="ltr">{subdomain}</code>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                onClick={() => { navigator.clipboard.writeText(subdomain); toast.success("کپی شد."); }}
-              >
-                <Copy className="size-3.5" />
-              </Button>
-            </div>
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/40 border">
-              <ExternalLink className="size-4 text-muted-foreground" />
-              <code className="text-sm font-mono flex-1" dir="ltr">{origin}/{tenant.slug}</code>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  onClick={() => { window.open(`/${tenant.slug}`, "_blank"); }}
-                >
-                  <ExternalLink className="size-3.5" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  onClick={() => { navigator.clipboard.writeText(`${origin}/${tenant.slug}`); toast.success("کپی شد."); }}
-                >
-                  <Copy className="size-3.5" />
-                </Button>
-              </div>
-            </div>
-            <p className="text-[11px] text-muted-foreground">
-              کاربران می‌توانند از این آدرس‌ها مستقیماً با منشی هوشمند شما گفتگو کنند.
-            </p>
+      {unrestricted && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-700">
+          <AlertCircle className="size-4 shrink-0 mt-0.5" />
+          <div>
+            <strong>حالت بدون محدودیت دامنه:</strong> در حال حاضر ویجت از هر دامنه‌ای قابل بارگذاری است. برای جلوگیری از سوءاستفاده، دامنه‌های سایت خود را در بخش «دامنه‌های مجاز» وارد کنید (مثلاً <code dir="ltr">example.com</code> یا <code dir="ltr">*.example.com</code>).
           </div>
-        </SectionCard>
+        </div>
+      )}
 
-        <SectionCard
-          title="کد نصب ویجت"
-          description="این کد را در وب‌سایت خود قرار دهید"
+      <div className="grid lg:grid-cols-2 gap-4">
+        <SectionCard title="کد نصب ویجت" description={`نسخه ${WIDGET_VERSION} — اسنیپت واحد و امن برای بارگذاری async/defer`}
           action={
             <Button size="sm" variant="outline" onClick={copyEmbed} className="gap-1.5">
-              {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-              {copied ? "کپی شد" : "کپی کد"}
+              {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? "کپی شد" : "کپی کد نصب"}
             </Button>
           }
         >
           <div className="space-y-3">
             <div className="flex items-start gap-2 p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
-              <Globe className="size-4 text-emerald-600 shrink-0 mt-0.5" />
+              <ShieldCheck className="size-4 text-emerald-600 shrink-0 mt-0.5" />
               <div className="text-xs leading-5 text-muted-foreground">
-                <strong>نصب آسان — فقط کافی است کد زیر را در وب‌سایت خود قرار دهید.</strong>
-                <br />
-                ویجت به‌صورت خودکار در گوشه صفحه نمایش داده می‌شود. نیازی به تنظیمات اضافی نیست.
+                <strong>اسنیپت واحد:</strong> این کد در همه بخش‌ها یکسان است، در حالت async هم بدون خطا کار می‌کند، لودر با Shadow DOM از استایل سایت شما ایزوله است و iframe فقط پس از کلیک باز می‌شود (سبک و سریع).
               </div>
             </div>
-
-            <div className="space-y-2">
-              <Label className="text-xs font-bold">راهنمای گام به گام:</Label>
-              <ol className="text-xs text-muted-foreground space-y-2 list-decimal pr-4">
-                <li>روی دکمه <strong>کپی کد</strong> کلیک کنید</li>
-                <li>وارد پنل مدیریت وب‌سایت خود شوید (مثل وردپرس، ویرایشگر کد HTML، یا سرویس سازنده وب‌سایت)</li>
-                <li>کد را در تگ <code className="bg-muted px-1 rounded font-mono text-[10px]">&lt;head&gt;</code> یا انتهای <code className="bg-muted px-1 rounded font-mono text-[10px]">&lt;body&gt;</code> قرار دهید
-                  <br />
-                  <span className="text-amber-600">در وردپرس: از افزونه "Insert Headers and Footers" یا "Elementor" &gt; Custom Code استفاده کنید</span>
-                </li>
-                <li>تغییرات را ذخیره کنید و صفحه وب‌سایت خود را باز کنید</li>
-                <li>ویجت منشی هوشمند در گوشه صفحه نمایش داده می‌شود 🎉</li>
-              </ol>
-            </div>
-
-            <pre dir="ltr" className="bg-muted/40 border rounded-lg p-3 text-[11px] leading-5 overflow-x-auto max-h-48 font-mono">
+            <pre dir="ltr" className="bg-muted/40 border rounded-lg p-3 text-[11px] leading-5 overflow-x-auto max-h-64 font-mono">
 {embedCode}
             </pre>
-
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => window.open("/?embed=1&tenantId=" + tenantId + "&accent=" + accent, "_blank")}>
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => window.open(`/?embed=1&tenantId=${encodeURIComponent(tenantId)}&accent=${encodeURIComponent(safeAccent)}`, "_blank")}>
                 <ExternalLink className="size-3.5" /> تست ویجت
               </Button>
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => window.open(`/${tenant.slug}`, "_blank")}>
+                <Globe className="size-3.5" /> صفحه عمومی کسب‌وکار
+              </Button>
             </div>
+            <div className="text-[11px] text-muted-foreground bg-muted/30 rounded-lg p-2.5">
+              آدرس صفحه عمومی شما: <code dir="ltr" className="font-mono">{origin}/{tenant.slug}</code>
+            </div>
+          </div>
+        </SectionCard>
 
-            <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-500/5 border border-amber-500/20 text-xs text-amber-700">
-              <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
-              <span>اگر ویجت نمایش داده نشد، مطمئن شوید کد را درست قرار داده‌اید و وب‌سایت شما از iframe و JavaScript پشتیبانی می‌کند.</span>
+        <SectionCard title="دامنه‌های مجاز و سلامت نصب" description="فقط دامنه‌های تأییدشده می‌توانند نشست ویجت بگیرند">
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label>دامنه‌های مجاز (هر خط یک دامنه)</Label>
+              <Textarea dir="ltr" value={domainsText} onChange={(e) => setDomainsText(e.target.value)} rows={4} placeholder={"example.com\nwww.example.com\n*.myshop.com"} className="font-mono text-xs text-left" />
+              <p className="text-[11px] text-muted-foreground">بدون <code>https://</code>؛ برای زیردامنه‌ها از <code>*.example.com</code> استفاده کنید. دامنه خود پلتفرم همیشه برای پیش‌نمایش مجاز است.</p>
+            </div>
+            <div className="rounded-lg border p-3 space-y-2">
+              <div className="text-xs font-semibold flex items-center gap-1.5"><LayoutGrid className="size-3.5 text-primary" /> وضعیت نصب (آخرین بازدیدها)</div>
+              {installs.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground">هنوز بازدیدی از ویجت ثبت نشده است. پس از قرار دادن کد در سایت و باز کردن صفحه، دامنه و زمان اینجا نمایش داده می‌شود.</p>
+              ) : (
+                <div className="space-y-1">
+                  {installs.map((w) => (
+                    <div key={w.id} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span dir="ltr" className="font-mono truncate">{w.origin}</span>
+                      <span className="text-muted-foreground flex items-center gap-1 shrink-0"><Clock className="size-3" /> {timeAgo(w.lastSeenAt)} · {toFa(w.count)} بار</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </SectionCard>
       </div>
 
-      {/* Customization + Live preview */}
       <div className="grid lg:grid-cols-[1fr_360px] gap-4">
-        <SectionCard title="شخصی‌سازی ویجت" description="رنگ برند و پیام خوش‌آمدگویی">
+        <SectionCard title="شخصی‌سازی ویجت" description="رنگ، موقعیت، متن حباب، سوالات سریع و نمایش منابع">
           <div className="space-y-5">
             <div className="space-y-2">
               <Label>رنگ برند (Accent Color)</Label>
               <div className="flex items-center gap-2 flex-wrap">
                 {ACCENT_PRESETS.map((c) => (
-                  <button
-                    key={c}
-                    onClick={() => setAccent(c)}
-                    className={`size-9 rounded-lg border-2 transition ${accent === c ? "border-foreground scale-110" : "border-transparent hover:scale-105"}`}
-                    style={{ background: c }}
-                    aria-label={c}
-                  />
+                  <button key={c} onClick={() => setAccent(c)} className={`size-9 rounded-lg border-2 transition ${accent === c ? "border-foreground scale-110" : "border-transparent hover:scale-105"}`} style={{ background: c }} aria-label={c} />
                 ))}
                 <div className="flex items-center gap-2 mr-2">
                   <Palette className="size-4 text-muted-foreground" />
-                  <Input
-                    type="color"
-                    value={accent}
-                    onChange={(e) => setAccent(e.target.value)}
-                    className="w-12 h-9 p-1 cursor-pointer"
-                  />
-                  <code className="text-xs font-mono" dir="ltr">{accent}</code>
+                  <Input type="color" value={safeAccent} onChange={(e) => setAccent(e.target.value)} className="w-12 h-9 p-1 cursor-pointer" />
+                  <code className="text-xs font-mono" dir="ltr">{safeAccent}</code>
                 </div>
               </div>
             </div>
-
-            <div className="flex items-center gap-2">
-              <Button onClick={saveAccent} disabled={savingAccent || accent === tenant.accentColor} className="gap-1.5">
-                {savingAccent && <Loader2 className="size-4 animate-spin" />}
-                ذخیره رنگ
-              </Button>
-              {accent !== tenant.accentColor && (
-                <span className="text-xs text-amber-600">تغییرات ذخیره نشده</span>
-              )}
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>موقعیت ویجت</Label>
+                <div className="flex gap-2">
+                  <Button type="button" variant={position === "left" ? "default" : "outline"} size="sm" onClick={() => setPosition("left")}>پایین چپ</Button>
+                  <Button type="button" variant={position === "right" ? "default" : "outline"} size="sm" onClick={() => setPosition("right")}>پایین راست</Button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label>متن دکمه حباب</Label>
+                <Input value={bubbleText} onChange={(e) => setBubbleText(e.target.value)} maxLength={80} />
+              </div>
             </div>
-
-            <div className="space-y-1.5 pt-3 border-t">
-              <Label>پیام خوش‌آمدگویی</Label>
-              <p className="text-xs text-muted-foreground">
-                برای تغییر پیام خوش‌آمدگویی به تب «تنظیم منشی» مراجعه کنید.
-              </p>
+            <div className="space-y-1.5">
+              <Label>آدرس لوگوی داخل ویجت (اختیاری، https)</Label>
+              <Input dir="ltr" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://example.com/logo.png" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>سوالات سریع (هر خط یک مورد)</Label>
+              <Textarea value={quickText} onChange={(e) => setQuickText(e.target.value)} rows={4} placeholder={"ساعات کاری؟\nقیمت‌ها چطوره؟\nرزرو میز"} />
+            </div>
+            <div className="space-y-3 pt-2 border-t">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-medium">نمایش عنوان منابع به مشتری</div>
+                  <div className="text-[11px] text-muted-foreground">به‌صورت پیش‌فرض مخفی است (توصیه امنیتی)</div>
+                </div>
+                <Switch checked={showSources} onCheckedChange={setShowSources} />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-medium">نمایش درصد اطمینان به مشتری</div>
+                  <div className="text-[11px] text-muted-foreground">به‌صورت پیش‌فرض مخفی است</div>
+                </div>
+                <Switch checked={showConfidence} onCheckedChange={setShowConfidence} />
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button onClick={save} disabled={saving} className="gap-1.5">
+                {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} ذخیره تنظیمات ویجت
+              </Button>
+              {accent !== (tenant.accentColor || "") && <span className="text-xs text-amber-600">تغییرات ذخیره نشده</span>}
             </div>
           </div>
         </SectionCard>
 
-        {/* Live preview in phone frame */}
         <Card>
           <CardContent className="pt-6">
-            <div className="text-sm font-semibold mb-3 flex items-center gap-1.5">
-              <Smartphone className="size-4 text-primary" /> پیش‌نمایش زنده
-            </div>
+            <div className="text-sm font-semibold mb-3 flex items-center gap-1.5"><Smartphone className="size-4 text-primary" /> پیش‌نمایش زنده</div>
             <div className="mx-auto w-full max-w-[280px]">
-              {/* Phone frame */}
               <div className="rounded-[2rem] border-4 border-foreground/80 p-2 bg-foreground/80 shadow-2xl">
-                <div className="rounded-[1.6rem] overflow-hidden bg-background h-[480px] relative">
-                  <div className="absolute top-0 inset-x-0 h-6 grid place-items-center bg-foreground/80">
-                    <div className="size-2 rounded-full bg-background/40" />
-                  </div>
-                  <div className="pt-6 h-full">
-                    <FloatingWidget
-                      tenantId={tenantId}
-                      variant="panel"
-                      initialOpen
-                      accentColor={accent}
-                      businessName={session?.tenant?.name}
-                    />
-                  </div>
+                <div className="rounded-[1.6rem] overflow-hidden bg-background relative" style={{ height: 500 }}>
+                  <FloatingWidget tenantId={tenantId} variant="panel" initialOpen accentColor={safeAccent} businessName={session?.tenant?.name} />
                 </div>
               </div>
             </div>
@@ -275,25 +240,24 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
         </Card>
       </div>
 
-      {/* Channels setup */}
-      <SectionCard title="راه‌اندازی کانال‌ها" description="دستورالعمل راه‌اندازی هر کانال">
-        <div className="space-y-3">
-          {CHANNEL_SETUP.map((c) => (
-            <div key={c.value} className="flex items-start gap-3 p-3 rounded-lg border">
-              <div className="grid place-items-center size-9 rounded-lg bg-muted text-muted-foreground shrink-0">
-                <c.icon className="size-4" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-0.5">
-                  <span className="font-medium text-sm">{c.label}</span>
-                  {tenant.agent?.channels?.includes(c.value) && (
-                    <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-600">فعال</Badge>
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground leading-5">{c.instructions}</p>
-              </div>
+      <SectionCard title="راهنمای نصب در وردپرس، شاپیفای، ویکس و GTM" description="کد نصب را در بخش مناسب قرار دهید">
+        <div className="grid sm:grid-cols-2 gap-3 text-xs leading-6">
+          {[
+            ["وردپرس", WIDGET_INTEGRATION_GUIDE.wordpress],
+            ["Shopify", WIDGET_INTEGRATION_GUIDE.shopify],
+            ["Wix", WIDGET_INTEGRATION_GUIDE.wix],
+            ["Google Tag Manager", WIDGET_INTEGRATION_GUIDE.gtm],
+            ["SPA (React/Vue)", WIDGET_INTEGRATION_GUIDE.spa],
+          ].map(([title, text]) => (
+            <div key={title} className="rounded-lg border p-3">
+              <div className="font-semibold mb-1 flex items-center gap-1.5"><Code2 className="size-3.5 text-primary" /> {title}</div>
+              <p className="text-muted-foreground">{text}</p>
             </div>
           ))}
+        </div>
+        <div className="mt-3 flex items-start gap-2 rounded-lg bg-muted/40 p-3 text-[11px] text-muted-foreground">
+          <Info className="size-3.5 shrink-0 mt-0.5" />
+          اگر سایت شما CSP سخت‌گیرانه دارد، دامنه پلتفرم را در <code className="font-mono">script-src</code> و <code className="font-mono">frame-src</code> مجاز کنید. وضعیت نصب واقعی (دامنه و زمان آخرین بازدید) در بالا نمایش داده می‌شود.
         </div>
       </SectionCard>
     </div>

@@ -1,7 +1,6 @@
-// Channel Adapters — abstraction for sending/receiving messages across social platforms.
-// Each platform implements: sendMessage, verifyWebhook, parseIncomingMessage.
-// Adding a new platform = implement ChannelAdapter + register in CHANNEL_REGISTRY.
-
+// Channel Adapters — abstraction for sending/receiving messages across platforms.
+// Includes credential verification, webhook setup/removal, outbound chunking,
+// 429/5xx retry backoff and real platform payload parsing.
 import { createHmac } from "crypto";
 import { safeEqual } from "@/lib/safe-equal";
 
@@ -11,33 +10,86 @@ export interface IncomingMessage {
   senderId: string;
   senderName: string;
   text: string;
-  eventKey: string; // unique per platform event, used for idempotency
+  eventKey: string;
 }
 
 export interface WebhookContext {
-  secret: string; // per-connection generated secret
-  credentials: any; // decrypted/parsed credentials JSON
+  secret: string;
+  credentials: any;
+  key?: string;
+}
+
+export interface VerifyCredentialsResult {
+  ok: boolean;
+  handle?: string;
+  error?: string;
 }
 
 export interface ChannelAdapter {
   code: PlatformCode;
   name: string;
-  icon: string; // lucide icon name
-  color: string; // brand color
+  icon: string;
+  color: string;
   description: string;
   setupSteps: string[];
   credentialsFields: { key: string; label: string; type: "text" | "password"; placeholder: string; required: boolean }[];
-  // Send a message to a user on this platform
+  connectable?: boolean;
   sendMessage(credentials: any, recipientId: string, text: string): Promise<{ ok: boolean; error?: string }>;
-  // Verify incoming webhook signature using the raw request body
   verifyWebhook(headers: Record<string, string>, rawBody: string, ctx: WebhookContext): boolean;
-  // Parse incoming webhook into standard messages. Meta batches multiple
-  // messages per POST, so this always returns an array.
   parseIncomingMessages(body: any): IncomingMessage[];
+  verifyCredentials?(credentials: any): Promise<VerifyCredentialsResult>;
+  setWebhook?(credentials: any, webhookUrl: string, secret: string): Promise<{ ok: boolean; error?: string }>;
 }
 
-// Meta (Instagram/WhatsApp) signs payloads with the app secret:
-// X-Hub-Signature-256: sha256=<hex hmac of raw body>
+export function chunkText(text: string, limit: number): string[] {
+  const clean = String(text || "").trim();
+  if (!clean) return [];
+  if (clean.length <= limit) return [clean];
+  const chunks: string[] = [];
+  let rest = clean;
+  while (rest.length > limit) {
+    let cut = rest.lastIndexOf("\n", limit);
+    if (cut < limit * 0.5) cut = rest.lastIndexOf(" ", limit);
+    if (cut < limit * 0.5) cut = limit;
+    chunks.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks.filter(Boolean).slice(0, 20);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const TELEGRAM_API_BASE = (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/+$/, "");
+const BALE_API_BASE = (process.env.BALE_API_BASE || "https://tapi.bale.ai").replace(/\/+$/, "");
+
+async function sendWithRetry(url: string, init: RequestInit, maxAttempts = 3): Promise<{ ok: boolean; status: number; data: any; error?: string }> {
+  let lastError = "";
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(10000), redirect: "error" });
+      let data: any = null;
+      try { data = await res.json(); } catch { data = null; }
+      if (res.status === 429 || res.status >= 500) {
+        lastError = String(data?.description || data?.error?.message || `HTTP ${res.status}`).slice(0, 200);
+        if (attempt < maxAttempts) {
+          const retryAfter = Number(res.headers.get("retry-after") || 0);
+          await sleep(retryAfter > 0 ? Math.min(retryAfter, 5) * 1000 : Math.min(4000, 400 * 2 ** attempt));
+          continue;
+        }
+        return { ok: false, status: res.status, data, error: lastError };
+      }
+      if (!res.ok) return { ok: false, status: res.status, data, error: String(data?.description || data?.error?.message || `HTTP ${res.status}`).slice(0, 200) };
+      return { ok: true, status: res.status, data };
+    } catch (e: any) {
+      lastError = e?.message || "network error";
+      if (attempt < maxAttempts) { await sleep(300 * attempt); continue; }
+      return { ok: false, status: 0, data: null, error: lastError };
+    }
+  }
+  return { ok: false, status: 0, data: null, error: lastError };
+}
+
 function verifyMetaSignature(headers: Record<string, string>, rawBody: string, appSecret: string | undefined): boolean {
   if (!appSecret) return false;
   const header = headers["x-hub-signature-256"];
@@ -46,14 +98,20 @@ function verifyMetaSignature(headers: Record<string, string>, rawBody: string, a
   return safeEqual(header.slice("sha256=".length), expected);
 }
 
-// ────────────────────────────────────────────────────────────
-// Instagram (via Meta Graph API / Instagram Messaging)
-// ────────────────────────────────────────────────────────────
+function requiredFieldsOk(creds: any, required: string[]): string | null {
+  for (const k of required) {
+    if (!creds || typeof creds[k] !== "string" || !creds[k].trim()) return k;
+  }
+  return null;
+}
+
+// ── Instagram ───────────────────────────────────────────────
 const InstagramAdapter: ChannelAdapter = {
   code: "instagram",
   name: "اینستاگرام",
   icon: "Instagram",
   color: "#E1306C",
+  connectable: true,
   description: "پاسخ خودکار به دایرکت اینستاگرام با هوش مصنوعی. نیاز به بیزینس اکانت و اتصال به Meta API.",
   setupSteps: [
     "به Meta for Developers بروید و یک اپ بسازید",
@@ -68,17 +126,26 @@ const InstagramAdapter: ChannelAdapter = {
     { key: "appSecret", label: "App Secret", type: "password", placeholder: "Meta App Secret", required: true },
     { key: "verifyToken", label: "Verify Token", type: "text", placeholder: "your-verify-token", required: true },
   ],
-  async sendMessage(creds: any, recipientId: string, text: string) {
-    try {
-      const res = await fetch(`https://graph.facebook.com/v18.0/${creds.pageId}/messages`, {
+  async verifyCredentials(creds) {
+    const missing = requiredFieldsOk(creds, ["accessToken", "pageId", "appSecret", "verifyToken"]);
+    if (missing) return { ok: false, error: `فیلد ${missing} الزامی است` };
+    const res = await sendWithRetry("https://graph.facebook.com/v19.0/me?fields=id,username", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${creds.accessToken}` },
+    }, 1);
+    if (!res.ok) return { ok: false, error: res.error || "توکن اینستاگرام نامعتبر است" };
+    return { ok: true, handle: res.data?.username ? `@${res.data.username}` : creds.pageId };
+  },
+  async sendMessage(creds, recipientId, text) {
+    for (const part of chunkText(text, 1800)) {
+      const res = await sendWithRetry(`https://graph.facebook.com/v19.0/${encodeURIComponent(creds.pageId)}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${creds.accessToken}` },
-        body: JSON.stringify({ recipient: { id: recipientId }, message: { text } }),
-        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ recipient: { id: recipientId }, message: { text: part } }),
       });
-      if (!res.ok) { const e = await res.text(); return { ok: false, error: e.slice(0, 200) }; }
-      return { ok: true };
-    } catch (e: any) { return { ok: false, error: e.message }; }
+      if (!res.ok) return { ok: false, error: res.error };
+    }
+    return { ok: true };
   },
   verifyWebhook(headers, rawBody, ctx) {
     return verifyMetaSignature(headers, rawBody, ctx.credentials?.appSecret);
@@ -87,11 +154,12 @@ const InstagramAdapter: ChannelAdapter = {
     const messages: IncomingMessage[] = [];
     for (const entry of body?.entry || []) {
       for (const messaging of entry?.messaging || []) {
-        if (!messaging?.message?.text) continue;
+        const text = messaging?.message?.text || messaging?.message?.attachments?.[0]?.payload?.title;
+        if (!text) continue;
         messages.push({
-          senderId: messaging.sender?.id || "",
-          senderName: messaging.sender?.username || "کاربر اینستاگرام",
-          text: messaging.message.text,
+          senderId: String(messaging.sender?.id || entry?.id || ""),
+          senderName: messaging.sender?.username || messaging.sender?.name || "کاربر اینستاگرام",
+          text: String(text),
           eventKey: String(messaging.message?.mid || messaging.timestamp || ""),
         });
       }
@@ -100,14 +168,13 @@ const InstagramAdapter: ChannelAdapter = {
   },
 };
 
-// ────────────────────────────────────────────────────────────
-// WhatsApp (via WhatsApp Cloud API)
-// ────────────────────────────────────────────────────────────
+// ── WhatsApp ────────────────────────────────────────────────
 const WhatsAppAdapter: ChannelAdapter = {
   code: "whatsapp",
   name: "واتساپ",
   icon: "MessageCircle",
   color: "#25D366",
+  connectable: true,
   description: "پاسخ خودکار به پیام‌های واتساپ با هوش مصنوعی. نیاز به WhatsApp Business API و شماره تأیید شده.",
   setupSteps: [
     "به Meta Business Manager بروید و WhatsApp Business API را فعال کنید",
@@ -122,17 +189,26 @@ const WhatsAppAdapter: ChannelAdapter = {
     { key: "appSecret", label: "App Secret", type: "password", placeholder: "Meta App Secret", required: true },
     { key: "verifyToken", label: "Verify Token", type: "text", placeholder: "your-verify-token", required: true },
   ],
-  async sendMessage(creds: any, recipientId: string, text: string) {
-    try {
-      const res = await fetch(`https://graph.facebook.com/v18.0/${creds.phoneNumberId}/messages`, {
+  async verifyCredentials(creds) {
+    const missing = requiredFieldsOk(creds, ["accessToken", "phoneNumberId", "appSecret", "verifyToken"]);
+    if (missing) return { ok: false, error: `فیلد ${missing} الزامی است` };
+    const res = await sendWithRetry(`https://graph.facebook.com/v19.0/${encodeURIComponent(creds.phoneNumberId)}?fields=display_phone_number,verified_name`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${creds.accessToken}` },
+    }, 1);
+    if (!res.ok) return { ok: false, error: res.error || "اطلاعات واتساپ نامعتبر است" };
+    return { ok: true, handle: res.data?.display_phone_number || creds.phoneNumberId };
+  },
+  async sendMessage(creds, recipientId, text) {
+    for (const part of chunkText(text, 4000)) {
+      const res = await sendWithRetry(`https://graph.facebook.com/v19.0/${encodeURIComponent(creds.phoneNumberId)}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${creds.accessToken}` },
-        body: JSON.stringify({ messaging_product: "whatsapp", to: recipientId, type: "text", text: { body: text } }),
-        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ messaging_product: "whatsapp", to: recipientId, type: "text", text: { body: part } }),
       });
-      if (!res.ok) { const e = await res.text(); return { ok: false, error: e.slice(0, 200) }; }
-      return { ok: true };
-    } catch (e: any) { return { ok: false, error: e.message }; }
+      if (!res.ok) return { ok: false, error: res.error };
+    }
+    return { ok: true };
   },
   verifyWebhook(headers, rawBody, ctx) {
     return verifyMetaSignature(headers, rawBody, ctx.credentials?.appSecret);
@@ -143,12 +219,13 @@ const WhatsAppAdapter: ChannelAdapter = {
       for (const change of entry?.changes || []) {
         const contacts = change?.value?.contacts || [];
         for (const msg of change?.value?.messages || []) {
-          if (!msg?.text?.body) continue;
+          const text = msg?.text?.body || msg?.button?.text || msg?.interactive?.button_reply?.title;
+          if (!text) continue;
           const contact = contacts.find((c: any) => c.wa_id === msg.from) || contacts[0];
           messages.push({
-            senderId: msg.from || "",
+            senderId: String(msg.from || ""),
             senderName: contact?.profile?.name || msg.from || "کاربر واتساپ",
-            text: msg.text.body,
+            text: String(text),
             eventKey: String(msg.id || ""),
           });
         }
@@ -158,79 +235,89 @@ const WhatsAppAdapter: ChannelAdapter = {
   },
 };
 
-// ────────────────────────────────────────────────────────────
-// Bale (Iranian Messenger — Bale Bot API, similar to Telegram)
-// ────────────────────────────────────────────────────────────
+// ── Bale ────────────────────────────────────────────────────
 const BaleAdapter: ChannelAdapter = {
   code: "bale",
   name: "بله مسنجر",
   icon: "MessageSquare",
   color: "#2CA7E0",
+  connectable: true,
   description: "پاسخ خودکار به پیام‌های بله مسنجر با هوش مصنوعی. نیاز به ربات بله (BotFather@).",
   setupSteps: [
     "در بله مسنجر به @BotFather پیام دهید و /newbot را بزنید",
     "نام و یوزرنیم ربات را وارد کنید",
     "Bot Token دریافتی را در فیلد زیر وارد کنید",
-    "Webhook به‌طور خودکار با ذخیره تنظیم می‌شود",
+    "Webhook به‌صورت خودکار با ذخیره تنظیم می‌شود",
   ],
   credentialsFields: [
     { key: "botToken", label: "Bot Token", type: "password", placeholder: "123456:ABC-DEF...", required: true },
   ],
-  async sendMessage(creds: any, recipientId: string, text: string) {
-    try {
-      // Bale Bot API is very similar to Telegram Bot API
-      const res = await fetch(`https://tapi.bale.ai/bot${creds.botToken}/sendMessage`, {
+  async verifyCredentials(creds) {
+    if (requiredFieldsOk(creds, ["botToken"])) return { ok: false, error: "توکن ربات الزامی است" };
+    const res = await sendWithRetry(`${BALE_API_BASE}/bot${creds.botToken}/getMe`, { method: "GET" }, 1);
+    if (!res.ok || !res.data?.ok) return { ok: false, error: res.data?.description || res.error || "توکن ربات بله نامعتبر است" };
+    return { ok: true, handle: res.data?.result?.username ? `@${res.data.result.username}` : undefined };
+  },
+  async sendMessage(creds, recipientId, text) {
+    for (const part of chunkText(text, 4000)) {
+      const res = await sendWithRetry(`${BALE_API_BASE}/bot${creds.botToken}/sendMessage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: recipientId, text }),
-        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ chat_id: recipientId, text: part }),
       });
-      const data = await res.json().catch(() => null);
-      // Telegram-style APIs return HTTP 200 with { ok:false, description } on
-      // logical failures (e.g. "bot was blocked by the user").
-      if (!res.ok || !data?.ok) {
-        return { ok: false, error: String(data?.description || `HTTP ${res.status}`).slice(0, 200) };
-      }
-      return { ok: true };
-    } catch (e: any) { return { ok: false, error: e.message }; }
+      if (!res.ok || (res.data && res.data.ok === false)) return { ok: false, error: res.data?.description || res.error || "ارسال ناموفق" };
+    }
+    return { ok: true };
   },
   verifyWebhook(headers, _rawBody, ctx) {
     if (!ctx.secret) return false;
-    const provided = headers["x-telegram-bot-api-secret-token"] || headers["x-bale-bot-api-secret-token"] || "";
-    return provided.length > 0 && safeEqual(provided, ctx.secret);
+    const requireHeader = process.env.BALE_WEBHOOK_SECRET_HEADER === "1";
+    const header = headers["x-bale-bot-api-secret-token"] || headers["x-telegram-bot-api-secret-token"] || "";
+    if (requireHeader) {
+      return header.length > 0 && safeEqual(header, ctx.secret);
+    }
+    // Documented Bale API has no secret header: authenticate using the
+    // unguessable per-tenant webhook key query parameter (or secret header if sent).
+    if (ctx.key && ctx.key.length >= 16 && safeEqual(ctx.key, ctx.secret)) return true;
+    if (header && safeEqual(header, ctx.secret)) return true;
+    return false;
   },
   parseIncomingMessages(body: any) {
-    const msg = body?.message;
-    if (!msg?.text) return [];
+    if (!body || typeof body !== "object") return [];
+    const msg = body.message;
+    if (!msg || typeof msg !== "object") return [];
+    const text = msg.text || msg.caption;
+    if (!text) return [];
+    const senderId = String(msg.chat?.id ?? msg.from?.id ?? "");
+    if (!senderId) return [];
     return [{
-      senderId: String(msg.chat?.id || msg.from?.id || ""),
+      senderId,
       senderName: msg.from?.first_name || msg.from?.username || "کاربر بله",
-      text: msg.text,
-      eventKey: String(body?.update_id ?? msg.message_id ?? ""),
+      text: String(text),
+      eventKey: String(body.update_id ?? msg.message_id ?? `${senderId}:${text.slice(0, 40)}`),
     }];
   },
-  // Bale-specific: set webhook on save (similar to Telegram)
-  async setWebhook(botToken: string, webhookUrl: string, secret: string) {
-    try {
-      const res = await fetch(`https://tapi.bale.ai/bot${botToken}/setWebhook`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: webhookUrl, secret_token: secret }),
-        signal: AbortSignal.timeout(10000),
-      });
-      return res.ok;
-    } catch { return false; }
+  async setWebhook(creds, webhookUrl, secret) {
+    // Per bundled Bale docs (balebotdoc.md §setWebhook) only `url` is documented.
+    const payload: any = { url: webhookUrl };
+    if (process.env.BALE_WEBHOOK_SECRET_HEADER === "1") payload.secret_token = secret;
+    const res = await sendWithRetry(`${BALE_API_BASE}/bot${creds.botToken}/setWebhook`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }, 2);
+    if (!res.ok || res.data?.ok === false) return { ok: false, error: res.data?.description || res.error || "setWebhook بله ناموفق بود" };
+    return { ok: true };
   },
-} as any;
+};
 
-// ────────────────────────────────────────────────────────────
-// Telegram (via Telegram Bot API)
-// ────────────────────────────────────────────────────────────
+// ── Telegram ────────────────────────────────────────────────
 const TelegramAdapter: ChannelAdapter = {
   code: "telegram",
   name: "تلگرام",
   icon: "Send",
   color: "#0088CC",
+  connectable: true,
   description: "پاسخ خودکار به پیام‌های تلگرام با هوش مصنوعی. نیاز به ربات تلگرام (BotFather).",
   setupSteps: [
     "در تلگرام به @BotFather پیام دهید و /newbot را بزنید",
@@ -241,21 +328,22 @@ const TelegramAdapter: ChannelAdapter = {
   credentialsFields: [
     { key: "botToken", label: "Bot Token", type: "password", placeholder: "123456:ABC-DEF...", required: true },
   ],
-  async sendMessage(creds: any, recipientId: string, text: string) {
-    try {
-      const res = await fetch(`https://api.telegram.org/bot${creds.botToken}/sendMessage`, {
+  async verifyCredentials(creds) {
+    if (requiredFieldsOk(creds, ["botToken"])) return { ok: false, error: "توکن ربات الزامی است" };
+    const res = await sendWithRetry(`${TELEGRAM_API_BASE}/bot${creds.botToken}/getMe`, { method: "GET" }, 1);
+    if (!res.ok || !res.data?.ok) return { ok: false, error: res.data?.description || res.error || "توکن ربات تلگرام نامعتبر است" };
+    return { ok: true, handle: res.data?.result?.username ? `@${res.data.result.username}` : undefined };
+  },
+  async sendMessage(creds, recipientId, text) {
+    for (const part of chunkText(text, 4000)) {
+      const res = await sendWithRetry(`${TELEGRAM_API_BASE}/bot${creds.botToken}/sendMessage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: recipientId, text }),
-        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ chat_id: recipientId, text: part }),
       });
-      const data = await res.json().catch(() => null);
-      // Telegram returns HTTP 200 with { ok:false, description } on failures.
-      if (!res.ok || !data?.ok) {
-        return { ok: false, error: String(data?.description || `HTTP ${res.status}`).slice(0, 200) };
-      }
-      return { ok: true };
-    } catch (e: any) { return { ok: false, error: e.message }; }
+      if (!res.ok || (res.data && res.data.ok === false)) return { ok: false, error: res.data?.description || res.error || "ارسال ناموفق" };
+    }
+    return { ok: true };
   },
   verifyWebhook(headers, _rawBody, ctx) {
     if (!ctx.secret) return false;
@@ -263,33 +351,37 @@ const TelegramAdapter: ChannelAdapter = {
     return provided.length > 0 && safeEqual(provided, ctx.secret);
   },
   parseIncomingMessages(body: any) {
-    const msg = body?.message;
-    if (!msg?.text) return [];
+    const msg = body?.message || body?.edited_message;
+    if (!msg) return [];
+    const text = msg.text || msg.caption;
+    if (!text) return [];
+    const senderId = String(msg.chat?.id ?? msg.from?.id ?? "");
+    if (!senderId) return [];
     return [{
-      senderId: String(msg.chat?.id || ""),
+      senderId,
       senderName: msg.from?.first_name || msg.from?.username || "کاربر تلگرام",
-      text: msg.text,
-      eventKey: String(body?.update_id ?? msg.message_id ?? ""),
+      text: String(text),
+      eventKey: String(body?.update_id ?? msg.message_id ?? `${senderId}:${text.slice(0, 40)}`),
     }];
   },
-  // Telegram-specific: set webhook on save
-  async setWebhook(botToken: string, webhookUrl: string, secret: string) {
-    const res = await fetch(
-      `https://api.telegram.org/bot${encodeURIComponent(botToken)}/setWebhook?url=${encodeURIComponent(webhookUrl)}&secret_token=${encodeURIComponent(secret)}`,
-      { signal: AbortSignal.timeout(10000) }
+  async setWebhook(creds, webhookUrl, secret) {
+    const res = await sendWithRetry(
+      `${TELEGRAM_API_BASE}/bot${encodeURIComponent(creds.botToken)}/setWebhook?url=${encodeURIComponent(webhookUrl)}&secret_token=${encodeURIComponent(secret)}`,
+      { method: "POST" },
+      2
     );
-    return res.ok;
+    if (!res.ok || res.data?.ok === false) return { ok: false, error: res.data?.description || res.error || "setWebhook تلگرام ناموفق بود" };
+    return { ok: true };
   },
-} as any;
+};
 
-// ────────────────────────────────────────────────────────────
-// TikTok (TikTok Business Messaging API)
-// ────────────────────────────────────────────────────────────
+// ── TikTok ──────────────────────────────────────────────────
 const TikTokAdapter: ChannelAdapter = {
   code: "tiktok",
   name: "تیک‌تاک",
   icon: "Video",
   color: "#000000",
+  connectable: true,
   description: "پاسخ خودکار به پیام‌های تیک‌تاک با هوش مصنوعی. نیاز به TikTok Business Account و اتصال به TikTok Messaging API.",
   setupSteps: [
     "به TikTok for Developers بروید و یک اپ بسازید",
@@ -304,32 +396,38 @@ const TikTokAdapter: ChannelAdapter = {
     { key: "appSecret", label: "App Secret", type: "password", placeholder: "TikTok App Secret", required: true },
     { key: "verifyToken", label: "Verify Token", type: "text", placeholder: "your-verify-token", required: true },
   ],
-  async sendMessage(creds: any, recipientId: string, text: string) {
-    try {
-      const res = await fetch(`https://open.tiktokapis.com/v2/business/message/send`, {
+  async verifyCredentials(creds) {
+    const missing = requiredFieldsOk(creds, ["accessToken", "appId", "appSecret", "verifyToken"]);
+    if (missing) return { ok: false, error: `فیلد ${missing} الزامی است` };
+    const res = await sendWithRetry("https://open.tiktokapis.com/v2/user/info/?fields=display_name", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${creds.accessToken}` },
+    }, 1);
+    if (!res.ok) return { ok: false, error: res.error || "اطلاعات تیک‌تاک نامعتبر است" };
+    return { ok: true, handle: res.data?.data?.user?.display_name || creds.appId };
+  },
+  async sendMessage(creds, recipientId, text) {
+    for (const part of chunkText(text, 1800)) {
+      const res = await sendWithRetry("https://open.tiktokapis.com/v2/business/message/send", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Access-Token": creds.accessToken },
-        body: JSON.stringify({ app_id: creds.appId, to: recipientId, message: { text } }),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!res.ok) { const e = await res.text(); return { ok: false, error: e.slice(0, 200) }; }
-      return { ok: true };
-    } catch (e: any) { return { ok: false, error: e.message }; }
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${creds.accessToken}` },
+        body: JSON.stringify({ app_id: creds.appId, to: recipientId, message: { text: part } }),
+      }, 2);
+      if (!res.ok) return { ok: false, error: res.error };
+    }
+    return { ok: true };
   },
   verifyWebhook(headers, rawBody, ctx) {
     const appSecret = ctx.credentials?.appSecret;
     const signature = headers["tiktok-signature"];
     if (!appSecret || !signature) return false;
-    // Structured form: "t=<unix-ts>,s=<hex hmac of `${t}.${body}`>".
     const structured = signature.match(/t=(\d+)\s*[,;]\s*s=([0-9a-f]+)/i);
     if (structured) {
       const timestamp = Number(structured[1]);
-      // Reject stale signatures (5 minute replay window).
       if (!Number.isFinite(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300) return false;
       const expected = createHmac("sha256", appSecret).update(`${structured[1]}.${rawBody}`, "utf8").digest("hex");
       return safeEqual(structured[2].toLowerCase(), expected);
     }
-    // Legacy fallback: raw hex HMAC over the body.
     const expected = createHmac("sha256", appSecret).update(rawBody, "utf8").digest("hex");
     return safeEqual(signature.toLowerCase(), expected);
   },
@@ -338,7 +436,7 @@ const TikTokAdapter: ChannelAdapter = {
     const data = body?.data;
     if (event !== "message.receive" || !data?.content?.text) return [];
     return [{
-      senderId: data?.from?.open_id || "",
+      senderId: String(data?.from?.open_id || ""),
       senderName: data?.from?.name || "کاربر تیک‌تاک",
       text: data.content.text,
       eventKey: String(data?.message_id || data?.content?.message_id || ""),
@@ -346,98 +444,59 @@ const TikTokAdapter: ChannelAdapter = {
   },
 };
 
-// ────────────────────────────────────────────────────────────
-// Airbnb (Airbnb Host Messaging API)
-// ────────────────────────────────────────────────────────────
+// ── Airbnb (not auto-connectable; inbound verification not documented) ──
 const AirbnbAdapter: ChannelAdapter = {
   code: "airbnb",
   name: "Airbnb",
   icon: "Home",
   color: "#FF5A5F",
-  description: "پاسخ خودکار به پیام‌های مهمانان Airbnb با هوش مصنوعی. مناسب هتل‌ها و آژانس‌های گردشگری. نیاز به Airbnb API Token.",
-  setupSteps: [
-    "به Airbnb Developer Portal بروید و درخواست API access بدهید",
-    "Access Token و Listing ID دریافت کنید",
-    "Webhook URL زیر را در تنظیمات ثبت کنید",
-    "اشتراک webhook برای message_received را فعال کنید",
-  ],
+  connectable: false,
+  description: "اتصال خودکار Airbnb در حال حاضر پشتیبانی نمی‌شود (API رسمی پیام‌رسان عمومی نیست).",
+  setupSteps: ["در حال حاضر اتصال خودکار Airbnb پشتیبانی نمی‌شود."],
   credentialsFields: [
     { key: "accessToken", label: "Access Token", type: "password", placeholder: "airbnb.xxx...", required: true },
     { key: "listingId", label: "Listing ID", type: "text", placeholder: "12345678", required: true },
     { key: "verifyToken", label: "Verify Token", type: "text", placeholder: "your-verify-token", required: true },
   ],
-  async sendMessage(creds: any, recipientId: string, text: string) {
-    try {
-      const res = await fetch(`https://api.airbnb.com/v2/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Airbnb-API-Key": creds.accessToken },
-        body: JSON.stringify({ listing_id: creds.listingId, recipient_id: recipientId, message: text }),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!res.ok) { const e = await res.text(); return { ok: false, error: e.slice(0, 200) }; }
-      return { ok: true };
-    } catch (e: any) { return { ok: false, error: e.message }; }
-  },
-  // Airbnb does not document webhook signatures; reject until a verifier is implemented.
+  async sendMessage() { return { ok: false, error: "اتصال Airbnb پشتیبانی نمی‌شود" }; },
   verifyWebhook() { return false; },
   parseIncomingMessages(body: any) {
     const msg = body?.message;
     if (!msg?.text) return [];
-    return [{
-      senderId: String(msg?.sender?.id || ""),
-      senderName: msg?.sender?.first_name || "مهمان Airbnb",
-      text: msg.text,
-      eventKey: String(msg?.id || ""),
-    }];
+    return [{ senderId: String(msg?.sender?.id || ""), senderName: msg?.sender?.first_name || "مهمان Airbnb", text: msg.text, eventKey: String(msg?.id || "") }];
   },
 };
 
-// ────────────────────────────────────────────────────────────
-// Widget (already integrated — website chat widget)
-// ────────────────────────────────────────────────────────────
+// ── Widget (built-in, not a connectable ChannelConnection) ──
 const WidgetAdapter: ChannelAdapter = {
   code: "widget",
   name: "ویجت وب‌سایت",
   icon: "Globe",
   color: "#10b981",
-  description: "منشی هوشمند روی وب‌سایت شما. نیاز به قرار دادن کد امبد در سایت.",
-  setupSteps: [
-    "کد امبد زیر را در HTML سایت خود قرار دهید",
-    "منشی به‌طور خودکار در گوشه سایت نمایش داده می‌شود",
-  ],
+  connectable: false,
+  description: "منشی هوشمند روی وب‌سایت شما. از تب «نصب ویجت» کد را کپی و در سایت قرار دهید.",
+  setupSteps: ["کد نصب را از تب «نصب ویجت» کپی و در HTML سایت قرار دهید."],
   credentialsFields: [],
   async sendMessage() { return { ok: true }; },
   verifyWebhook() { return false; },
   parseIncomingMessages() { return []; },
 };
 
-// ────────────────────────────────────────────────────────────
-// Voice (AI Voice Agent — phone)
-// ────────────────────────────────────────────────────────────
+// ── Voice (stub — no voice pipeline exists) ──
 const VoiceAdapter: ChannelAdapter = {
   code: "voice",
   name: "تماس صوتی",
   icon: "Phone",
   color: "#8B5CF6",
-  description: "پاسخگویی تلفنی با هوش مصنوعی. نیاز به شماره مجازی و اتصال به سرویس صوتی.",
-  setupSteps: [
-    "یک شماره مجازی تهیه کنید (مثل Twilio یا سرویس ایرانی)",
-    "Account SID و Auth Token را وارد کنید",
-    "شماره را به webhook زیر فوروارد کنید",
-  ],
-  credentialsFields: [
-    { key: "accountSid", label: "Account SID", type: "text", placeholder: "AC...", required: true },
-    { key: "authToken", label: "Auth Token", type: "password", placeholder: "••••", required: true },
-    { key: "fromNumber", label: "شماره تلفن", type: "text", placeholder: "+98...", required: true },
-  ],
-  async sendMessage() { return { ok: true }; },
+  connectable: false,
+  description: "پاسخگویی تلفنی هنوز پیاده‌سازی نشده است (به‌زودی).",
+  setupSteps: ["پاسخگویی صوتی در نسخه فعلی پشتیبانی نمی‌شود."],
+  credentialsFields: [],
+  async sendMessage() { return { ok: false, error: "پشتیبانی نمی‌شود" }; },
   verifyWebhook() { return false; },
   parseIncomingMessages() { return []; },
 };
 
-// ────────────────────────────────────────────────────────────
-// Registry
-// ────────────────────────────────────────────────────────────
 const CHANNEL_REGISTRY: Record<string, ChannelAdapter> = {
   instagram: InstagramAdapter,
   whatsapp: WhatsAppAdapter,

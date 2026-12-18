@@ -12,7 +12,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  Users, UserCog, Crown, Plus, Trash2, Loader2, Mail, ShieldCheck,
+  Users, UserCog, Crown, Plus, Trash2, Loader2, Mail, ShieldCheck, KeyRound,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toFa, formatDate, ROLE_LABELS } from "@/lib/format";
@@ -43,6 +43,9 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const [resetUser, setResetUser] = React.useState<OperatorUser | null>(null);
+  const [resetPass, setResetPass] = React.useState("");
+  const [resetBusy, setResetBusy] = React.useState(false);
 
   // Add-operator form
   const [name, setName] = React.useState("");
@@ -84,6 +87,17 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const resetPassword = async () => {
+    if (!resetUser) return;
+    if (resetPass.length < 8) { toast.error("رمز عبور باید حداقل ۸ کاراکتر باشد"); return; }
+    setResetBusy(true);
+    try {
+      await api(`/api/tenants/${tenantId}/operators`, { method: "PATCH", body: JSON.stringify({ userId: resetUser.id, password: resetPass }) });
+      toast.success("رمز عبور کاربر تغییر کرد و نشست‌های او باطل شد.");
+      setResetUser(null); setResetPass("");
+    } catch (e: any) { toast.error(e.message || "خطا"); } finally { setResetBusy(false); }
   };
 
   const removeUser = async (u: OperatorUser) => {
@@ -240,6 +254,11 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
                         {formatDate(u.createdAt)}
                       </TableCell>
                       <TableCell>
+                        {!isOwner && (
+                          <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" title="تغییر رمز عبور" onClick={() => { setResetUser(u); setResetPass(""); }}>
+                            <KeyRound className="size-3.5" />
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
@@ -263,6 +282,19 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
           </div>
         )}
       </SectionCard>
+      <Dialog open={!!resetUser} onOpenChange={(o) => { if (!o) setResetUser(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>تغییر رمز عبور {resetUser?.name}</DialogTitle>
+            <DialogDescription>رمز عبور جدید (حداقل ۸ کاراکتر) وارد کنید؛ همه نشست‌های این کاربر باطل می‌شوند.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2"><Label>رمز عبور جدید</Label><Input dir="ltr" type="password" value={resetPass} onChange={(e) => setResetPass(e.target.value)} /></div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetUser(null)}>انصراف</Button>
+            <Button onClick={resetPassword} disabled={resetBusy}>{resetBusy ? "در حال ذخیره…" : "تغییر رمز"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

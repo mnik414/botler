@@ -11,6 +11,7 @@ import { SignupPage } from "@/components/public/signup";
 import { BusinessProfilePage } from "@/components/public/business-profile";
 import { ReferralPage } from "@/components/public/referral";
 import { TrackRequestPage } from "@/components/public/track-request";
+import { VerifyEmailPage, ResetPasswordPage } from "@/components/public/auth-flows";
 import { DashboardView } from "@/components/dashboard";
 import { AdminView } from "@/components/admin";
 import { OperatorView } from "@/components/operator";
@@ -22,6 +23,10 @@ function parseViewFromUrl(): { view: string; tenantSlug?: string } {
   if (typeof window === "undefined") return { view: "landing" };
   const params = new URLSearchParams(window.location.search);
   const viewParam = params.get("view");
+  if (window.location.pathname && window.location.pathname !== "/") {
+    const m = window.location.pathname.match(/^\/([a-zA-Z0-9_-]+)\/?$/);
+    if (m) return { view: "business", tenantSlug: decodeURIComponent(m[1]) };
+  }
   const tenantSlug = params.get("tenant") || params.get("business");
   const ref = params.get("ref");
   const embed = params.get("embed");
@@ -29,7 +34,7 @@ function parseViewFromUrl(): { view: string; tenantSlug?: string } {
   if (ref) return { view: "referral" };
   if (embed === "1" && params.get("tenantId")) return { view: "landing" };
   if (tenantSlug) return { view: "business", tenantSlug };
-  if (viewParam && ["marketplace", "pricing", "login", "signup", "widget-demo", "referral", "track", "dashboard", "admin", "operator"].includes(viewParam)) {
+  if (viewParam && ["marketplace", "pricing", "login", "signup", "widget-demo", "referral", "track", "dashboard", "admin", "operator", "verify-email", "reset-password"].includes(viewParam)) {
     return { view: viewParam };
   }
   return { view: "landing" };
@@ -146,17 +151,19 @@ export default function Home() {
   const widgetTenantId = embedTenantId || activeTenantId;
   if (embedTenantId && widgetTenantId) {
     return (
-      <div className="fixed inset-0">
-        <FloatingWidget tenantId={widgetTenantId} variant="panel" initialOpen accentColor={params?.get("accent") || undefined} />
+      <div className="fixed inset-0 overflow-hidden" style={{ height: "100dvh" }}>
+        <FloatingWidget tenantId={embedTenantId} variant="panel" initialOpen accentColor={params?.get("accent") || undefined} />
       </div>
     );
   }
 
   // The bottom "chat with assistant" button always belongs to Botler's own
   // assistant on every page of the site — never to a sample/customer business.
-  const isPublic = ["landing", "marketplace", "pricing", "login", "signup", "widget-demo", "business", "referral", "track"].includes(view);
+  const isPublic = ["landing", "marketplace", "pricing", "login", "signup", "widget-demo", "business", "referral", "track", "verify-email", "reset-password"].includes(view);
+  // Botler assistant appears only on marketing/help views — never on tenant business pages,
+  // admin panel or dashboards.
   const floatingTenantId = assistantTenantId;
-  const showFloating = !!floatingTenantId;
+  const showFloating = !!floatingTenantId && ["landing", "marketplace", "pricing", "login", "signup", "widget-demo", "referral", "track"].includes(view);
 
   return (
     <>
@@ -177,6 +184,8 @@ export default function Home() {
           {view === "business" && <BusinessProfilePage />}
           {view === "referral" && <ReferralPage />}
           {view === "track" && <TrackRequestPage />}
+          {view === "verify-email" && <VerifyEmailPage />}
+          {view === "reset-password" && <ResetPasswordPage />}
         </PublicShell>
       ) : (
         <PublicShell>
