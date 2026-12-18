@@ -1,84 +1,86 @@
 # Remediation Log — Butler Audit (78 findings)
 
-Branch: `fix/audit-remediation` · Baseline date: 2026-12-18 · Statuses: `TODO` / `IN-PROGRESS` / `FIXED` / `MITIGATED` / `EXTERNAL-ONLY`
+Branch: `fix/audit-remediation` · Baseline: 2026-12-18 · Statuses: `FIXED` / `MITIGATED` (code done; residual/external step documented in OWNER_ACTIONS.md)
 
-| ID | Severity | Area | Status | Commit | How verified |
+Commits: `4c83437` schema/migration · `84eba3d` core backend/RAG/providers/chat · `40b87b0` auth hardening, UI, channels, widget, tests, ops
+
+| ID | Severity | Area | Status | Commit(s) | How verified |
 |---|---|---|---|---|---|
-| W-01 | Critical | Widget | TODO | — | — |
-| W-02 | High | Widget | TODO | — | — |
-| W-03 | High | Widget | TODO | — | — |
-| W-04 | Medium | Widget | TODO | — | — |
-| W-05 | Medium | Widget | TODO | — | — |
-| W-06 | Medium | Widget | TODO | — | — |
-| W-07 | Medium | Widget | TODO | — | — |
-| W-08 | Medium | Widget | TODO | — | — |
-| W-09 | Low | Widget | TODO | — | — |
-| C-01 | High | Channels | TODO | — | — |
-| C-02 | High | Channels | TODO | — | — |
-| C-03 | High | Channels | TODO | — | — |
-| C-04 | Medium | Channels | TODO | — | — |
-| C-05 | Medium | Channels | TODO | — | — |
-| C-06 | Medium | Channels | TODO | — | — |
-| C-07 | Medium | Channels | TODO | — | — |
-| R-01 | Critical | RAG/Ingestion | TODO | — | — |
-| R-02 | High | RAG/Ingestion | TODO | — | — |
-| R-03 | High | RAG/Ingestion | TODO | — | — |
-| R-04 | Medium | RAG/Ingestion | TODO | — | — |
-| R-05 | Medium | RAG/Ingestion | TODO | — | — |
-| R-06 | Medium | RAG/Ingestion | TODO | — | — |
-| R-07 | Medium | RAG/Ingestion | TODO | — | — |
-| R-08 | Medium | RAG/Ingestion | TODO | — | — |
-| A-01 | Critical | Chat AI | TODO | — | — |
-| A-02 | High | Chat AI | TODO | — | — |
-| A-03 | High | Chat AI | TODO | — | — |
-| A-04 | High | Chat AI | TODO | — | — |
-| A-05 | High | Chat AI | TODO | — | — |
-| A-06 | High | Chat AI | TODO | — | — |
-| A-07 | Medium | Chat AI | TODO | — | — |
-| A-08 | Medium | Chat AI | TODO | — | — |
-| A-09 | Medium | Chat AI | TODO | — | — |
-| S-01 | High | Security | TODO | — | — |
-| S-02 | High | Security | TODO | — | — |
-| S-03 | High | Security | TODO | — | — |
-| S-04 | Medium | Security | TODO | — | — |
-| S-05 | High | Security | TODO | — | — |
-| S-06 | Low | Security | TODO | — | — |
-| S-07 | Medium | Security | TODO | — | — |
-| S-08 | Medium | Security | TODO | — | — |
-| S-09 | Medium | Security | TODO | — | — |
-| S-10 | Medium | Security | TODO | — | — |
-| S-11 | Medium | Security | TODO | — | — |
-| S-12 | Low | Security | TODO | — | — |
-| D-01 | High | Duplication | TODO | — | — |
-| D-02 | Medium | Duplication | TODO | — | — |
-| D-03 | High | Duplication | TODO | — | — |
-| D-04 | Medium | Duplication | TODO | — | — |
-| D-05 | High | Duplication | TODO | — | — |
-| D-06 | Medium | Duplication | TODO | — | — |
-| D-07 | Medium | Duplication | TODO | — | — |
-| D-08 | Low | Duplication | TODO | — | — |
-| D-09 | Medium | Duplication | TODO | — | — |
-| D-10 | Low | Duplication | TODO | — | — |
-| AD-01 | Critical | Admin Dashboard | TODO | — | — |
-| AD-02 | High | Admin Dashboard | TODO | — | — |
-| AD-03 | High | Admin Dashboard | TODO | — | — |
-| AD-04 | Medium | Admin Dashboard | TODO | — | — |
-| AD-05 | Medium | Admin Dashboard | TODO | — | — |
-| AD-06 | Medium | Admin Dashboard | TODO | — | — |
-| AD-07 | Low | Admin Dashboard | TODO | — | — |
-| B-01 | High | Business Dashboard | TODO | — | — |
-| B-02 | High | Business Dashboard | TODO | — | — |
-| B-03 | High | Business Dashboard | TODO | — | — |
-| B-04 | Medium | Business Dashboard | TODO | — | — |
-| B-05 | Medium | Business Dashboard | TODO | — | — |
-| B-06 | Medium | Business Dashboard | TODO | — | — |
-| B-07 | Medium | Business Dashboard | TODO | — | — |
-| B-08 | Low | Business Dashboard | TODO | — | — |
-| B-09 | High | Business Dashboard | TODO | — | — |
-| Q-01 | High | Quality/Ops | TODO | — | — |
-| Q-02 | Medium | Quality/Ops | TODO | — | — |
-| Q-03 | Medium | Quality/Ops | TODO | — | — |
-| Q-04 | High | Quality/Ops | TODO | — | — |
-| Q-05 | Medium | Quality/Ops | TODO | — | — |
-| Q-06 | Medium | Quality/Ops | TODO | — | — |
-| Q-07 | Medium | Quality/Ops | TODO | — | — |
+| W-01 | Critical | Widget | FIXED | 40b87b0 | Single buildWidgetSnippet used everywhere; hashed widget loader async-safe queue stub; E2E async/sync hosts pass. |
+| W-02 | High | Widget | FIXED | 84eba3d, 40b87b0 | Signed widget session token required by /api/chat; Origin/Referer allow-list in /api/widget/session; per-session/IP/tenant caps + PoW/Turnstile; integration test 5/6. |
+| W-03 | High | Widget | FIXED | 40b87b0 | Tiny content-hashed loader (public/widget-<hash>.js), Shadow DOM, lazy iframe on first open, immutable cache header; E2E checks no _next bundle/iframe before click and loader <30KB. |
+| W-04 | Medium | Widget | FIXED | 40b87b0 | Shadow DOM isolation + inline !important host styles; strict CSP host instructions/guide; E2E hostile CSS & CSP hosts pass. |
+| W-05 | Medium | Widget | FIXED | 40b87b0 | Widget settings persisted (accent, position, bubbleText, logo, quick questions, showSources/showConfidence, greeting via agent) applied by loader/iframe; dashboard editor; E2E verifies accent/logo/quick settings server response. |
+| W-06 | Medium | Widget | FIXED | 40b87b0 | Conversation/trackToken persisted in localStorage per tenant; history resumed via /api/chat/history; E2E uses persisted flow. |
+| W-07 | Medium | Widget | FIXED | 84eba3d, 40b87b0 | Public chat omits sources/confidence/tokens by default; owner opt-in showSources/showConfidence; integration tests both hidden+opt-in; E2E checks hidden. |
+| W-08 | Medium | Widget | FIXED | 84eba3d, 40b87b0 | Provider/suspended/quota errors surface clear messages; bad-server snippet no ReferenceError (E2E); install health /api/widget/ping + dashboard last-seen; test installation button. |
+| W-09 | Low | Widget | FIXED | 40b87b0 | dvh/safe-area sizing, responsive panel, iframe close button postMessage, visualViewport-friendly layout; E2E 375x667 bounds checks. |
+| C-01 | High | Channels | FIXED | 40b87b0 | Connect validates credentials via adapter.verifyCredentials and setWebhook before connected; failures stored error/needs_action; integration test 10 (bad token, good token, test endpoint). |
+| C-02 | High | Channels | FIXED | 40b87b0 | Bale implemented per bundled docs: setWebhook body {url} only, per-tenant unguessable key query param, optional BALE_WEBHOOK_SECRET_HEADER; integration test 10; live verification in OWNER_ACTIONS. |
+| C-03 | High | Channels | FIXED | 40b87b0 | Operator replies delivered: widget via server history polling (SSE chat + 2.5s history poll), channels via adapter.sendMessage with decrypted creds; per-message delivery status + retry endpoint; handoff persists until resolved; integration test 9/10. |
+| C-04 | Medium | Channels | FIXED | 40b87b0 | Webhook counts conversation quota via reserveConversations; suspended returns 403 and quota 429 (not silent 200); integration test 10. |
+| C-05 | Medium | Channels | FIXED | 40b87b0 | ProcessedEvent tracks attempts/lastError/failedAt; capped 3 retries then dead-letter status failed + critical alert; stored reply resend without LLM re-bill; integration test 10. |
+| C-06 | Medium | Channels | FIXED | 84eba3d, 40b87b0 | Outbound chunking by platform limits, 429/Retry-After/5xx retry+backoff, caption parsing; webhook verifies signature/secret on raw body before JSON parse; unit+integration tests. |
+| C-07 | Medium | Channels | FIXED | 4c83437, 40b87b0 | Unique (tenantId, platform) migration with dedupe; upsert connect; widget/voice/airbnb non-connectable; real statuses in UI/API; integration test 10. |
+| R-01 | Critical | RAG/Ingestion | FIXED | 84eba3d, 40b87b0 | Explicit PDF worker path + outputFileTracingIncludes; real EN/FA/scanned/corrupt fixtures; dev test (next dev) + standalone integration test pass; distinct error codes/messages. |
+| R-02 | High | RAG/Ingestion | FIXED | 4c83437, 84eba3d, 40b87b0 | KnowledgeEmbedding table + configurable embedding provider (OpenAI-compatible/Ollama) + Persian-normalized BM25 + cosine + RRF + calibrated threshold + lexical fallback shown to owner; integration test 6/11 embeddings + retrieval; unit normalization/chunking. |
+| R-03 | High | RAG/Ingestion | FIXED | 84eba3d, 40b87b0 | Safe background crawler with DNS pinning/private-IP block, robots.txt, same-domain, depth/page/size/time caps, content-type check, dedupe, recrawl job; integration test crawls mock site respecting robots.txt. |
+| R-04 | Medium | RAG/Ingestion | FIXED | 4c83437, 84eba3d, 40b87b0 | DB-backed IngestionJob queue + in-process worker, statuses/progress/attempts/backoff/errors visible in owner UI; retry endpoint; integration polls jobs. |
+| R-05 | Medium | RAG/Ingestion | FIXED | 84eba3d, 40b87b0 | Bounded streaming multipart/JSON readers before parsing, magic-byte validation, no silent truncation (>1M clear error; >200k warning), ZIP bomb limits, XLSX 0.18.5 replaced by in-repo reader, unused deps removed, audit script+CI; unit/integration tests. |
+| R-06 | Medium | RAG/Ingestion | FIXED | 84eba3d | Scanned/blank PDF gives clear OCR-unsupported message (422/failed job); optional OCR feature flag + OCR_COMMAND hook; blocked extraction handled separately; integration test scans blank PDF. |
+| R-07 | Medium | RAG/Ingestion | FIXED | 84eba3d, 40b87b0 | invalidateKnowledgeCache called on create/update/delete/reindex/job completion; integration test proves deleted doc not retrieved and edit reflected. |
+| R-08 | Medium | RAG/Ingestion | FIXED | 84eba3d, 40b87b0 | PATCH /api/knowledge/[id], POST /reindex, overlapped chunking, single FAQ chunk, version increment, metadata/keywords; UI edit/reindex; unit+integration tests. |
+| A-01 | Critical | Chat AI | FIXED | 4c83437, 84eba3d, 40b87b0 | Removed .z-ai-config default; central provider resolution (tenant→global default→fallbacks); AI_NOT_CONFIGURED warning to owner/admin, 503 clear error; integration test 7. |
+| A-02 | High | Chat AI | FIXED | 40b87b0 | Owner provider CRUD/test/select (own keys encrypted, SSRF validated, never global); admin provider management; UI in Agent tab; integration test 7 + auth matrix. |
+| A-03 | High | Chat AI | FIXED | 4c83437, 84eba3d, 40b87b0 | Agent.modelOverride / provider.model effective model passed to provider and logged in TokenUsageLog; UI model override; integration test 7 asserts request model. |
+| A-04 | High | Chat AI | FIXED | 4c83437, 84eba3d, 40b87b0 | Configurable timeout (default 20s), retries with exponential backoff, DB circuit breaker/health state, ordered fallback chain, structured logs, admin alerts; integration tests 7/8. |
+| A-05 | High | Chat AI | FIXED | 84eba3d, 40b87b0 | Business-only prompt hardening, injection/coding/off-topic detection, retrieval gate refusal, untrusted knowledge sanitization, output leak guard; deterministic red-team + integration tests. |
+| A-06 | High | Chat AI | FIXED | 84eba3d, 40b87b0 | Client history ignored; server loads history from DB by conversation; forged history red-team + integration test proves not sent to model. |
+| A-07 | Medium | Chat AI | FIXED | 84eba3d | Calibrated confidence from relevance threshold; unreliable score replaced; handoff thresholds respected; sources hidden default; tests. |
+| A-08 | Medium | Chat AI | FIXED | 84eba3d, 40b87b0 | AI failure releases message/conversation reservations, no conversation/message/side effects, returns 503; guard responses skip lead/booking side effects; integration tests 6/7. |
+| A-09 | Medium | Chat AI | MITIGATED | 84eba3d, 40b87b0 | Output token caps (max_tokens 600-700), input/history caps, SSE /api/chat/stream with widget progressive rendering + final guarded reconciliation; provider calls still buffered before chunk emission (no token-level provider streaming). |
+| S-01 | High | Security | FIXED | 4c83437, 84eba3d, 40b87b0 | clientIp derives only from trusted proxy hops (TRUSTED_PROXY_COUNT, ignores X-Real-IP by default); store interface memory/Redis + DB durable buckets for login/signup; integration tests spoofed X-Real-IP/composite lockout. |
+| S-02 | High | Security | FIXED | 4c83437, 84eba3d, 40b87b0 | Widget token/domain binding, daily/session/IP caps, new-conversation cap, anomaly PoW, optional Turnstile, session cap; integration test 5/6 and unit PoW/domain tests. |
+| S-03 | High | Security | FIXED | 84eba3d, 40b87b0 | Public chat returns only generic lead {detected,saved}; no IDs/names/snippets; integration test 6 verifies existing lead name/id not leaked. |
+| S-04 | Medium | Security | FIXED | 40b87b0 | Signup starts 14-day Starter trial, verification email token, unverified limited; verified upgrades per trial_plan (default Starter, Business only if configured); durable signup limits; integration test 2. |
+| S-05 | High | Security | MITIGATED | 4c83437, 40b87b0 | Repo protections: secret scan script + CI + .gitignore; clean-history.sh + exact rotation/rewrite procedure in OWNER_ACTIONS §1.6. Actual history rewrite & credential rotation require external coordinated action. |
+| S-06 | Low | Security | FIXED | 40b87b0 | Origin/Referer host check + double-submit CSRF cookie/header in proxy; api client sends header; login sets csrf; integration test 1 rejects evil Origin & missing token; sessions/impersonation use same. |
+| S-07 | Medium | Security | FIXED | 40b87b0 | Global CSP frame-ancestors none + X-Frame-Options DENY; embed route computes frame-ancestors from tenant allowed domains (legacy *); proxy tests/E2E CSP host; HSTS/nosniff/Permissions. |
+| S-08 | Medium | Security | FIXED | 40b87b0 | usdt-rate rate-limited 30/min, admin override, in-flight dedupe, 10-min cache, last-known fallback; integration test 4. |
+| S-09 | Medium | Security | FIXED | 84eba3d, 40b87b0 | safeRequest validates protocol/private IP at call time, resolves DNS and pins address, blocks redirects, timeout/size caps; used by all LLM/embedding calls; unit SSRF + integration private mock allowed only via env. |
+| S-10 | Medium | Security | FIXED | 84eba3d, 40b87b0 | readBodyLimited/readTextLimited/parseJsonLimited/readFormLimited applied to uploads/chat/auth/settings/webhooks; webhook size cap + signature verification before JSON parse; unit bounded body tests + integration. |
+| S-11 | Medium | Security | FIXED | 4c83437, 40b87b0 | Forgot/reset single-use hashed expiring tokens, email verification/resend, mandatory super_admin TOTP + optional owner TOTP, session list/revoke, admin password reset, pluggable SMTP/outbox mailer, composite login throttle; integration test 2/3/14; SMTP live in OWNER_ACTIONS. |
+| S-12 | Low | Security | FIXED | 84eba3d, 40b87b0 | /api/health minimal {ok}, /api/ready status only; tenant public projection minimized, suspended/deleted 404; /api/track requires+honors tenantId; plans minimal; referral lookup minimal; integration test 4. |
+| D-01 | High | Duplication | FIXED | 40b87b0 | One snippet generator src/lib/widget-snippet.ts used by Dashboard widget tab, channels dialog, widget demo, docs; tests enforce no duplicate snippet/version. |
+| D-02 | Medium | Duplication | FIXED | 40b87b0 | seed imports single BUSINESS_TYPES/PLAN_SEED/BOTLER_SLUG/buildChunks/branding; Botler plan FAQ generated from PLAN_SEED; duplication check. |
+| D-03 | High | Duplication | FIXED | 84eba3d, 40b87b0 | effectiveTenantStatus single source used in admin list/drilldown/stats/quotas; admin filters/labels use effective status; integration test 2/14. |
+| D-04 | Medium | Duplication | FIXED | 40b87b0 | ChannelConnection authoritative + unique; connect/disconnect sync Agent.channelsJson; chat checks widget/website enabled; UI real statuses; integration test 10. |
+| D-05 | High | Duplication | FIXED | 4c83437, 84eba3d, 40b87b0 | Effective model = modelOverride || provider.model; UI selects provider/model; token logs record effective model; provider resolution centralized. |
+| D-06 | Medium | Duplication | FIXED | 40b87b0 | Referral constants imported from src/lib/referral.ts in UI/server; fictional claims replaced with real informational credits/partner support; duplication check. |
+| D-07 | Medium | Duplication | FIXED | 40b87b0 | Single src/lib/plans.ts for self-serve codes, tax, cycles, open-invoice window, plan seed; signup/checkout/tenants/seed/UI import it; duplication check. |
+| D-08 | Low | Duplication | FIXED | 40b87b0 | Single src/lib/branding.ts (باتلر name, support email/phone/logo, meta); layout/footer/seed/business page use it; platform assistant hidden from business/admin views. |
+| D-09 | Medium | Duplication | FIXED | 40b87b0 | Shared widget snippet, billing/usage constants, KPI/usage warnings, reusable security/providers components, single API projections; duplication check/CI. |
+| D-10 | Low | Duplication | FIXED | 40b87b0 | Removed orphan /api hello route, 25 unused UI components, 18 unused dependencies (+z-ai/xlsx), unused helper; public/logo used; audit-deps script. |
+| AD-01 | Critical | Admin Dashboard | FIXED | 4c83437, 40b87b0 | Admin payments UI with confirm paid/failed/pending dialogs, paymentRef/note, detail view+print, filters/search/totals, CSV export, audit entries wired to PATCH; integration test 12 + UI component. |
+| AD-02 | High | Admin Dashboard | FIXED | 4c83437, 40b87b0 | Added admin users mgmt, tenant drilldown, conversation moderation, settings, health, audit, support tickets/announcements, safe audited 15-min impersonation with banner/stop; integration test 14. |
+| AD-03 | High | Admin Dashboard | FIXED | 4c83437, 40b87b0 | PlatformConfig-backed settings UI/API: default/embedding provider, trial plan, payment instructions, USDT override, feature flags, limits, prompt addendum, timeout/threshold; audited; integration test 14. |
+| AD-04 | Medium | Admin Dashboard | FIXED | 4c83437, 40b87b0 | Admin health page/API with real DB latency/migrations, queue/failed jobs, provider health, channel counts, alerts resolve, disk/version/uptime, manual check; proxy-request status badge dynamic; integration test 14. |
+| AD-05 | Medium | Admin Dashboard | FIXED | 40b87b0 | Admin provider edit test sends providerId/tenantId and server merges overrides with stored encrypted key; integration test 15; owner isolation. |
+| AD-06 | Medium | Admin Dashboard | FIXED | 40b87b0 | Removed fictional metered billing copy in admin plans/revenue/tokens; replaced with accurate manual invoice/plan quota/MRR definitions. |
+| AD-07 | Low | Admin Dashboard | FIXED | 84eba3d, 40b87b0 | Stats excludes Botler/deleted from business counts, MRR only active paid non-suspended, trials/paying separate, local-day trends; integration test 14. |
+| B-01 | High | Business Dashboard | FIXED | 4c83437, 40b87b0 | Profile tab edits name/desc/contact/website/social/hours/language/accent/logo upload (validated PNG/JPEG/WebP data URL) + public page link; business page renders logo/hours/social; integration test 13. |
+| B-02 | High | Business Dashboard | FIXED | 4c83437, 40b87b0 | Forgot/reset password UI/API, email verification/resend banner, operator password change dialog, owner operator password reset, admin password reset; integration test 2/14. |
+| B-03 | High | Business Dashboard | FIXED | 4c83437, 40b87b0 | Bookings tab with status management/filter/export, notifications UI/API, unanswered questions report→FAQ conversion, satisfaction star feedback, conversation/lead/invoice CSV exports; integration test 13. |
+| B-04 | Medium | Business Dashboard | FIXED | 40b87b0 | Operator panel polls conversations/messages, shows unread counts, live connection state, resolve/return-to-AI actions, delivery status/retry; dashboard conversation tab live poll + resolve; integration test 9/10. |
+| B-05 | Medium | Business Dashboard | FIXED | 84eba3d, 40b87b0 | Analytics uses windowed trends with real per-day leads, dynamic channels incl telegram/bale, real satisfaction average/count, unanswered count, days query; local-day keys; integration test 13. |
+| B-06 | Medium | Business Dashboard | FIXED | 4c83437, 40b87b0 | Invoices store provider/note/paymentRef/confirmedBy; conditional usage reset on plan change/new period; admin actions; print/CSV export; integration test 12. |
+| B-07 | Medium | Business Dashboard | FIXED | 40b87b0 | Signup Starter 14-day trial, verification 30-day normal trial per trial_plan; unverified banner; pricing/marketing copy updated to real payment/trial flow. |
+| B-08 | Low | Business Dashboard | FIXED | 40b87b0 | Widget tab shows real public page URL + single snippet + install health; channel statuses real (connected/error/needs_action). |
+| B-09 | High | Business Dashboard | FIXED | 40b87b0 | Server-rendered /[slug] business page with per-tenant metadata/OG/canonical/robots/JSON-LD, sitemap.ts, robots.ts, friendly not-found + suspended page; Botler assistant hidden on business/admin; integration/unit Typecheck+E2E. |
+| Q-01 | High | Quality/Ops | FIXED | 40b87b0 | Added unit/security (29), integration (16 stories incl auth matrix, chat, RAG, PDF/dev+prod, channels/webhooks, billing, admin), deterministic red-team, E2E Chrome host suite, load smoke; wired into CI. |
+| Q-02 | Medium | Quality/Ops | FIXED | 40b87b0 | Removed vulnerable xlsx@0.18.5 (in-repo ZIP/XML reader), removed unused deps (18), added pdfjs-dist explicit; offline-tolerant audit script + CI (npm audit + banned packages). |
+| Q-03 | Medium | Quality/Ops | MITIGATED | 84eba3d, 40b87b0 | Per-tenant bounded TTL cache + embeddings + RRF, invalidation on CRUD, dashboard reviews imports; retrieval still scores all tenant chunks in-process (swap interface ready for pgvector/Qdrant). |
+| Q-04 | High | Quality/Ops | FIXED | 4c83437, 40b87b0 | Structured JSON logger with request IDs via proxy, error sink/Sentry-compatible hook, /api/metrics, real /api/health + degraded /api/ready, alert hooks webhook/email; integration/admin health tests. |
+| Q-05 | Medium | Quality/Ops | MITIGATED | 4c83437, 40b87b0 | Redis-backed limiter store, DB-backed job queue/durable buckets, no critical in-memory rate state; PostgreSQL schema+init SQL+cutover docs; live multi-instance/Postgres run is owner action. |
+| Q-06 | Medium | Quality/Ops | FIXED | 40b87b0 | Backup script: integrity check, gzip, optional AES encryption, retention pruning, offsite upload hook; restore-db.sh with decrypt/integrity/pre-backup; drill tested locally. |
+| Q-07 | Medium | Quality/Ops | FIXED | 40b87b0 | README, ARCHITECTURE, DECISIONS, OWNER_ACTIONS, REMEDIATION_LOG/REPORT updated; landing/pricing/demo/admin fictional claims corrected; CI updated. |

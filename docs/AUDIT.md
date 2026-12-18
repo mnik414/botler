@@ -1,3 +1,5 @@
+> **Note:** This is the earlier audit/fix log kept for history. See `BUTLER_AUDIT_REPORT*.md` (independent audit) and `REMEDIATION_REPORT.md` / `REMEDIATION_LOG.md` for the complete current remediation.
+
 # Botler — Security / QA / Production-Readiness Audit
 
 Audit date: 1405 (2026). Scope: full repository (`src/`, `prisma/`, infra, CI).

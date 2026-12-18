@@ -61,3 +61,32 @@ git push --force --tags <new-empty-remote-url>
 ### 1.9 Backup / restore drill
 - Set `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`, `BACKUP_UPLOAD_CMD` (e.g. `rclone copy "$1" remote:botler-backups/`) and schedule `scripts/backup-db.sh` daily.
 - Run `sh scripts/restore-db.sh <backup-file> <target-db-path>` against a scratch copy and verify `/api/health`.
+
+---
+
+## 2. Additional configuration & verification checklist (after remediation)
+
+### 2.1 Environment / deployment
+- Generate strong secrets: `JWT_SECRET`, `SECRETS_ENCRYPTION_KEY`, `WIDGET_SIGNING_KEY` (each >= 32 chars; `openssl rand -base64 48`). Set `NEXT_PUBLIC_BASE_URL` to the public HTTPS origin.
+- Behind Caddy/Traefik set `TRUSTED_PROXY_COUNT=1`; ensure the proxy overwrites/appends `X-Forwarded-For` and the app port is not publicly reachable. Verify spoofing cannot bypass login/chat limits (tests cover the logic; verify your ingress config).
+- Optional `REDIS_URL` for shared rate limits; without it memory fallback is per process and critical login/signup limits are DB-durable.
+- Apply migrations on deploy (`npx prisma migrate deploy`). Local `prisma/prisma/dev.db` was upgraded additively with backups in `/tmp/opencode/`; production must run migrations with a backup first.
+- Backup schedule: set `BACKUP_ENCRYPTION_KEY`, `BACKUP_DIR`, `BACKUP_RETENTION_DAYS`, `BACKUP_UPLOAD_CMD`; run daily cron; rehearse `scripts/restore-db.sh` against a scratch copy and verify `/api/health` + admin login. Tested locally without offsite/real cron.
+- Observability: configure `ALERT_WEBHOOK_URL`, `SENTRY_DSN`/`LOG_SINK_URL`, optional `METRICS_TOKEN` and scrape `/api/metrics`. Confirm alerts for provider outage/failed webhook/failed job arrive.
+
+### 2.2 Live product verification (with real accounts/networks)
+1. **7.1 Provider**: create a real global provider, click «تست اتصال», set it as default in تنظیمات پلتفرم, set embedding provider, and verify a new signup can chat immediately. Test owner-owned provider path and model override in «تنظیم منشی».
+2. **7.2 E-mail**: set `SMTP_URL`, test signup verification, forgot/reset password, booking notification (in-app Notification exists; booking e-mail delivery is only sent if your implementation calls mailer — verify outbox). Without SMTP, emails are logged in `OutboxEmail`.
+3. **7.3 PDF/OCR**: test real Persian PDFs/scanned PDFs with real deployment build; if OCR needed, install Tesseract/OCR binary and set `OCR_COMMAND` with `{file}` placeholder plus enable feature flag `ocr` in admin settings.
+4. **7.4 Bale/Telegram/Meta/TikTok**: connect real bots/accounts, confirm `getMe`/webhook setup succeed, send inbound message, reply as operator, disconnect and confirm webhook removal. For Bale, if your deployment supports secret header, set `BALE_WEBHOOK_SECRET_HEADER=1` before connecting.
+5. **7.5 Widget on real CMS**: paste the dashboard-generated snippet into real WordPress/Wix/Shopify; if site has CSP, allow platform origin in `script-src` and `frame-src`; confirm dashboard shows "last seen" domain/time and chat opens; test mobile keyboard/safe-area on a real phone.
+6. **7.6 Payments**: manual flow verified by tests; if a gateway is added later, implement adapter and keep admin confirmation audit.
+7. **7.7 Postgres/Redis**: follow `prisma/postgres/README.md`; test backup/restore and multi-instance rate limits under real Redis. Ensure one instance runs ingestion worker.
+8. **7.8 Live red-team**: run the prompts in OWNER_ACTIONS §1.3 against production model; verify coding/injection/off-topic/prompt-leak results. Deterministic mock suite passes (`npm run test:redteam`).
+
+### 2.3 Known residual limitations (owner should monitor)
+- Chat streaming is SSE chunked after provider completion (not token-by-token streaming).
+- Retrieval scores all tenant chunks in-process per request (bounded cache/TTL); move to pgvector/Qdrant when dataset grows.
+- Default database remains single-instance SQLite; Postgres path provided but not run live in this environment.
+- Online npm audit / OSV scan could not run offline; CI runs offline-tolerant `npm run audit:deps` plus GitHub network `npm audit`.
+- Real third-party network behavior (Bale/Meta/Telegram/TikTok, real LLMs, SMTP) verified only via mocks here.
