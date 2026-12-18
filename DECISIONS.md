@@ -1,0 +1,42 @@
+# Decisions Log — Audit Remediation
+
+This file records every decision taken autonomously during the remediation (the agent never asked the owner).
+
+## Owner-provided decisions (applied as instructed)
+
+1. **Trial policy**: new signups start on a Starter-size trial for 14 days without email verification. After email verification the trial switches to the normal trial plan; Business-level trial only after verification and only when admin setting `trial_plan` allows it (default `starter`).
+2. **Widget sources/confidence**: hidden from visitors by default; owner can opt in via widget settings (`showSources`, `showConfidence`).
+3. **Operator permissions**: operators can read conversations/leads/knowledge and reply/handoff, but cannot mutate knowledge, plans, billing, providers, channels or team members.
+4. **Botler assistant**: only on marketing/landing/demo and dashboard help areas; hidden inside tenant business pages, tenant widgets, admin tables/panel.
+5. **Payments**: manual invoice flow confirmed by super_admin (mark_paid / failed / pending with paymentRef + note) with audit log; structure kept for a future gateway adapter.
+6. **Bale**: implemented per bundled Bale docs (`balebotdoc.md`): setWebhook with `url` only (no undocumented `secret_token`); inbound authenticity uses an unguessable per-tenant webhook token in the URL plus optional secret header configurable via `BALE_WEBHOOK_SECRET_HEADER=1`; exact live verification documented in `OWNER_ACTIONS.md`.
+7. **Language/design**: Persian-first RTL, existing Vazirmatn/shadcn/dark-mode design system preserved, all new screens mobile-friendly.
+
+## Autonomous decisions
+
+| # | Topic | Decision | Reason |
+|---|---|---|---|
+| D1 | AI provider default | No silent broken default. Resolution chain: agent's selected active provider → tenant-owned active providers (priority) → global default provider in PlatformConfig (`default_ai_provider_id`) → other active global providers. If none configured → `AI_NOT_CONFIGURED` surfaced to admin/owner and a friendly 503 to visitors. | Removes `.z-ai-config` dependency and silent failure. |
+| D2 | Provider failure quota | `reserveMessages` + `reserveConversations` are released on any AI failure; no tokens/messages/conversations counted; no lead/booking side effects; HTTP 503 `{code}` returned. | Failed calls must never consume quota or create fake data. |
+| D3 | Model setting | Effective model = `Agent.modelOverride` when set, otherwise `AiProvider.model`. Legacy `Agent.model` is retained for backward compatibility only. | Model selection must actually take effect. |
+| D4 | Embedding retrieval | Per-tenant DB chunks (`KnowledgeEmbedding`) + Persian-normalized BM25 + cosine similarity fused with reciprocal-rank fusion and calibrated threshold; falls back to improved lexical retrieval when no embedding provider configured (state shown in owner/admin UI). | No mandatory new infrastructure; vector DB swappable via abstraction. |
+| D5 | Trusted proxy | `TRUSTED_PROXY_COUNT` (default 0 in production, 1 in development). Only the Nth-from-right X-Forwarded-For hop is trusted; `X-Real-IP` is ignored unless trusted proxy headers are enabled. Direct deployments should terminate behind a proxy that overwrites headers. | Prevent header-spoofing rate-limit bypass. |
+| D6 | Rate limit store | Store interface: in-memory default, Redis via `REDIS_URL` (dependency-free RESP client), plus DB-backed durable buckets for login/signup/change-password. Critical limits survive restarts. | Works single-instance today, scales horizontally. |
+| D7 | Widget session | All widget chat requests require a short-lived HMAC-signed session token obtained from `/api/widget/session`. Origin/Referer validated against tenant allow-list when configured. Tenants without domains stay in "unrestricted mode" with a clear dashboard warning; new signups must add a domain or explicitly skip with warning. | Server-side domain binding without breaking legacy tenants. |
+| D8 | Bot protection | Per-IP/session/tenant daily caps + per-IP new-conversation cap + anomaly throttling. Optional Cloudflare Turnstile when `TURNSTILE_SECRET_KEY`/`NEXT_PUBLIC_TURNSTILE_SITE_KEY` set; otherwise self-hosted SHA-256 proof-of-work challenge triggered on anomalies. | Zero-cost default with optional CAPTCHA. |
+| D9 | CSRF/Origin | Middleware rejects mutating cookie-authenticated requests whose Origin/Referer does not match the request host and requires double-submit `csrf` cookie + `x-csrf-token` header when the cookie is present; API client sends it. SameSite=Lax retained. | Server-side CSRF defense without breaking cron/curl. |
+| D10 | Framing | Global CSP `frame-ancestors 'none'` + `X-Frame-Options: DENY` except `/` with `embed=1` and tenantId, handled in middleware; `frame-ancestors` computed from the tenant allow-list (or `*` in unrestricted mode). | Clickjacking protection with safe widget embedding. |
+| D11 | Email verification trial | Signup always starts Starter-size trial for 14 days; verification (or admin setting) moves to requested plan only if requested plan != business, else `trial_plan` setting (default starter), extending trial end to 30 days from verification. | Prevents disposable-email abuse. |
+| D12 | Password hashing / tokens | Existing bcrypt cost 12 kept. One-time verification/reset tokens stored hashed (SHA-256) with expiry (reset 30 min, verify 24 h) and single use. Sessions in `AuthSession` with tokenVersion revocation preserved. | Preserves good baseline and adds revocable sessions. |
+| D13 | 2FA | TOTP (RFC 6238, SHA-1, 30 s, 6 digits) implemented with Node crypto; super_admin must enroll at first login; owners optional. Secret encrypted at rest. | Mandatory admin 2FA, low dependency footprint. |
+| D14 | Mailer | SMTP via `SMTP_URL` (dependency-free SMTP client supporting PLAIN/LOGIN over STARTTLS/TLS). Fallback writes to `OutboxEmail` table + console log; production warns loudly. | Nothing blocks on a real mail provider. |
+| D15 | Bale webhook | Per-tenant webhook URL includes an unguessable `key` query parameter; verify constant-time plus payload sanity; `secret_token` optional via env `BALE_WEBHOOK_SECRET_HEADER=1`. | Matches documented Bale API where secret header is undocumented. |
+| D16 | Git history | Never rewrite the repo here. Provide `scripts/clean-history.sh` (mirror clone + git filter-repo/BFG) and exact credential rotation list in OWNER_ACTIONS.md; CI secret scan blocks DBs/secrets in tracked files. | Safety constraint. |
+| D17 | PDF parser | Keep `pdf-parse` v2 but configure worker path explicitly (`PDFParse.setWorker`) and include `pdf.worker.mjs` via `outputFileTracingIncludes`; add `pdfjs-dist` worker copying. Differentiate corrupt vs unsupported vs server errors. OCR behind `ENABLE_OCR=1` + `OCR_COMMAND` hook, default shows clear "scanned PDF not supported" message. | Minimal change that works in dev and standalone. |
+| D18 | XLSX | Replace vulnerable `xlsx@0.18.5` with a small in-repo ZIP+XML XLSX reader (`src/lib/xlsx-reader.ts` built on Node zlib) with zip-bomb limits; legacy `.xls` rejected with clear message. | Remove vulnerable dependency without network. |
+| D19 | Dead code | Delete orphan `/api` hello route, unused UI components unreachable from imports, unused dependencies; dedupe constants into `src/lib/*` and add `scripts/check-duplication.mjs` to CI. | Completeness and regression guard. |
+| D20 | Customer satisfaction | Collected via widget rating prompt after a completed answer; stored on Conversation.satisfaction (1-5); anonymous endpoint requires conversationId + trackToken. | Real analytics instead of always-zero. |
+| D21 | Tenant deletion | Soft delete (`Tenant.deletedAt`, status `deleted`) for admin; restore available; public APIs exclude deleted. | Data preservation. |
+| D22 | Impersonation | Super_admin can request a 15-minute audited impersonation session; cookie carries `imp` claim, banner shown, all actions audit-logged; no password access. | Safe support tooling. |
+| D23 | PostgreSQL | Provide `prisma/schema.postgresql.prisma` + generated Postgres init migration + documented cutover in README; SQLite remains default. | Multi-instance path without breaking local setup. |
+| D24 | Backups | Backup script gains optional encryption (`BACKUP_ENCRYPTION_KEY`), retention pruning, offsite upload hook (`BACKUP_UPLOAD_CMD`); add tested `restore-db.sh`; restore drill documented. | Operational readiness. |
