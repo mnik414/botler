@@ -5,6 +5,7 @@ import { PROVIDER_TYPES, defaultBaseUrl, validateBaseUrl } from "@/lib/llm-provi
 import { encryptSecret } from "@/lib/crypto";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
+import { guardFeature } from "@/lib/plan-guards";
 
 export async function GET(req: Request) {
   try {
@@ -50,6 +51,10 @@ export async function POST(req: Request) {
     if (!isSuperAdmin) {
       // Owners can only add providers for their own tenant (never global).
       if (tenantId && tenantId !== auth.tenantId) return forbidden();
+      if (auth.tenantId) {
+        const apiGuard = await guardFeature(auth.tenantId, "apiAccess", "دسترسی API و ارائه‌دهنده اختصاصی");
+        if (!apiGuard.ok) return NextResponse.json({ error: apiGuard.error, code: apiGuard.code }, { status: 403 });
+      }
       tenantId = auth.tenantId;
       isGlobal = false;
       const count = await db.aiProvider.count({ where: { tenantId, isGlobal: false } });

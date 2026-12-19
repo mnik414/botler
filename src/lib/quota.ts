@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { addMonthsClamped } from "@/lib/date";
+import { addPeriod, parsePlanSnapshot, planToSnapshot, type PlanSnapshot } from "@/lib/plans";
 import { effectiveTenantStatus } from "@/lib/tenant-status";
 
 export interface QuotaResult {
@@ -8,8 +8,21 @@ export interface QuotaResult {
   code?: string;
 }
 
-// Checks tenant status + monthly plan quota, rolling usage over when the
-// subscription period has elapsed. Must be called BEFORE spending LLM tokens.
+function limitsFrom(plan: any, subscription: any): PlanSnapshot | null {
+  const snap = parsePlanSnapshot(subscription?.planSnapshotJson);
+  if (snap) return snap;
+  if (plan) return planToSnapshot(plan);
+  return null;
+}
+
+function periodForSnapshot(snap: PlanSnapshot): { period: PlanSnapshot["billingPeriod"]; customDays: number | null } {
+  return { period: snap.billingPeriod, customDays: snap.customPeriodDays };
+}
+
+// Checks tenant status + monthly plan quota (from the subscription's immutable
+// plan snapshot), rolling usage over when the subscription period has elapsed
+// and applying any scheduled downgrade at renewal. Must be called BEFORE
+// spending LLM tokens.
 export async function checkQuota(tenantId: string): Promise<QuotaResult> {
   const tenant = await db.tenant.findUnique({
     where: { id: tenantId },
@@ -24,13 +37,43 @@ export async function checkQuota(tenantId: string): Promise<QuotaResult> {
   if (sub.status === "canceled") return { ok: false, reason: "اشتراک این کسب‌وکار لغو شده است", code: "SUB_CANCELED" };
   if (sub.status === "past_due") return { ok: false, reason: "پرداخت صورتحساب این کسب‌وکار به‌روز نیست. لطفاً با پشتیبانی تماس بگیرید.", code: "PAST_DUE" };
 
-  // Lazy monthly rollover (paid active subscriptions only)
+  const snap = limitsFrom(tenant.plan, sub);
+
+  // Lazy rollover (paid active subscriptions only)
   if (sub.renewsAt && sub.renewsAt.getTime() <= Date.now()) {
     if (sub.status === "trial") {
       return { ok: false, reason: "دوره آزمایشی به پایان رسیده است. برای ادامه، پلن خود را تمدید کنید یا ایمیل خود را تأیید کنید.", code: "TRIAL_EXPIRED" };
     }
+    const now = new Date();
+    const pendingSnap = parsePlanSnapshot(sub.pendingPlanSnapshotJson);
+    if (sub.pendingPlanId && pendingSnap && (!sub.pendingEffectiveAt || sub.pendingEffectiveAt.getTime() <= now.getTime())) {
+      // Scheduled downgrade takes effect at renewal.
+      const next = addPeriod(sub.renewsAt.getTime() < now.getTime() ? now : sub.renewsAt, pendingSnap.billingPeriod, pendingSnap.customPeriodDays);
+      const updated = await db.subscription.update({
+        where: { tenantId },
+        data: {
+          planId: pendingSnap.id,
+          planSnapshotJson: JSON.stringify(pendingSnap),
+          pendingPlanId: null,
+          pendingPlanSnapshotJson: "",
+          pendingEffectiveAt: null,
+          renewsAt: next,
+          messageUsage: 0,
+          conversationUsage: 0,
+          voiceUsage: 0,
+          tokenUsage: 0,
+        },
+      });
+      await db.tenant.update({ where: { id: tenantId }, data: { planId: pendingSnap.id } }).catch(() => {});
+      sub = updated;
+      return checkLimits(limitsFrom({ ...tenant.plan, ...pendingSnap }, updated), updated);
+    }
     let next = sub.renewsAt;
-    while (next.getTime() <= Date.now()) next = addMonthsClamped(next, 1);
+    const periodSnap = snap || planToSnapshot(tenant.plan as any);
+    let guard = 0;
+    while (next.getTime() <= now.getTime() && guard++ < 500) {
+      next = addPeriod(next, periodSnap.billingPeriod, periodSnap.customPeriodDays);
+    }
     await db.subscription.update({
       where: { tenantId },
       data: { messageUsage: 0, conversationUsage: 0, voiceUsage: 0, tokenUsage: 0, renewsAt: next },
@@ -41,32 +84,40 @@ export async function checkQuota(tenantId: string): Promise<QuotaResult> {
   const status = effectiveTenantStatus(tenant, sub);
   if (status === "trial_expired") return { ok: false, reason: "دوره آزمایشی به پایان رسیده است.", code: "TRIAL_EXPIRED" };
 
-  const plan = tenant.plan;
-  if (plan) {
-    if (plan.messageLimit > 0 && sub.messageUsage >= plan.messageLimit) {
-      return { ok: false, reason: "سهمیه پیام ماهانه پلن شما به پایان رسیده است", code: "QUOTA_MESSAGES" };
-    }
-    if (plan.tokenLimit > 0 && sub.tokenUsage >= plan.tokenLimit) {
-      return { ok: false, reason: "سهمیه توکن ماهانه پلن شما به پایان رسیده است", code: "QUOTA_TOKENS" };
-    }
-    if (plan.conversationLimit > 0 && sub.conversationUsage >= plan.conversationLimit) {
-      return { ok: false, reason: "سهمیه گفتگوی ماهانه پلن شما به پایان رسیده است", code: "QUOTA_CONVERSATIONS" };
-    }
-    if (plan.voiceMinutes > 0 && sub.voiceUsage >= plan.voiceMinutes) {
-      return { ok: false, reason: "سهمیه دقیقه صوتی ماهانه پلن شما به پایان رسیده است", code: "QUOTA_VOICE" };
-    }
+  return checkLimits(snap, sub);
+}
+
+function checkLimits(plan: PlanSnapshot | null, sub: any): QuotaResult {
+  if (!plan) return { ok: true };
+  if (plan.messageLimit > 0 && sub.messageUsage >= plan.messageLimit) {
+    return { ok: false, reason: "سهمیه پیام ماهانه پلن شما به پایان رسیده است", code: "QUOTA_MESSAGES" };
+  }
+  if (plan.tokenLimit > 0 && sub.tokenUsage >= plan.tokenLimit) {
+    return { ok: false, reason: "سهمیه توکن ماهانه پلن شما به پایان رسیده است", code: "QUOTA_TOKENS" };
+  }
+  if (plan.conversationLimit > 0 && sub.conversationUsage >= plan.conversationLimit) {
+    return { ok: false, reason: "سهمیه گفتگوی ماهانه پلن شما به پایان رسیده است", code: "QUOTA_CONVERSATIONS" };
+  }
+  if (plan.voiceMinutes > 0 && sub.voiceUsage >= plan.voiceMinutes) {
+    return { ok: false, reason: "سهمیه دقیقه صوتی ماهانه پلن شما به پایان رسیده است", code: "QUOTA_VOICE" };
   }
   return { ok: true };
 }
 
-export async function reserveMessages(tenantId: string, count = 1): Promise<QuotaResult> {
-  if (count <= 0) return { ok: true };
+async function subscriptionLimit(tenantId: string, pick: (snap: PlanSnapshot) => number): Promise<{ hasSub: boolean; limit: number }> {
   const tenant = await db.tenant.findUnique({
     where: { id: tenantId },
-    select: { plan: { select: { messageLimit: true } }, subscription: { select: { tenantId: true } } },
+    select: { plan: true, subscription: { select: { planSnapshotJson: true } } },
   });
-  if (!tenant?.subscription) return { ok: true };
-  const limit = tenant.plan?.messageLimit ?? 0;
+  if (!tenant?.subscription) return { hasSub: false, limit: 0 };
+  const snap = limitsFrom(tenant.plan, tenant.subscription);
+  return { hasSub: true, limit: snap ? pick(snap) : 0 };
+}
+
+export async function reserveMessages(tenantId: string, count = 1): Promise<QuotaResult> {
+  if (count <= 0) return { ok: true };
+  const { hasSub, limit } = await subscriptionLimit(tenantId, (s) => s.messageLimit);
+  if (!hasSub) return { ok: true };
   if (limit <= 0) {
     await db.subscription.update({ where: { tenantId }, data: { messageUsage: { increment: count } } });
     return { ok: true };
@@ -81,12 +132,8 @@ export async function reserveMessages(tenantId: string, count = 1): Promise<Quot
 
 export async function reserveConversations(tenantId: string, count = 1): Promise<QuotaResult> {
   if (count <= 0) return { ok: true };
-  const tenant = await db.tenant.findUnique({
-    where: { id: tenantId },
-    select: { plan: { select: { conversationLimit: true } }, subscription: { select: { tenantId: true } } },
-  });
-  if (!tenant?.subscription) return { ok: true };
-  const limit = tenant.plan?.conversationLimit ?? 0;
+  const { hasSub, limit } = await subscriptionLimit(tenantId, (s) => s.conversationLimit);
+  if (!hasSub) return { ok: true };
   if (limit <= 0) {
     await db.subscription.update({ where: { tenantId }, data: { conversationUsage: { increment: count } } });
     return { ok: true };

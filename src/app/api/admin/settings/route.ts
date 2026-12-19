@@ -11,7 +11,7 @@ export async function GET(req: Request) {
     if (isResponse(auth)) return auth;
     const [settings, plans, providers] = await Promise.all([
       getPlatformSettings(),
-      db.plan.findMany({ orderBy: { priceMonthly: "asc" }, select: { id: true, code: true, name: true, priceMonthly: true } }),
+      db.plan.findMany({ orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }], select: { id: true, code: true, slug: true, name: true, priceMonthly: true } }),
       db.aiProvider.findMany({
         orderBy: [{ isGlobal: "desc" }, { createdAt: "desc" }],
         select: { id: true, name: true, type: true, model: true, isActive: true, isGlobal: true, tenant: { select: { name: true } } },
@@ -49,8 +49,10 @@ export async function PATCH(req: Request) {
       patch.embeddingProviderId = body.embeddingProviderId;
     }
     if (typeof body.trialPlan === "string") {
-      const plan = await db.plan.findUnique({ where: { code: body.trialPlan } });
-      if (!plan) return NextResponse.json({ error: "پلن دوره آزمایشی نامعتبر است" }, { status: 400 });
+      if (body.trialPlan !== "") {
+        const plan = await db.plan.findFirst({ where: { OR: [{ code: body.trialPlan }, { slug: body.trialPlan }], archivedAt: null } });
+        if (!plan) return NextResponse.json({ error: "پلن دوره آزمایشی نامعتبر است" }, { status: 400 });
+      }
       patch.trialPlan = body.trialPlan;
     }
     if (typeof body.paymentInstructions === "string") patch.paymentInstructions = body.paymentInstructions.slice(0, 4000);
@@ -71,12 +73,21 @@ export async function PATCH(req: Request) {
       patch.widgetSessionTtlSec = Math.round(n);
     }
     if (body.usdtRateOverride !== undefined) {
-      if (body.usdtRateOverride === null || body.usdtRateOverride === "") patch.usdtRateOverride = null;
-      else {
-        const n = Number(body.usdtRateOverride);
-        if (!Number.isFinite(n) || n <= 0) return NextResponse.json({ error: "نرخ USDT نامعتبر است" }, { status: 400 });
-        patch.usdtRateOverride = Math.round(n);
-      }
+      return NextResponse.json({ error: "قیمت‌گذاری و نرخ تتر حذف شده است؛ پلن‌ها به‌صورت دستی به تومان/ریال قیمت‌گذاری می‌شوند.", code: "USDT_DEPRECATED" }, { status: 400 });
+    }
+    if (body.currency !== undefined) {
+      if (body.currency !== "toman" && body.currency !== "rial") return NextResponse.json({ error: "واحد پول باید تومان یا ریال باشد" }, { status: 400 });
+      patch.currency = body.currency;
+    }
+    if (body.invoiceExpiryHours !== undefined) {
+      const n = Number(body.invoiceExpiryHours);
+      if (!Number.isFinite(n) || n < 1 || n > 168) return NextResponse.json({ error: "اعتبار فاکتور باید بین ۱ تا ۱۶۸ ساعت باشد" }, { status: 400 });
+      patch.invoiceExpiryHours = Math.round(n);
+    }
+    if (body.receiptMaxSizeMb !== undefined) {
+      const n = Number(body.receiptMaxSizeMb);
+      if (!Number.isFinite(n) || n < 1 || n > 20) return NextResponse.json({ error: "حداکثر حجم رسید باید بین ۱ تا ۲۰ مگابایت باشد" }, { status: 400 });
+      patch.receiptMaxSizeMb = Math.round(n);
     }
     if (body.featureFlags && typeof body.featureFlags === "object") {
       const flags: Record<string, boolean> = { ...before.featureFlags };

@@ -1,5 +1,6 @@
 // Central platform configuration helpers backed by PlatformConfig.
 import { db } from "@/lib/db";
+import { DEFAULT_CURRENCY, DEFAULT_INVOICE_EXPIRY_HOURS, DEFAULT_RECEIPT_MAX_SIZE_MB, normalizeCurrency, type CurrencyCode } from "@/lib/plans";
 
 export interface PlatformSettings {
   platformName: string;
@@ -8,7 +9,9 @@ export interface PlatformSettings {
   embeddingProviderId: string;
   trialPlan: string;
   paymentInstructions: string;
-  usdtRateOverride: number | null;
+  currency: CurrencyCode;
+  invoiceExpiryHours: number;
+  receiptMaxSizeMb: number;
   featureFlags: Record<string, boolean>;
   basePromptAddendum: string;
   chatTimeoutMs: number;
@@ -31,13 +34,16 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
   supportEmail: "support@botler.help",
   defaultAiProviderId: "",
   embeddingProviderId: "",
-  trialPlan: "starter",
-  paymentInstructions: "فاکتور شما ثبت شد. کارشناسان ما برای هماهنگی پرداخت با شما تماس می‌گیرند.",
-  usdtRateOverride: null,
+  trialPlan: "",
+  paymentInstructions: "مبلغ فاکتور را دقیقاً به شماره کارت اعلام‌شده واریز کنید، سپس تصویر رسید را در همین صفحه بارگذاری نمایید. پرداخت شما پس از بررسی مدیر پلتفرم تأیید می‌شود.",
+  currency: DEFAULT_CURRENCY,
+  invoiceExpiryHours: DEFAULT_INVOICE_EXPIRY_HOURS,
+  receiptMaxSizeMb: DEFAULT_RECEIPT_MAX_SIZE_MB,
   featureFlags: {
     ocr: false,
     crawler: true,
     turnstile: false,
+    analytics: false,
   },
   basePromptAddendum: "",
   chatTimeoutMs: 20000,
@@ -75,8 +81,6 @@ export async function setSetting(key: string, value: unknown): Promise<void> {
   });
 }
 
-const NUMERIC_KEYS = new Set(["usdt_toman_rate"]);
-
 function unwrap(rowValue: string): any {
   try {
     const raw = JSON.parse(rowValue);
@@ -88,9 +92,7 @@ function unwrap(rowValue: string): any {
 }
 
 export async function getPlatformSettings(): Promise<PlatformSettings> {
-  const rows = await db.platformConfig.findMany({
-    where: { key: { notIn: ["usdt_toman_rate"] } },
-  });
+  const rows = await db.platformConfig.findMany();
   const map = new Map(rows.map((r) => [r.key, unwrap(r.valueJson)]));
   const merged: PlatformSettings = {
     ...DEFAULT_SETTINGS,
@@ -103,11 +105,13 @@ export async function getPlatformSettings(): Promise<PlatformSettings> {
   if (typeof map.get("embedding_provider_id") === "string") merged.embeddingProviderId = map.get("embedding_provider_id");
   if (typeof map.get("trial_plan") === "string") merged.trialPlan = map.get("trial_plan");
   if (typeof map.get("payment_instructions") === "string") merged.paymentInstructions = map.get("payment_instructions");
+  if (typeof map.get("currency") === "string") merged.currency = normalizeCurrency(map.get("currency"));
+  if (typeof map.get("invoice_expiry_hours") === "number") merged.invoiceExpiryHours = Math.min(168, Math.max(1, Math.round(map.get("invoice_expiry_hours"))));
+  if (typeof map.get("receipt_max_size_mb") === "number") merged.receiptMaxSizeMb = Math.min(20, Math.max(1, Math.round(map.get("receipt_max_size_mb"))));
   if (typeof map.get("base_prompt_addendum") === "string") merged.basePromptAddendum = map.get("base_prompt_addendum");
   if (typeof map.get("chat_timeout_ms") === "number") merged.chatTimeoutMs = Math.min(60000, Math.max(3000, map.get("chat_timeout_ms")));
   if (typeof map.get("retrieval_threshold") === "number") merged.retrievalThreshold = map.get("retrieval_threshold");
   if (typeof map.get("widget_session_ttl_sec") === "number") merged.widgetSessionTtlSec = map.get("widget_session_ttl_sec");
-  if (typeof map.get("usdt_rate_override") === "number" && map.get("usdt_rate_override") > 0) merged.usdtRateOverride = map.get("usdt_rate_override");
   return merged;
 }
 
@@ -120,11 +124,13 @@ export async function savePlatformSettings(input: Partial<PlatformSettings>): Pr
   if (typeof input.embeddingProviderId === "string") ops.push(setSetting("embedding_provider_id", input.embeddingProviderId));
   if (typeof input.trialPlan === "string") ops.push(setSetting("trial_plan", input.trialPlan));
   if (typeof input.paymentInstructions === "string") ops.push(setSetting("payment_instructions", input.paymentInstructions));
+  if (typeof input.currency === "string") ops.push(setSetting("currency", normalizeCurrency(input.currency)));
+  if (typeof input.invoiceExpiryHours === "number") ops.push(setSetting("invoice_expiry_hours", Math.round(input.invoiceExpiryHours)));
+  if (typeof input.receiptMaxSizeMb === "number") ops.push(setSetting("receipt_max_size_mb", Math.round(input.receiptMaxSizeMb)));
   if (typeof input.basePromptAddendum === "string") ops.push(setSetting("base_prompt_addendum", input.basePromptAddendum));
   if (typeof input.chatTimeoutMs === "number") ops.push(setSetting("chat_timeout_ms", input.chatTimeoutMs));
   if (typeof input.retrievalThreshold === "number") ops.push(setSetting("retrieval_threshold", input.retrievalThreshold));
   if (typeof input.widgetSessionTtlSec === "number") ops.push(setSetting("widget_session_ttl_sec", input.widgetSessionTtlSec));
-  if (input.usdtRateOverride === null || typeof input.usdtRateOverride === "number") ops.push(setSetting("usdt_rate_override", input.usdtRateOverride));
   if (input.featureFlags && typeof input.featureFlags === "object") ops.push(setSetting("feature_flags", input.featureFlags));
   if (input.limits && typeof input.limits === "object") {
     const current = await getPlatformSettings();

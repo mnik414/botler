@@ -118,6 +118,7 @@ export interface TestEnv {
   port: number;
   dbPath: string;
   dbUrl: string;
+  receiptsDir: string;
   prisma: PrismaClient;
   proc: ChildProcess;
   logs: string[];
@@ -132,6 +133,7 @@ export async function startTestEnv(opts: { mockAi: MockAi; mockSite?: { url: str
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "butler-it-"));
   const dbPath = path.join(tmpDir, "test.db");
   const dbUrl = `file:${dbPath}`;
+  const receiptsDir = path.join(tmpDir, "receipts");
   const migrate = spawnSync("npx", ["prisma", "migrate", "deploy"], {
     env: { ...process.env, DATABASE_URL: dbUrl },
     encoding: "utf8",
@@ -139,10 +141,19 @@ export async function startTestEnv(opts: { mockAi: MockAi; mockSite?: { url: str
   if (migrate.status !== 0) throw new Error("migrate deploy failed: " + migrate.stderr + migrate.stdout);
 
   const prisma = new PrismaClient({ datasourceUrl: dbUrl });
-  // Seed base plans from the single source of truth.
-  const { PLAN_SEED } = await import("../../src/lib/plans");
+  // Seed base plans from the seed catalogue (runtime reads plans only from DB).
+  const { PLAN_SEED } = await import("../../prisma/seed-data");
   for (const p of PLAN_SEED) {
-    await prisma.plan.create({ data: { code: p.code, name: p.name, description: p.description, priceMonthly: p.priceMonthly, messageLimit: p.messageLimit, conversationLimit: p.conversationLimit, voiceMinutes: p.voiceMinutes, tokenLimit: p.tokenLimit, featuresJson: p.featuresJson, popular: p.popular } });
+    await prisma.plan.create({ data: {
+      code: p.code, slug: p.slug, name: p.name, nameEn: p.nameEn, description: p.description,
+      priceMonthly: p.priceMonthly, originalPrice: p.originalPrice, billingPeriod: p.billingPeriod,
+      customPeriodDays: p.customPeriodDays, trialEnabled: p.trialEnabled, isActive: p.isActive,
+      isPublic: p.isPublic, selfServe: p.selfServe, sortOrder: p.sortOrder, ctaText: p.ctaText,
+      messageLimit: p.messageLimit, conversationLimit: p.conversationLimit, voiceMinutes: p.voiceMinutes,
+      tokenLimit: p.tokenLimit, knowledgeItemsLimit: p.knowledgeItemsLimit, knowledgeStorageMb: p.knowledgeStorageMb,
+      channelsLimit: p.channelsLimit, operatorsLimit: p.operatorsLimit, domainsLimit: p.domainsLimit,
+      uploadSizeMb: p.uploadSizeMb, featuresJson: p.featuresJson, featureFlagsJson: p.featureFlagsJson, popular: p.popular,
+    } });
   }
   if (opts.setupDb) await opts.setupDb(prisma);
 
@@ -168,6 +179,7 @@ export async function startTestEnv(opts: { mockAi: MockAi; mockSite?: { url: str
       BALE_API_BASE: opts.mockAi.baseUrl,
       LLM_MAX_RETRIES: "1",
       LLM_CIRCUIT_THRESHOLD: "2",
+      RECEIPTS_DIR: receiptsDir,
       ...(opts.extraEnv || {}),
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -190,7 +202,7 @@ export async function startTestEnv(opts: { mockAi: MockAi; mockSite?: { url: str
     throw new Error("Server did not become ready. Logs:\n" + logs.join("").slice(-4000));
   }
   return {
-    base, port, dbPath, dbUrl, prisma, proc, logs,
+    base, port, dbPath, dbUrl, receiptsDir, prisma, proc, logs,
     mockAi: opts.mockAi,
     mockSite: opts.mockSite || { url: "", port: 0, close: async () => {} },
     close: async () => {

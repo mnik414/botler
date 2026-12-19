@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
-import { parseJsonLimited } from "@/lib/http";
 import { db } from "@/lib/db";
+import { parseJsonLimited } from "@/lib/http";
 import { isResponse, requireTenantOwner } from "@/lib/auth";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
-import { addMonthsClamped } from "@/lib/date";
-
-import { TAX_RATE, CYCLE_MONTHS, CYCLE_MONTHS_CHARGED, SELF_SERVE_PLANS, OPEN_INVOICE_WINDOW_MS } from "@/lib/plans";
+import { getPlatformSettings } from "@/lib/config";
+import { OPEN_INVOICE_WINDOW_MS, TAX_RATE, computePeriod, parsePlanSnapshot, planToSnapshot } from "@/lib/plans";
+import { getPrimaryCard, publicCard, uniqueInvoiceNumber, addInvoiceEvent } from "@/lib/invoices";
+import { maskCardNumber } from "@/lib/payment-cards";
 
 // POST /api/billing/checkout
-// Creates (or reuses) a pending invoice. Payment confirmation is performed by
-// the platform admin via PATCH /api/admin/invoices/[id] — never here.
+// Creates (or reuses) a pending_payment invoice with an immutable plan
+// snapshot. Payment is confirmed by a platform admin after receipt review.
 export async function POST(req: Request) {
   try {
     const limit = await rateLimit(`checkout:${clientIp(req)}`, 10, 10 * 60_000);
@@ -23,108 +24,89 @@ export async function POST(req: Request) {
     const auth = await requireTenantOwner(req, body.tenantId);
     if (isResponse(auth)) return auth;
 
-    const { planId, billingCycle = "monthly", provider = "manual" } = body;
+    const { planId } = body;
     if (typeof planId !== "string" || !planId) {
       return NextResponse.json({ error: "planId الزامی است" }, { status: 400 });
     }
-    if (typeof billingCycle !== "string" || !Object.hasOwn(CYCLE_MONTHS, billingCycle)) {
-      return NextResponse.json({ error: "سیکل صورتحساب نامعتبر است" }, { status: 400 });
-    }
 
     const plan = await db.plan.findUnique({ where: { id: planId } });
-    if (!plan) return NextResponse.json({ error: "پلن یافت نشد" }, { status: 404 });
-
-    // Enterprise is sales-assisted; only a super admin can self-checkout it.
-    if (!(SELF_SERVE_PLANS as readonly string[]).includes(plan.code) && auth.user.role !== "super_admin") {
+    if (!plan || plan.archivedAt) return NextResponse.json({ error: "پلن یافت نشد یا بایگانی شده است" }, { status: 404 });
+    if (!plan.isActive) return NextResponse.json({ error: "این پلن در حال حاضر فعال نیست" }, { status: 400 });
+    if (!plan.selfServe && auth.user.role !== "super_admin") {
       return NextResponse.json({ error: "این پلن از طریق خرید آنلاین قابل انتخاب نیست. با فروش تماس بگیرید." }, { status: 403 });
     }
 
-    const months = CYCLE_MONTHS[billingCycle];
-    const subtotal = plan.priceMonthly * CYCLE_MONTHS_CHARGED[billingCycle];
+    const settings = await getPlatformSettings();
+    const snapshot = planToSnapshot(plan, settings.currency === "rial" ? "IRR" : "IRT");
+    const now = new Date();
+    const { periodStart, periodEnd, months, billingCycle } = computePeriod(now, snapshot);
+    const subtotal = snapshot.price;
     const tax = Math.round(subtotal * TAX_RATE);
     const amount = subtotal + tax;
-
-    const periodStart = new Date();
-    const periodEnd = addMonthsClamped(periodStart, months);
+    const expiresAt = new Date(now.getTime() + settings.invoiceExpiryHours * 3600_000);
 
     // Idempotency: collapse double-clicks/replays into the open pending invoice.
     const openInvoice = await db.invoice.findFirst({
       where: {
         tenantId: auth.tenantId,
         planId: plan.id,
-        billingCycle,
-        status: "pending",
-        createdAt: { gte: new Date(Date.now() - OPEN_INVOICE_WINDOW_MS) },
+        status: { in: ["pending_payment", "pending"] },
+        createdAt: { gte: new Date(now.getTime() - OPEN_INVOICE_WINDOW_MS) },
       },
       orderBy: { createdAt: "desc" },
     });
 
-    // Best-effort USDT quote from the cached rate (informational, manual payment)
-    let usdtRate: number | null = null;
-    const rateConfig = await db.platformConfig.findUnique({ where: { key: "usdt_toman_rate" } });
-    if (rateConfig) {
-      try {
-        const parsed = JSON.parse(rateConfig.valueJson);
-        if (typeof parsed?.rate === "number" && parsed.rate > 0) usdtRate = parsed.rate;
-      } catch {}
-    }
-    const usdtAmount = usdtRate ? Number((amount / usdtRate).toFixed(2)) : null;
-
-    const invoice =
-      openInvoice ??
-      (await db.invoice.create({
+    const primaryCard = await getPrimaryCard();
+    let invoice = openInvoice;
+    if (!invoice) {
+      const invoiceNumber = await uniqueInvoiceNumber(now);
+      invoice = await db.invoice.create({
         data: {
+          invoiceNumber,
           tenantId: auth.tenantId,
           planId: plan.id,
           subtotal,
           tax,
           amount,
-          currency: "IRT",
-          usdtRate,
-          usdtAmount,
+          currency: settings.currency === "rial" ? "IRR" : "IRT",
           billingCycle,
           months,
-          status: "pending",
+          status: "pending_payment",
+          expiresAt,
+          planSnapshotJson: JSON.stringify(snapshot),
+          displayedCardMasked: primaryCard ? maskCardNumber(primaryCard.cardNumber) : "",
           periodStart,
           periodEnd,
         },
-      }));
-
-    // Optional bank-transfer instructions from platform config
-    let instructions = "";
-    const config = await db.platformConfig.findUnique({ where: { key: "payment_instructions" } });
-    if (config) {
-      try {
-        const parsed = JSON.parse(config.valueJson);
-        instructions = typeof parsed?.text === "string" ? parsed.text : "";
-      } catch {}
-    }
-    if (!instructions) {
-      instructions = "فاکتور شما ثبت شد. کارشناسان ما برای هماهنگی پرداخت با شما تماس می‌گیرند.";
+      });
+      await addInvoiceEvent(invoice.id, "created", { actorRole: "owner", actorId: auth.user.id, message: "فاکتور ایجاد شد و در انتظار پرداخت است." });
     }
 
+    const invSnapshot = parsePlanSnapshot(invoice.planSnapshotJson) || snapshot;
     return NextResponse.json({
       ok: true,
-      status: "pending",
+      status: invoice.status,
       invoiceId: invoice.id,
-      invoiceNumber: invoice.id.slice(-8).toUpperCase(),
-      subtotal,
-      tax,
-      amount,
-      currency: "IRT",
-      usdtRate,
-      usdtAmount,
-      provider: typeof provider === "string" ? provider.slice(0, 50) : "manual",
-      billingCycle,
-      months,
+      invoiceNumber: invoice.invoiceNumber,
+      subtotal: invoice.subtotal,
+      tax: invoice.tax,
+      amount: invoice.amount,
+      currency: invoice.currency,
+      billingCycle: invoice.billingCycle,
+      months: invoice.months,
+      periodStart: invoice.periodStart,
+      periodEnd: invoice.periodEnd,
+      expiresAt: invoice.expiresAt,
+      plan: invSnapshot,
+      paymentInstructions: settings.paymentInstructions,
+      paymentCard: publicCard(primaryCard),
       reused: !!openInvoice,
-      paymentInstructions: instructions,
       message: openInvoice
         ? "یک فاکتور در انتظار پرداخت برای این پلن وجود دارد."
-        : "فاکتور ثبت شد و در انتظار تأیید پرداخت است.",
+        : "فاکتور ثبت شد. مبلغ را به کارت اعلام‌شده واریز کنید و رسید را بارگذاری نمایید.",
     });
   } catch (e: any) {
-    console.error("[billing/checkout]", e);
+    console.error("[billing/checkout]", e?.message || e);
     return NextResponse.json({ error: "صدور فاکتور ممکن نشد" }, { status: 500 });
   }
 }

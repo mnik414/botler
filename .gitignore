@@ -76,3 +76,6 @@ backups/
 
 # agent worklog
 worklog.md
+
+# uploaded payment receipts (private runtime data, backed up by scripts/backup-db.sh)
+data/receipts/

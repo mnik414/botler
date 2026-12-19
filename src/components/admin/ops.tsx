@@ -182,9 +182,12 @@ export function AdminSettings() {
             </Select>
           </div>
           <div className="space-y-1.5"><Label>پلن دوره آزمایشی پس از تأیید ایمیل</Label>
-            <Select value={form.trialPlan} onValueChange={(v) => set("trialPlan", v)}>
+            <Select value={form.trialPlan || "__auto__"} onValueChange={(v) => set("trialPlan", v === "__auto__" ? "" : v)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{data.plans.map((p: any) => <SelectItem key={p.code} value={p.code}>{p.name} ({p.code})</SelectItem>)}</SelectContent>
+              <SelectContent>
+                <SelectItem value="__auto__">خودکار (اولین پلن دارای دوره آزمایشی)</SelectItem>
+                {data.plans.map((p: any) => <SelectItem key={p.code} value={p.code}>{p.name} ({p.code})</SelectItem>)}
+              </SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5"><Label>مهلت پاسخ مدل (میلی‌ثانیه)</Label><Input dir="ltr" type="number" value={form.chatTimeoutMs} onChange={(e) => set("chatTimeoutMs", Number(e.target.value))} /></div>
@@ -194,11 +197,10 @@ export function AdminSettings() {
         <div className="space-y-1.5 mt-4"><Label>افزوده به پرامپت سیستم همه منشی‌ها (اختیاری)</Label><Textarea rows={2} value={form.basePromptAddendum || ""} onChange={(e) => set("basePromptAddendum", e.target.value)} /></div>
       </SectionCard>
 
-      <SectionCard title="پرداخت و USDT" description="دستورالعمل پرداخت دستی و نرخ دلار/تتر">
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5"><Label>نرخ USDT به تومان (خالی = نرخ زنده)</Label><Input dir="ltr" type="number" value={form.usdtRateOverride ?? ""} onChange={(e) => set("usdtRateOverride", e.target.value === "" ? null : Number(e.target.value))} placeholder="خودکار از API" /></div>
-          <div className="space-y-1.5 sm:col-span-2"><Label>دستورالعمل پرداخت دستی (نمایش به کسب‌وکار)</Label><Textarea rows={3} value={form.paymentInstructions || ""} onChange={(e) => set("paymentInstructions", e.target.value)} /></div>
-        </div>
+      <SectionCard title="پرداخت کارت‌به‌کارت" description="مدیریت کارت‌های بانکی، متن راهنمای پرداخت، واحد پول و مهلت فاکتور">
+        <p className="text-xs text-muted-foreground leading-6">
+          قیمت‌گذاری به‌صورت دستی توسط مدیر انجام می‌شود و وابستگی به نرخ تتر/USDT حذف شده است. برای ثبت شماره کارت، شبا، متن دستورالعمل پرداخت، واحد پول (تومان/ریال)، مهلت فاکتور و حداکثر حجم رسید به تب «اطلاعات کارت و پرداخت» بروید.
+        </p>
       </SectionCard>
 
       <SectionCard title="محدودیت‌ها و ضدسوءاستفاده" description="سقف‌های پیام، آپلود و نرخ‌ها">

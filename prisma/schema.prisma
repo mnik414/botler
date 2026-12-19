@@ -15,15 +15,35 @@ datasource db {
 // ────────────────────────────────────────────────────────────
 model Plan {
   id                String   @id @default(cuid())
-  code              String   @unique // starter | growth | business | enterprise
+  code              String   @unique // legacy slug (kept unique) — e.g. starter | growth | business | enterprise
+  slug              String?  @unique // editable URL-safe slug
   name              String
-  description       String
-  priceMonthly      Int // price in Tomans (integer)
+  nameEn            String   @default("")
+  description       String // short description (Persian)
+  priceMonthly      Int // price in Tomans per billing period (legacy column name kept)
+  originalPrice     Int? // optional pre-discount price in Tomans
+  billingPeriod     String   @default("monthly") // monthly | quarterly | yearly | custom
+  customPeriodDays  Int?
+  trialEnabled      Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  isPublic          Boolean  @default(true)
+  selfServe         Boolean  @default(true) // purchasable online (legacy enterprise=false)
+  sortOrder         Int      @default(0)
+  ctaText           String   @default("خرید پلن")
+  archivedAt        DateTime?
   messageLimit      Int // monthly message quota
   conversationLimit Int
   voiceMinutes      Int
   tokenLimit        Int // monthly token quota
-  featuresJson      String   @default("[]") // JSON array of feature strings
+  // Enforced extension quotas (-1 = unlimited / not capped)
+  knowledgeItemsLimit Int @default(-1)
+  knowledgeStorageMb  Int @default(-1)
+  channelsLimit       Int @default(-1)
+  operatorsLimit      Int @default(-1)
+  domainsLimit        Int @default(-1)
+  uploadSizeMb        Int @default(-1)
+  featuresJson      String   @default("[]") // JSON array of feature strings (display)
+  featureFlagsJson  String   @default("{}") // JSON object of enforced capability toggles
   popular           Boolean  @default(false)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -59,6 +79,8 @@ model Tenant {
   planId             String?
   status             String    @default("active") // active | suspended | trial | deleted
   deletedAt          DateTime?
+  indexable          Boolean   @default(true) // owner opt-in: allow search engines to index public page
+  publicFaqEnabled   Boolean   @default(false) // owner opt-in: show FAQ highlights from knowledge base
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -340,6 +362,13 @@ model Subscription {
   conversationUsage Int      @default(0)
   voiceUsage        Int      @default(0)
   tokenUsage        Int      @default(0)
+  // Immutable snapshot of the plan the tenant is currently entitled to
+  // (limits/features). Updated only at renewal/upgrade or via explicit admin action.
+  planSnapshotJson  String   @default("")
+  // Downgrade scheduled to take effect at renewal
+  pendingPlanId          String?
+  pendingPlanSnapshotJson String  @default("")
+  pendingEffectiveAt     DateTime?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -351,33 +380,88 @@ model Subscription {
 
 model Invoice {
   id              String    @id @default(cuid())
+  invoiceNumber   String?   @unique // human-readable BL-YYYYMMDD-XXXXXX
   tenantId        String
   planId          String
   subtotal        Int       @default(0) // pre-tax amount in Toman
   tax             Int       @default(0) // 9% VAT in Toman
   amount          Int // total charged (subtotal + tax)
-  currency        String    @default("IRT") // IRT (Toman) | USDT
-  usdtRate        Float? // Toman per USDT snapshot at checkout
-  usdtAmount      Float? // quoted USDT amount (display / manual payment)
-  billingCycle    String    @default("monthly") // monthly | quarterly | yearly
-  months          Int       @default(1) // months of service covered
-  status          String    @default("pending") // paid | pending | failed
+  currency        String    @default("IRT") // IRT (Toman)
+  // @deprecated legacy USDT columns — retained for reading old invoices only; no active flow writes them.
+  usdtRate        Float?
+  usdtAmount      Float?
+  billingCycle    String    @default("monthly") // monthly | quarterly | yearly | custom
+  months          Int       @default(1) // months of service covered (custom days stored in snapshot)
+  status          String    @default("pending_payment") // pending_payment | receipt_submitted | paid | rejected | expired | failed | legacy pending
   paymentRef      String    @default("")
+  trackingNumber  String    @default("")
   paidAt          DateTime?
   paymentProvider String    @default("manual")
   note            String    @default("")
+  rejectionReason String    @default("")
   confirmedBy     String    @default("")
   confirmedAt     DateTime?
+  reviewedBy      String    @default("")
+  reviewedAt      DateTime?
+  fulfilledAt     DateTime?
+  // Immutable snapshot of the plan/price/period/limits at invoice creation
+  planSnapshotJson String   @default("{}")
+  expiresAt       DateTime?
+  // Receipt metadata (file stored outside public/ under data/receipts)
+  receiptFile       String    @default("")
+  receiptMime       String    @default("")
+  receiptSha256     String    @default("")
+  receiptUploadedAt DateTime?
+  receiptAttempts   Int       @default(0)
+  payerCardLast4    String    @default("")
+  paymentDate       DateTime?
+  displayedCardMasked String  @default("") // which card was shown at checkout (masked)
   periodStart     DateTime
   periodEnd       DateTime
   createdAt       DateTime  @default(now())
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  plan   Plan   @relation(fields: [planId], references: [id])
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan   Plan           @relation(fields: [planId], references: [id])
+  events InvoiceEvent[]
 
   @@index([tenantId])
   @@index([tenantId, status])
   @@index([createdAt])
+  @@index([status, expiresAt])
+  @@index([receiptSha256])
+}
+
+// Timeline of invoice lifecycle events (created, receipt uploaded, approved, rejected…)
+model InvoiceEvent {
+  id           String   @id @default(cuid())
+  invoiceId    String
+  type         String // created | receipt_uploaded | approved | rejected | expired | receipt_requested | note
+  actorRole    String   @default("system") // owner | admin | system
+  actorId      String   @default("")
+  message      String   @default("")
+  metadataJson String   @default("{}")
+  createdAt    DateTime @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId, createdAt])
+}
+
+// Card-to-card receiving bank cards (admin-managed). NEVER stores CVV2, expiry, PIN or OTP.
+model PaymentCard {
+  id          String   @id @default(cuid())
+  cardNumber  String // 16 digits, Luhn validated
+  holderName  String
+  bankName    String   @default("")
+  iban        String   @default("") // optional SHEBA IR...
+  active      Boolean  @default(true)
+  isPrimary   Boolean  @default(false)
+  sortOrder   Int      @default(0)
+  note        String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([active, sortOrder])
 }
 
 model TokenUsageLog {

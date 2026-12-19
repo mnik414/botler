@@ -5,6 +5,7 @@ import { getAuthUser, isResponse, requireTenantOwner } from "@/lib/auth";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
+import { guardFeature } from "@/lib/plan-guards";
 
 function safeChannels(json: string): string[] {
   try {
@@ -54,6 +55,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
     if (data.modelOverride !== undefined) {
       if (typeof data.modelOverride !== "string") delete data.modelOverride;
       else data.modelOverride = data.modelOverride.trim().slice(0, 100);
+    }
+    if (data.humanHandoff === true) {
+      const hg = await guardFeature(auth.tenantId, "humanHandoff", "انتقال گفتگو به اپراتور");
+      if (!hg.ok) return NextResponse.json({ error: hg.error, code: hg.code }, { status: 403 });
     }
     if (data.aiProviderId !== undefined) {
       if (data.aiProviderId === null || data.aiProviderId === "") data.aiProviderId = null;

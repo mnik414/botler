@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { randomToken, hashToken } from "@/lib/crypto";
 import { addMonthsClamped } from "@/lib/date";
 import { getPlatformSettings } from "@/lib/config";
+import { planToSnapshot } from "@/lib/plans";
 
 export async function createOneTimeToken(userId: string, type: "verify_email" | "reset_password", ttlMs: number): Promise<string> {
   const token = randomToken(32);
@@ -35,19 +36,20 @@ export async function applyVerifiedTrial(tenantId: string): Promise<void> {
     const tenant = await db.tenant.findUnique({ where: { id: tenantId }, include: { subscription: true } });
     if (!tenant || !tenant.subscription) return;
     if (tenant.subscription.status !== "trial") return;
-    const requested = tenant.requestedPlanCode || "";
-    let code = requested && requested !== "business" ? requested : (settings.trialPlan || "starter");
-    if (requested === "business" && ["starter", "growth", "business"].includes(settings.trialPlan)) code = settings.trialPlan;
-    let plan = await db.plan.findUnique({ where: { code } });
-    if (!plan) plan = await db.plan.findUnique({ where: { code: "starter" } });
-    if (!plan) plan = await db.plan.findFirst({ orderBy: { priceMonthly: "asc" } });
+    // After email verification the trial switches to the admin-configured
+    // trial plan; if unset, the first active trial-enabled plan (lowest order).
+    let plan = settings.trialPlan
+      ? await db.plan.findFirst({ where: { OR: [{ code: settings.trialPlan }, { slug: settings.trialPlan }], archivedAt: null, isActive: true } })
+      : null;
+    if (!plan) plan = await db.plan.findFirst({ where: { archivedAt: null, isActive: true, trialEnabled: true }, orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }] });
+    if (!plan) plan = await db.plan.findFirst({ where: { archivedAt: null, isActive: true }, orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }] });
     if (!plan) return;
     const now = new Date();
     const normalEnd = addMonthsClamped(now, 1);
     const renewsAt = tenant.subscription.renewsAt && tenant.subscription.renewsAt > normalEnd ? tenant.subscription.renewsAt : normalEnd;
     await db.subscription.update({
       where: { tenantId },
-      data: { planId: plan.id, status: "trial", renewsAt },
+      data: { planId: plan.id, status: "trial", renewsAt, planSnapshotJson: JSON.stringify(planToSnapshot(plan)) },
     });
     await db.tenant.update({ where: { id: tenantId }, data: { planId: plan.id } });
   } catch (e) {

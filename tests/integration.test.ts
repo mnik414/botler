@@ -4,6 +4,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import bcrypt from "bcryptjs";
+import sharp from "sharp";
 import { startMockAi, startMockSite, startTestEnv, seedAdmin, TestClient, nextIp, uploadFile, waitFor, totpNow, type TestEnv, type MockAi } from "./helpers/test-env";
 
 process.env.SECRETS_ENCRYPTION_KEY = "integration-test-enc-key-0123456789abcdef0123456789";
@@ -86,7 +87,7 @@ test("0. admin provider & settings + base tenant fixtures", async () => {
   const testProv = await admin.post("/api/ai-providers/test", { providerId: globalProviderId });
   assert.equal(testProv.status, 200);
   assert.equal(testProv.json.ok, true, testProv.text);
-  const settings = await admin.patch("/api/admin/settings", { defaultAiProviderId: globalProviderId, embeddingProviderId: globalProviderId, usdtRateOverride: 100000, trialPlan: "starter", retrievalThreshold: 0.18 });
+  const settings = await admin.patch("/api/admin/settings", { defaultAiProviderId: globalProviderId, embeddingProviderId: globalProviderId, trialPlan: "starter", retrievalThreshold: 0.18 });
   assert.equal(settings.status, 200, settings.text);
   assert.equal(settings.json.settings.defaultAiProviderId, globalProviderId);
 
@@ -263,7 +264,7 @@ test("3. login throttling ignores spoofed X-Real-IP; composite key avoids global
   assert.equal((await owner.get(`/api/leads?tenantId=${tenantB.tenant.id}`)).status, 403);
 });
 
-test("4. public API minimization (health, tenant projection, track tenant binding, referral, usdt rate)", async () => {
+test("4. public API minimization (health, tenant projection, track tenant binding, referral, USDT deprecated)", async () => {
   const health = await new TestClient(env.base).get("/api/health");
   assert.equal(health.status, 200);
   assert.deepEqual(health.json, { ok: true });
@@ -291,18 +292,17 @@ test("4. public API minimization (health, tenant projection, track tenant bindin
   assert.equal(lookup.status, 200);
   assert.equal(lookup.json.tenant.id, undefined);
   assert.equal(lookup.json.tenant.description, undefined);
-  // USDT rate uses admin override, cached, rate limited
+  // USDT/Tether pricing has been removed: endpoint is gone (410) and never calls exchanges
   const c = new TestClient(env.base, "198.51.100.99");
   const rate = await c.get("/api/billing/usdt-rate");
-  assert.equal(rate.status, 200);
-  assert.equal(rate.json.rate, 100000);
-  assert.equal(rate.json.source, "admin_override");
-  let limited = false;
-  for (let i = 0; i < 35; i++) {
-    const r = await c.get("/api/billing/usdt-rate");
-    if (r.status === 429) { limited = true; break; }
-  }
-  assert.equal(limited, true, "usdt-rate must be rate-limited");
+  assert.equal(rate.status, 410);
+  assert.equal(rate.json.code, "USDT_DEPRECATED");
+  assert.equal((await admin.patch("/api/admin/settings", { usdtRateOverride: 100000 })).status, 400);
+  // Public settings exposes DB currency + non-sensitive payment instructions only
+  const pubSettings = await new TestClient(env.base).get("/api/public/settings");
+  assert.equal(pubSettings.status, 200);
+  assert.ok(["toman", "rial"].includes(pubSettings.json.currency));
+  assert.equal(pubSettings.json.primaryCard, null);
 });
 
 test("5. widget domain binding, signed session token, origin checks, PoW and widget headline", async () => {
@@ -773,8 +773,11 @@ test("12. billing: checkout → admin confirm paid → plan active + quota reset
   await env.prisma.subscription.update({ where: { tenantId: tid }, data: { messageUsage: 5, tokenUsage: 100 } });
   const checkout = await ownerB.post("/api/billing/checkout", { tenantId: tid, planId: business.id, billingCycle: "monthly" });
   assert.equal(checkout.status, 200, checkout.text);
-  assert.equal(checkout.json.status, "pending");
+  assert.equal(checkout.json.status, "pending_payment");
   assert.equal(checkout.json.reused, false);
+  assert.ok(checkout.json.invoiceNumber);
+  assert.equal(checkout.json.usdtRate, undefined);
+  assert.equal(checkout.json.usdtAmount, undefined);
   const invoiceId = checkout.json.invoiceId;
   // Idempotent double click reuses pending invoice
   const checkout2 = await ownerB.post("/api/billing/checkout", { tenantId: tid, planId: business.id, billingCycle: "monthly" });
@@ -786,6 +789,9 @@ test("12. billing: checkout → admin confirm paid → plan active + quota reset
   const detail = await admin.get(`/api/admin/invoices/${invoiceId}`);
   assert.equal(detail.status, 200);
   assert.equal(detail.json.invoice.plan.code, "business");
+  assert.equal(detail.json.invoice.planSnapshot.name, "بیزینس");
+  assert.equal(detail.json.invoice.planSnapshot.price, 1990000);
+  assert.ok(detail.json.invoice.expiresAt);
   // Mark failed then pending then paid
   const failed = await admin.patch(`/api/admin/invoices/${invoiceId}`, { action: "mark_failed", note: "رسید نامعتبر" });
   assert.equal(failed.status, 200, failed.text);
@@ -1097,4 +1103,556 @@ test("16. phase A: 2FA recovery codes + admin recovery CLI, webhook key redactio
   }
   const legacy = await fetch(`${env.base}/widget-517d840926.js?a=1`);
   assert.equal(legacy.status, 200);
+});
+
+
+async function uploadReceipt(client: TestClient, invoiceId: string, buffer: Buffer, opts: { filename?: string; mime?: string; fields?: Record<string, string> } = {}) {
+  const form = new FormData();
+  form.append("receipt", new Blob([new Uint8Array(buffer)], { type: opts.mime || "image/png" }), opts.filename || "receipt.png");
+  for (const [k, v] of Object.entries(opts.fields || {})) form.append(k, v);
+  return client.raw(`/api/billing/invoices/${invoiceId}/receipt`, { method: "POST", form });
+}
+
+async function makeTestImage(tag: string, fmt: "png" | "jpeg" | "webp" = "png"): Promise<Buffer> {
+  const color = tag === "A" ? { r: 235, g: 225, b: 210 } : { r: 200, g: 230, b: 240 };
+  const img = sharp({ create: { width: 480, height: 300, channels: 3, background: color } }).composite([
+    { input: Buffer.from(`<svg width="480" height="300"><rect x="30" y="30" width="420" height="240" fill="none" stroke="#10b981" stroke-width="6"/><text x="60" y="150" font-size="40" fill="#111">${tag}-RECEIPT</text></svg>`), top: 0, left: 0 },
+  ]);
+  if (fmt === "jpeg") return img.jpeg({ quality: 90 }).toBuffer();
+  if (fmt === "webp") return img.webp({ quality: 90 }).toBuffer();
+  return img.png().toBuffer();
+}
+
+test("17. plans: DB-driven CRUD/validation/archive/duplicate/reorder/apply, enforced limits & feature flags, snapshot immutability", async () => {
+  // Validation failures
+  assert.equal((await admin.post("/api/admin/plans", { name: "x", slug: "bad slug", description: "d", price: 1000 })).status, 400);
+  assert.equal((await admin.post("/api/admin/plans", { name: "تست", slug: "neg-price", description: "توضیح", price: -5 })).status, 400);
+  assert.equal((await admin.post("/api/admin/plans", { name: "تست", slug: "custom-days", description: "توضیح", price: 1000, billingPeriod: "custom" })).status, 400);
+  const createRes = await admin.post("/api/admin/plans", {
+    name: "پلن آزمایشی کوچک", nameEn: "Small", slug: "qa-small", description: "پلن محدود برای آزمون اعمال محدودیت‌ها",
+    price: 120000, originalPrice: 150000, billingPeriod: "monthly", ctaText: "شروع کوچک",
+    messageLimit: 2, conversationLimit: 100, voiceMinutes: 0, tokenLimit: 200000,
+    knowledgeItemsLimit: 1, knowledgeStorageMb: 1, channelsLimit: 1, operatorsLimit: 1, domainsLimit: 1, uploadSizeMb: 1,
+    features: ["یک منبع دانش", "پشتیبانی آزمایشی"],
+    featureFlags: { humanHandoff: false, bookings: false, export: false, customBranding: false, apiAccess: false, prioritySupport: false },
+  });
+  assert.equal(createRes.status, 201, createRes.text);
+  const small = createRes.json.plan;
+  assert.equal(small.slug, "qa-small");
+  assert.equal(small.featureFlags.bookings, false);
+  assert.equal(small.featureFlags.export, false);
+  // duplicate slug rejected
+  assert.equal((await admin.post("/api/admin/plans", { name: "تکراری", slug: "qa-small", description: "توضیح", price: 1000 })).status, 409);
+
+  // Duplicate plan is inactive/private
+  const dup = await admin.post(`/api/admin/plans/${small.id}/duplicate`, {});
+  assert.equal(dup.status, 201, dup.text);
+  assert.equal(dup.json.plan.isActive, false);
+  assert.equal(dup.json.plan.isPublic, false);
+  assert.equal(dup.json.plan.archived, false);
+  // Public list contains active public small plan, not duplicate
+  const pubList = (await new TestClient(env.base).get("/api/plans")).json;
+  assert.ok(pubList.some((p: any) => p.id === small.id));
+  assert.ok(!pubList.some((p: any) => p.id === dup.json.plan.id));
+  // Reorder puts small plan first
+  await admin.post("/api/admin/plans/reorder", { order: [{ id: small.id, sortOrder: 1 }, { id: dup.json.plan.id, sortOrder: 2 }] });
+  const allPlans = (await admin.get("/api/admin/plans")).json;
+  assert.equal(allPlans.plans[0].id, small.id);
+  assert.equal(allPlans.plans[0].currency, undefined);
+  assert.ok(["toman", "rial"].includes(allPlans.currency));
+
+  // Assign small plan to a fresh tenant and verify enforcement
+  const enf = await createTenantWithOwner("qa-enforce", "کسب‌وکار اعمال محدودیت", { planCode: "starter" });
+  const assign = await admin.patch(`/api/tenants/${enf.tenant.id}`, { planId: small.id });
+  assert.equal(assign.status, 200, assign.text);
+  const subRow = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: enf.tenant.id } });
+  assert.ok(subRow.planSnapshotJson.includes("qa-small"));
+  const enfOwner = new TestClient(env.base);
+  assert.equal((await enfOwner.login(enf.email, enf.password)).status, 200);
+
+  // knowledge item limit (1) enforced
+  const k1 = await enfOwner.post("/api/knowledge", { tenantId: enf.tenant.id, type: "text", title: "منبع اول", content: "محتوای منبع اول" });
+  assert.equal(k1.status, 201, k1.text);
+  const k2 = await enfOwner.post("/api/knowledge", { tenantId: enf.tenant.id, type: "text", title: "منبع دوم", content: "محتوای منبع دوم" });
+  assert.equal(k2.status, 403, k2.text);
+  assert.equal(k2.json.code, "PLAN_LIMIT_KNOWLEDGE_ITEMS");
+
+  // upload size limit (1MB) enforced
+  const tmpBig = path.join(path.dirname(env.dbPath), "big-upload.pdf");
+  fs.writeFileSync(tmpBig, Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(1100 * 1024)]));
+  const bigUp = await uploadFile(enfOwner, "", tmpBig, { tenantId: enf.tenant.id, title: "بزرگ", type: "pdf" });
+  assert.equal(bigUp.status, 413, bigUp.text);
+  assert.equal(bigUp.json.code, "PLAN_LIMIT_UPLOAD_SIZE");
+
+  // channel limit (1) enforced
+  await env.prisma.channelConnection.create({ data: { tenantId: enf.tenant.id, platform: "instagram", status: "disconnected" } });
+  const chBlocked = await enfOwner.post("/api/channels", { tenantId: enf.tenant.id, platform: "telegram", credentials: { botToken: "123:GOODX" } });
+  assert.equal(chBlocked.status, 403, chBlocked.text);
+  assert.equal(chBlocked.json.code, "PLAN_LIMIT_CHANNELS");
+
+  // operators limit (1) enforced — helper already created one operator
+  const opBlocked = await enfOwner.post(`/api/tenants/${enf.tenant.id}/operators`, { name: "اپراتور دوم", email: `op2-${Date.now()}@test.local`, password: "OperatorPass123!", role: "operator" });
+  assert.equal(opBlocked.status, 403, opBlocked.text);
+  assert.equal(opBlocked.json.code, "PLAN_LIMIT_OPERATORS");
+
+  // domains limit (1) enforced
+  const domBlocked = await enfOwner.patch(`/api/tenants/${enf.tenant.id}`, { allowedDomains: ["one.example", "two.example"] });
+  assert.equal(domBlocked.status, 403, domBlocked.text);
+  assert.equal(domBlocked.json.code, "PLAN_LIMIT_DOMAINS");
+  assert.equal((await enfOwner.patch(`/api/tenants/${enf.tenant.id}`, { allowedDomains: ["one.example"] })).status, 200);
+
+  // feature flags actually gate functionality
+  const bookBlocked = await enfOwner.post("/api/bookings", { tenantId: enf.tenant.id, type: "reservation", payload: { x: 1 } });
+  assert.equal(bookBlocked.status, 403);
+  assert.equal(bookBlocked.json.code, "PLAN_FEATURE_BOOKINGS");
+  const expBlocked = await enfOwner.get(`/api/export?tenantId=${enf.tenant.id}&type=leads`);
+  assert.equal(expBlocked.status, 403);
+  assert.equal(expBlocked.json.code, "PLAN_FEATURE_EXPORT");
+  const brandBlocked = await enfOwner.patch(`/api/tenants/${enf.tenant.id}`, { accentColor: "#000000" });
+  assert.equal(brandBlocked.status, 403);
+  assert.equal(brandBlocked.json.code, "PLAN_FEATURE_CUSTOM_BRANDING");
+  const handoffBlocked = await enfOwner.patch(`/api/agent/${enf.tenant.id}`, { humanHandoff: true });
+  assert.equal(handoffBlocked.status, 403);
+  assert.equal(handoffBlocked.json.code, "PLAN_FEATURE_HUMAN_HANDOFF");
+  const apiBlocked = await enfOwner.post("/api/ai-providers", { tenantId: enf.tenant.id, name: "x", type: "custom", apiKey: "k", baseUrl: `${mockAi.baseUrl}/v1`, model: "m" });
+  assert.equal(apiBlocked.status, 403);
+  assert.equal(apiBlocked.json.code, "PLAN_FEATURE_API_ACCESS");
+
+  // Message quota reads DB snapshot; changing plan does NOT affect existing subscriber until explicit apply
+  const qTenant = await createTenantWithOwner("qa-quota", "کسب‌وکار سهمیه پیام", { planCode: "starter" });
+  assert.equal((await admin.patch(`/api/tenants/${qTenant.tenant.id}`, { planId: small.id })).status, 200);
+  const qOwner = new TestClient(env.base);
+  assert.equal((await qOwner.login(qTenant.email, qTenant.password)).status, 200);
+  const faq = await qOwner.post("/api/knowledge", { tenantId: qTenant.tenant.id, type: "faq", title: "ساعات کاری", question: "ساعات کاری چیست؟", content: "هر روز از ۹ صبح تا ۱۰ شب باز هستیم." });
+  assert.equal(faq.status, 201, faq.text);
+  const qc = new TestClient(env.base, nextIp());
+  const qsess = await widgetSession(qc, qTenant.tenant.id, { origin: env.base });
+  assert.equal(qsess.status, 200);
+  const m1 = await chat(qc, qTenant.tenant.id, qsess.json.token, "ساعات کاری چیست؟");
+  assert.equal(m1.status, 200, m1.text);
+  const m2 = await chat(qc, qTenant.tenant.id, qsess.json.token, "ساعات کاری چیست؟");
+  assert.equal(m2.status, 200, m2.text);
+  const m3 = await chat(qc, qTenant.tenant.id, qsess.json.token, "ساعات کاری چیست؟");
+  assert.equal(m3.status, 429, m3.text);
+  assert.equal(m3.json.code, "QUOTA_MESSAGES");
+  // Admin increases limit in DB → existing subscription snapshot unchanged for now
+  const patchLimit = await admin.patch(`/api/plans/${small.id}`, { messageLimit: 3 });
+  assert.equal(patchLimit.status, 200, patchLimit.text);
+  assert.equal((await chat(qc, qTenant.tenant.id, qsess.json.token, "ساعات کاری چیست؟")).status, 429, "existing subscriber keeps old snapshot until renewal/explicit apply");
+  // Explicit apply-to-subscribers requires confirm and updates snapshot
+  assert.equal((await admin.post(`/api/admin/plans/${small.id}/apply-to-subscribers`, { confirm: false })).status, 400);
+  const applied = await admin.post(`/api/admin/plans/${small.id}/apply-to-subscribers`, { confirm: true });
+  assert.equal(applied.status, 200, applied.text);
+  assert.ok(applied.json.updated >= 1);
+  const m4 = await chat(qc, qTenant.tenant.id, qsess.json.token, "ساعات کاری چیست؟");
+  assert.equal(m4.status, 200, m4.text);
+  assert.equal(env.prisma ? (await env.prisma.auditLog.findFirst({ where: { action: "admin.plan_applied_to_subscribers", targetId: small.id } }))!.id.length > 0 : false, true);
+
+  // Snapshot immutability + price change only affects new invoices
+  const snapPlanRes = await admin.post("/api/admin/plans", {
+    name: "پلن اسنپ‌شات", slug: "qa-snap", description: "آزمون تغییرناپذیری اسنپ‌شات",
+    price: 500000, billingPeriod: "monthly", messageLimit: 4, conversationLimit: 10, tokenLimit: 100000,
+    features: ["ویژگی اول"], featureFlags: { humanHandoff: true, bookings: true, export: true, customBranding: true, apiAccess: true, prioritySupport: false },
+  });
+  assert.equal(snapPlanRes.status, 201, snapPlanRes.text);
+  const snapPlan = snapPlanRes.json.plan;
+  const st = await createTenantWithOwner("qa-snap-tenant", "کسب‌وکار اسنپ‌شات", { planCode: "growth" });
+  assert.equal((await admin.patch(`/api/tenants/${st.tenant.id}`, { planId: snapPlan.id })).status, 200);
+  const stOwner = new TestClient(env.base);
+  assert.equal((await stOwner.login(st.email, st.password)).status, 200);
+  const co = await stOwner.post("/api/billing/checkout", { tenantId: st.tenant.id, planId: snapPlan.id });
+  assert.equal(co.status, 200, co.text);
+  assert.equal(co.json.plan.price, 500000);
+  assert.equal(co.json.plan.messageLimit, 4);
+  const inv1 = co.json.invoiceId;
+  // Change plan price + limit after invoice creation
+  assert.equal((await admin.patch(`/api/plans/${snapPlan.id}`, { price: 700000, messageLimit: 10 })).status, 200);
+  const invDetailBefore = await admin.get(`/api/admin/invoices/${inv1}`);
+  assert.equal(invDetailBefore.json.invoice.planSnapshot.price, 500000, "invoice snapshot is immutable");
+  assert.equal(invDetailBefore.json.invoice.planSnapshot.messageLimit, 4);
+  const paidSnap = await admin.patch(`/api/admin/invoices/${inv1}`, { action: "approve", note: "تست اسنپ‌شات" });
+  assert.equal(paidSnap.status, 200, paidSnap.text);
+  const subSnap = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: st.tenant.id } });
+  const parsedSnap = JSON.parse(subSnap.planSnapshotJson);
+  assert.equal(parsedSnap.price, 500000);
+  assert.equal(parsedSnap.messageLimit, 4);
+  // New checkout uses new price/limits
+  const co2 = await stOwner.post("/api/billing/checkout", { tenantId: st.tenant.id, planId: snapPlan.id });
+  assert.equal(co2.status, 200, co2.text);
+  assert.notEqual(co2.json.invoiceId, inv1);
+  assert.equal(co2.json.plan.price, 700000);
+  assert.equal(co2.json.plan.messageLimit, 10);
+
+  // Archive (not purchasable) and restore; unused plan hard delete
+  const arch = await admin.patch(`/api/plans/${snapPlan.id}`, { archived: true });
+  assert.equal(arch.status, 200);
+  assert.equal(arch.json.plan.archived, true);
+  assert.equal((await new TestClient(env.base).get("/api/plans")).json.some((p: any) => p.id === snapPlan.id), false);
+  const buyArchived = await stOwner.post("/api/billing/checkout", { tenantId: st.tenant.id, planId: snapPlan.id });
+  assert.equal(buyArchived.status, 404);
+  assert.equal((await admin.patch(`/api/plans/${snapPlan.id}`, { archived: false, isActive: true })).status, 200);
+  const delUnused = await admin.delete(`/api/plans/${dup.json.plan.id}`);
+  assert.equal(delUnused.status, 200);
+  assert.equal(delUnused.json.deleted, true);
+  const delUsed = await admin.delete(`/api/plans/${snapPlan.id}`);
+  assert.equal(delUsed.status, 200);
+  assert.equal(delUsed.json.archived, true, "used plan must be archived, never hard-deleted");
+  assert.ok(await env.prisma.plan.findUnique({ where: { id: snapPlan.id } }));
+});
+
+test("18. payment cards: Luhn/IBAN validation, forbidden CVV/expiry/PIN/OTP fields never stored, single primary, audit masking", async () => {
+  assert.equal((await owner.get("/api/admin/payment-cards")).status, 403);
+  assert.equal((await admin.post("/api/admin/payment-cards", { cardNumber: "6037991234567890", holderName: "تست" })).status, 400, "invalid Luhn rejected");
+  assert.equal((await admin.post("/api/admin/payment-cards", { cardNumber: "6037991234567893", holderName: "تست", iban: "IR000000000000000000000000" })).status, 400, "invalid IBAN rejected");
+  for (const bad of [{ cvv2: "123" }, { cvv: "123" }, { expiry: "12/30" }, { pin: "1234" }, { otp: "123456" }, { cvv2: "123", cardNumber: "6037991234567893", holderName: "تست" }]) {
+    const r = await admin.post("/api/admin/payment-cards", { cardNumber: "6037991234567893", holderName: "دارای فیلد ممنوع", ...bad });
+    assert.equal(r.status, 400, JSON.stringify(bad));
+  }
+  // Schema has no sensitive card columns
+  const cols: any[] = await env.prisma.$queryRawUnsafe('PRAGMA table_info("PaymentCard")');
+  const names = cols.map((c) => String(c.name).toLowerCase());
+  for (const forbidden of ["cvv", "cvv2", "cvc", "expiry", "expiration", "pin", "otp", "password"]) {
+    assert.ok(!names.some((n) => n.includes(forbidden)), `PaymentCard schema must not contain ${forbidden}`);
+  }
+
+  const cardA = "6037991234567893";
+  const cardB = "6219861234567898";
+  const iban = "IR820540102680020817909002";
+  // First card becomes primary automatically
+  const a = await admin.post("/api/admin/payment-cards", { cardNumber: cardA, holderName: "علی رضایی", bankName: "بانک ملی", iban, active: true, note: "کارت اصلی اول" });
+  assert.equal(a.status, 201, a.text);
+  assert.equal(a.json.card.isPrimary, true);
+  // Second card marked primary unsets first
+  const b = await admin.post("/api/admin/payment-cards", { cardNumber: cardB, holderName: "سارا محمدی", bankName: "بانک سامان", isPrimary: true, active: true });
+  assert.equal(b.status, 201, b.text);
+  assert.equal(b.json.card.isPrimary, true);
+  assert.equal((await env.prisma.paymentCard.findUniqueOrThrow({ where: { id: a.json.card.id } })).isPrimary, false);
+  // Exactly one primary
+  const primaries = await env.prisma.paymentCard.count({ where: { isPrimary: true } });
+  assert.equal(primaries, 1);
+  // Public settings shows primary card
+  const pub = await new TestClient(env.base).get("/api/public/settings");
+  assert.equal(pub.json.primaryCard.cardNumber, cardB);
+  assert.equal(pub.json.primaryCard.holderName, "سارا محمدی");
+  // Deactivate primary → another active card becomes primary
+  assert.equal((await admin.patch(`/api/admin/payment-cards/${b.json.card.id}`, { active: false })).status, 200);
+  assert.equal((await env.prisma.paymentCard.findUniqueOrThrow({ where: { id: a.json.card.id } })).isPrimary, true);
+  // Cannot make inactive card primary
+  assert.equal((await admin.patch(`/api/admin/payment-cards/${b.json.card.id}`, { isPrimary: true })).status, 400);
+  // Reactivate B and make it primary explicitly
+  const reB = await admin.patch(`/api/admin/payment-cards/${b.json.card.id}`, { active: true, isPrimary: true });
+  assert.equal(reB.status, 200, reB.text);
+  assert.equal(reB.json.card.isPrimary, true);
+  assert.equal((await env.prisma.paymentCard.findUniqueOrThrow({ where: { id: a.json.card.id } })).isPrimary, false);
+  // Audit logs mask full card number
+  const audits = await env.prisma.auditLog.findMany({ where: { targetType: "payment_card" }, orderBy: { createdAt: "desc" }, take: 20 });
+  assert.ok(audits.length > 0);
+  for (const log of audits) {
+    assert.ok(!log.beforeJson.includes(cardA) && !log.beforeJson.includes(cardB), "full card number leaked in audit before");
+    assert.ok(!log.afterJson.includes(cardA) && !log.afterJson.includes(cardB), "full card number leaked in audit after");
+  }
+  assert.ok(audits.some((l) => l.afterJson.includes(cardB.slice(-4))));
+  // Ensure primary active card exists for checkout tests
+  const currentPrimary = await env.prisma.paymentCard.findFirst({ where: { isPrimary: true } });
+  assert.ok(currentPrimary && currentPrimary.active);
+});
+
+test("19. checkout → payment card → secure receipt upload → admin review → idempotent activation; duplicates, reject/reupload, expiry, legacy USDT, renewal rules", async () => {
+  // Ensure a primary active card exists (test 18 creates it; keep test independent)
+  let primary = await env.prisma.paymentCard.findFirst({ where: { active: true, isPrimary: true } });
+  if (!primary) {
+    const r = await admin.post("/api/admin/payment-cards", { cardNumber: "6037991234567893", holderName: "علی رضایی", bankName: "بانک ملی", iban: "IR820540102680020817909002", active: true, isPrimary: true });
+    assert.equal(r.status, 201, r.text);
+    primary = await env.prisma.paymentCard.findUniqueOrThrow({ where: { id: r.json.card.id } });
+  }
+  const payPlanRes = await admin.post("/api/admin/plans", {
+    name: "پلن پرداخت آزمون", slug: "qa-pay", description: "پلن آزمون پرداخت و رسید",
+    price: 450000, billingPeriod: "monthly", messageLimit: 50, conversationLimit: 20, voiceMinutes: 10, tokenLimit: 500000,
+    knowledgeItemsLimit: 20, knowledgeStorageMb: 20, channelsLimit: 3, operatorsLimit: 3, domainsLimit: 3, uploadSizeMb: 5,
+    features: ["آزمون پرداخت"], featureFlags: { humanHandoff: true, bookings: true, export: true, customBranding: true, apiAccess: true, prioritySupport: true },
+  });
+  assert.equal(payPlanRes.status, 201, payPlanRes.text);
+  const payPlan = payPlanRes.json.plan;
+
+  const t = await createTenantWithOwner("qa-pay-tenant", "کسب‌وکار پرداخت", { planCode: "starter" });
+  const payer = new TestClient(env.base);
+  assert.equal((await payer.login(t.email, t.password)).status, 200);
+  const other = new TestClient(env.base);
+  assert.equal((await other.login(tenantB.email, tenantB.password)).status, 200);
+
+  const co = await payer.post("/api/billing/checkout", { tenantId: t.tenant.id, planId: payPlan.id });
+  assert.equal(co.status, 200, co.text);
+  const invoiceId = co.json.invoiceId;
+  assert.equal(co.json.status, "pending_payment");
+  assert.equal(co.json.amount, 450000 + Math.round(450000 * 0.09));
+  assert.equal(co.json.paymentCard.cardNumber, primary.cardNumber);
+  assert.ok(co.json.expiresAt);
+  assert.ok(new Date(co.json.expiresAt).getTime() > Date.now() + 40 * 3600_000);
+
+  // Owner detail shows card, instructions, snapshot; IDOR and anonymous protections
+  const detail = await payer.get(`/api/billing/invoices/${invoiceId}`);
+  assert.equal(detail.status, 200, detail.text);
+  assert.equal(detail.json.invoice.status, "pending_payment");
+  assert.equal(detail.json.paymentCard.cardNumber, primary.cardNumber);
+  assert.ok(detail.json.paymentInstructions.length > 5);
+  assert.equal(detail.json.planSnapshot.price, 450000);
+  assert.equal((await new TestClient(env.base).get(`/api/billing/invoices/${invoiceId}`)).status, 401);
+  assert.equal((await other.get(`/api/billing/invoices/${invoiceId}`)).status, 403);
+  assert.equal((await new TestClient(env.base).post(`/api/billing/invoices/${invoiceId}/receipt`, {})).status, 401);
+  assert.equal((await other.post(`/api/billing/invoices/${invoiceId}/receipt`, {})).status, 403);
+
+  const imgA = await makeTestImage("A");
+  const imgB = await makeTestImage("B", "jpeg");
+  const imgWebp = await makeTestImage("C", "webp");
+
+  // Invalid file uploads are rejected before storage
+  const evilSvg = await uploadReceipt(payer, invoiceId, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), { filename: "receipt.png", mime: "image/png" });
+  assert.ok([400, 415].includes(evilSvg.status), evilSvg.text);
+  const evilHtml = await uploadReceipt(payer, invoiceId, Buffer.from("<!doctype html><html><script>alert(1)</script></html>"), { filename: "receipt.png", mime: "image/png" });
+  assert.equal(evilHtml.status, 415, evilHtml.text);
+  const evilPdf = await uploadReceipt(payer, invoiceId, Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj"), { filename: "receipt.png", mime: "image/png" });
+  assert.equal(evilPdf.status, 415, evilPdf.text);
+  const evilExe = await uploadReceipt(payer, invoiceId, Buffer.concat([Buffer.from("MZ"), Buffer.alloc(100)]), { filename: "receipt.png", mime: "image/png" });
+  assert.equal(evilExe.status, 415, evilExe.text);
+  const corrupt = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("not really a png")]);
+  const corruptRes = await uploadReceipt(payer, invoiceId, corrupt, { filename: "receipt.png", mime: "image/png" });
+  assert.equal(corruptRes.status, 400, corruptRes.text);
+  assert.equal(corruptRes.json.code, "RECEIPT_CORRUPT");
+  // Huge dimensions rejected
+  const wide = await sharp({ create: { width: 10001, height: 18, channels: 3, background: { r: 0, g: 0, b: 0 } } }).png().toBuffer();
+  const wideRes = await uploadReceipt(payer, invoiceId, wide, { filename: "wide.png", mime: "image/png" });
+  assert.equal(wideRes.status, 413, wideRes.text);
+  assert.equal(wideRes.json.code, "RECEIPT_DIMENSIONS_TOO_LARGE");
+  // Oversized (receipt max size from admin setting = 1MB temporarily)
+  await admin.patch("/api/admin/settings", { receiptMaxSizeMb: 1 });
+  const overBytes = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(1200 * 1024)]);
+  const overRes = await uploadReceipt(payer, invoiceId, overBytes, { filename: "big.png", mime: "image/png" });
+  assert.equal(overRes.status, 413, overRes.text);
+  await admin.patch("/api/admin/settings", { receiptMaxSizeMb: 5 });
+  // Attempts cap enforced
+  await env.prisma.invoice.update({ where: { id: invoiceId }, data: { receiptAttempts: 10 } });
+  const capped = await uploadReceipt(payer, invoiceId, imgA, { fields: { trackingNumber: "CAP" } });
+  assert.equal(capped.status, 429, capped.text);
+  assert.equal(capped.json.code, "RECEIPT_ATTEMPTS_EXCEEDED");
+  await env.prisma.invoice.update({ where: { id: invoiceId }, data: { receiptAttempts: 0 } });
+
+  // Polyglot PNG with appended HTML/script: server re-encodes to clean WebP stripping metadata
+  const polyglot = Buffer.concat([imgA, Buffer.from("<script>alert('polyglot')</script>")]);
+  const submitted = await uploadReceipt(payer, invoiceId, polyglot, { fields: { trackingNumber: "TRK-12345", payerCardLast4: "۴۳۲۱", paymentDate: new Date().toISOString() } });
+  assert.equal(submitted.status, 200, submitted.text);
+  assert.equal(submitted.json.status, "receipt_submitted");
+  const invAfter = await env.prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  assert.equal(invAfter.status, "receipt_submitted");
+  assert.equal(invAfter.trackingNumber, "TRK-12345");
+  assert.equal(invAfter.payerCardLast4, "4321");
+  assert.equal(invAfter.receiptMime, "image/webp");
+  assert.ok(invAfter.receiptFile && invAfter.receiptFile.endsWith(".webp"));
+  assert.ok(invAfter.receiptSha256 && invAfter.receiptSha256.length === 64);
+  // Stored outside public dir and re-encoded WebP with no EXIF, no script payload
+  const storedPath = path.join(env.receiptsDir, invAfter.receiptFile!);
+  assert.ok(fs.existsSync(storedPath), "receipt must be stored under configured receipts dir outside public/");
+  assert.ok(!fs.existsSync(path.join(process.cwd(), "public", "receipts")));
+  const storedBuf = fs.readFileSync(storedPath);
+  assert.equal(storedBuf.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(storedBuf.subarray(8, 12).toString("ascii"), "WEBP");
+  assert.ok(!storedBuf.includes(Buffer.from("polyglot")));
+  const meta = await sharp(storedBuf).metadata();
+  assert.equal(meta.format, "webp");
+  assert.equal(meta.exif, undefined, "EXIF/metadata must be stripped");
+  // admin notification/alert for new receipt
+  assert.ok((await env.prisma.alert.count({ where: { type: "payment_receipt_submitted", tenantId: t.tenant.id } })) >= 1);
+
+  // Receipt serving auth + headers
+  const ownerFetch = await fetch(`${env.base}/api/billing/invoices/${invoiceId}/receipt`, { headers: { cookie: payer.cookieHeader() } });
+  assert.equal(ownerFetch.status, 200);
+  assert.equal(ownerFetch.headers.get("content-type"), "image/webp");
+  assert.equal(ownerFetch.headers.get("x-content-type-options"), "nosniff");
+  assert.ok((ownerFetch.headers.get("cache-control") || "").includes("private"));
+  const ownerBytes = Buffer.from(await ownerFetch.arrayBuffer());
+  assert.ok(ownerBytes.equals(storedBuf));
+  const adminFetch = await fetch(`${env.base}/api/billing/invoices/${invoiceId}/receipt`, { headers: { cookie: admin.cookieHeader() } });
+  assert.equal(adminFetch.status, 200);
+  const otherFetch = await fetch(`${env.base}/api/billing/invoices/${invoiceId}/receipt`, { headers: { cookie: other.cookieHeader() } });
+  assert.equal(otherFetch.status, 403);
+  const anonFetch = await fetch(`${env.base}/api/billing/invoices/${invoiceId}/receipt`);
+  assert.equal(anonFetch.status, 401);
+  assert.equal((await payer.get(`/api/billing/invoices/${invoiceId}`)).json.invoice.receiptUrl, `/api/billing/invoices/${invoiceId}/receipt`);
+
+  // Duplicate-receipt detection across invoices (same original bytes)
+  const payPlan2Res = await admin.post("/api/admin/plans", {
+    name: "پلن پرداخت دوم", slug: "qa-pay-b", description: "پلن دوم آزمون",
+    price: 300000, billingPeriod: "monthly", messageLimit: 20, conversationLimit: 10, tokenLimit: 100000,
+    features: ["دوم"], featureFlags: { humanHandoff: true, bookings: true, export: true, customBranding: true, apiAccess: true, prioritySupport: false },
+  });
+  assert.equal(payPlan2Res.status, 201);
+  const co2 = await payer.post("/api/billing/checkout", { tenantId: t.tenant.id, planId: payPlan2Res.json.plan.id });
+  assert.equal(co2.status, 200, co2.text);
+  const invoice2 = co2.json.invoiceId;
+  const dupUpload = await uploadReceipt(payer, invoice2, polyglot, { fields: { trackingNumber: "DUP-1" } });
+  assert.equal(dupUpload.status, 200, dupUpload.text);
+  assert.equal(dupUpload.json.duplicateWarning, true);
+  const adminDet2 = await admin.get(`/api/admin/invoices/${invoice2}`);
+  assert.ok(adminDet2.json.duplicates.some((d: any) => d.id === invoiceId));
+  // Admin detail includes receipt url, snapshot, events
+  const adminDet1 = await admin.get(`/api/admin/invoices/${invoiceId}`);
+  assert.equal(adminDet1.status, 200);
+  assert.ok(adminDet1.json.invoice.receiptUrl.includes("/receipt"));
+  assert.equal(adminDet1.json.snapshot.name, "پلن پرداخت آزمون");
+  assert.ok(adminDet1.json.events.some((e: any) => e.type === "receipt_uploaded"));
+
+  // Reject requires reason; rejection notifies owner; owner re-uploads a different image
+  assert.equal((await admin.patch(`/api/admin/invoices/${invoiceId}`, { action: "reject" })).status, 400);
+  const rejected = await admin.patch(`/api/admin/invoices/${invoiceId}`, { action: "reject", reason: "تصویر رسید ناخوانا است." });
+  assert.equal(rejected.status, 200, rejected.text);
+  assert.equal(rejected.json.invoice.status, "rejected");
+  assert.ok((await env.prisma.notification.count({ where: { tenantId: t.tenant.id, type: "invoice_rejected" } })) >= 1);
+  assert.ok(await env.prisma.outboxEmail.findFirst({ where: { to: t.email, subject: { contains: "رد" } } }));
+  const ownerRejected = await payer.get(`/api/billing/invoices/${invoiceId}`);
+  assert.equal(ownerRejected.json.invoice.status, "rejected");
+  assert.ok(ownerRejected.json.invoice.rejectionReason.includes("ناخوانا"));
+  const reUp = await uploadReceipt(payer, invoiceId, imgB, { filename: "receipt.jpg", mime: "image/jpeg", fields: { trackingNumber: "TRK-REUPLOAD" } });
+  assert.equal(reUp.status, 200, reUp.text);
+  assert.equal(reUp.json.status, "receipt_submitted");
+  const invReUp = await env.prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  assert.notEqual(invReUp.receiptSha256, invAfter.receiptSha256);
+  assert.equal(invReUp.trackingNumber, "TRK-REUPLOAD");
+  // Old receipt file cleaned up on replace
+  assert.ok(!fs.existsSync(storedPath), "replaced receipt file should be removed");
+  assert.ok(fs.existsSync(path.join(env.receiptsDir, invReUp.receiptFile!)));
+
+  // Admin request new receipt on invoice2
+  const reqNew = await admin.patch(`/api/admin/invoices/${invoice2}`, { action: "request_receipt", message: "لطفاً رسید جدید بارگذاری کنید." });
+  assert.equal(reqNew.status, 200, reqNew.text);
+  assert.equal(reqNew.json.invoice.status, "pending_payment");
+  assert.ok((await env.prisma.invoiceEvent.count({ where: { invoiceId: invoice2, type: "receipt_requested" } })) >= 1);
+
+  // Concurrent/idempotent approval: two simultaneous approvals must extend exactly once
+  const beforeSub = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: t.tenant.id } });
+  const [ap1, ap2] = await Promise.all([
+    admin.patch(`/api/admin/invoices/${invoiceId}`, { action: "approve", paymentRef: "PAY-CONCURRENT", note: "تأیید هم‌زمان" }),
+    admin.patch(`/api/admin/invoices/${invoiceId}`, { action: "approve", paymentRef: "PAY-CONCURRENT", note: "تأیید هم‌زمان" }),
+  ]);
+  assert.equal(ap1.status, 200, ap1.text);
+  assert.equal(ap2.status, 200, ap2.text);
+  const paidInv = await env.prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  assert.equal(paidInv.status, "paid");
+  assert.ok(paidInv.fulfilledAt);
+  assert.equal(paidInv.planSnapshotJson, invReUp.planSnapshotJson, "invoice snapshot stays immutable after approval");
+  const subAfter = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: t.tenant.id } });
+  assert.equal(subAfter.planId, payPlan.id);
+  const expectedDays = (subAfter.renewsAt.getTime() - Date.now()) / 86400000;
+  assert.ok(expectedDays > 26 && expectedDays < 34, `upgrade should start a single new monthly period, got ${expectedDays}d`);
+  assert.equal(subAfter.messageUsage, 0);
+  assert.equal(subAfter.tokenUsage, 0);
+  assert.equal(JSON.parse(subAfter.planSnapshotJson).price, 450000);
+  assert.equal((await env.prisma.auditLog.count({ where: { targetId: invoiceId, action: "admin.invoice_approved" } })), 1, "duplicate approvals must audit once");
+  assert.equal((await env.prisma.invoiceEvent.count({ where: { invoiceId, type: "approved" } })), 1);
+  assert.equal((await env.prisma.notification.count({ where: { tenantId: t.tenant.id, type: "invoice_approved" } })), 1);
+  assert.ok(await env.prisma.outboxEmail.findFirst({ where: { to: t.email, subject: { contains: "تأیید" } } }));
+  const thirdApprove = await admin.patch(`/api/admin/invoices/${invoiceId}`, { action: "approve" });
+  assert.equal(thirdApprove.status, 200);
+  assert.equal(thirdApprove.json.idempotent, true);
+  const subAfter3 = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: t.tenant.id } });
+  assert.equal(subAfter3.renewsAt.getTime(), subAfter.renewsAt.getTime(), "third approval must not extend again");
+  // Owner invoice list includes invoiceNumber & snapshot; admin list filters/search work
+  const ownerInvoices = await payer.get(`/api/billing/invoices?tenantId=${t.tenant.id}`);
+  assert.ok(ownerInvoices.json.some((i: any) => i.id === invoiceId && i.invoiceNumber));
+  const search = await admin.get(`/api/admin/invoices?q=${encodeURIComponent(paidInv.invoiceNumber!)}`);
+  assert.ok(search.json.some((i: any) => i.id === invoiceId));
+  const counts = await admin.get("/api/admin/invoices/counts");
+  assert.equal(counts.status, 200);
+  assert.ok(typeof counts.json.receipt_submitted === "number");
+
+  // Renewal/upgrade/downgrade rules on a dedicated tenant
+  const rPlan = await admin.post("/api/admin/plans", { name: "پلن تمدید", slug: "qa-renew", description: "پلن تمدید ماهانه", price: 600000, billingPeriod: "monthly", messageLimit: 100, conversationLimit: 50, tokenLimit: 1000000, features: ["تمدید"], featureFlags: { humanHandoff: true, bookings: true, export: true, customBranding: true, apiAccess: true, prioritySupport: false } });
+  const upPlan = await admin.post("/api/admin/plans", { name: "پلن ارتقا", slug: "qa-upgrade", description: "پلن ارتقا ماهانه", price: 900000, billingPeriod: "monthly", messageLimit: 200, conversationLimit: 100, tokenLimit: 2000000, features: ["ارتقا"], featureFlags: { humanHandoff: true, bookings: true, export: true, customBranding: true, apiAccess: true, prioritySupport: false } });
+  assert.equal(rPlan.status, 201); assert.equal(upPlan.status, 201);
+  const rp = rPlan.json.plan; const upp = upPlan.json.plan;
+  const rt = await createTenantWithOwner("qa-renew-tenant", "کسب‌وکار تمدید", { planCode: "starter" });
+  const rOwner = new TestClient(env.base);
+  assert.equal((await rOwner.login(rt.email, rt.password)).status, 200);
+  const r1 = await rOwner.post("/api/billing/checkout", { tenantId: rt.tenant.id, planId: rp.id });
+  assert.equal((await admin.patch(`/api/admin/invoices/${r1.json.invoiceId}`, { action: "approve" })).status, 200);
+  const sub1 = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: rt.tenant.id } });
+  await env.prisma.subscription.update({ where: { tenantId: rt.tenant.id }, data: { messageUsage: 7, tokenUsage: 77 } });
+  const r2 = await rOwner.post("/api/billing/checkout", { tenantId: rt.tenant.id, planId: rp.id });
+  assert.equal(r2.status, 200, r2.text);
+  assert.equal((await admin.patch(`/api/admin/invoices/${r2.json.invoiceId}`, { action: "approve" })).status, 200);
+  const sub2 = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: rt.tenant.id } });
+  // Same-plan renewal before expiry extends from current renewal date; counters preserved
+  const diffDays = (sub2.renewsAt.getTime() - sub1.renewsAt.getTime()) / 86400000;
+  assert.ok(diffDays > 27 && diffDays < 32, `renewal before expiry must extend from current end (${diffDays}d)`);
+  assert.equal(sub2.messageUsage, 7);
+  assert.equal(sub2.tokenUsage, 77);
+  // Upgrade: starts new period immediately and resets usage
+  const upInv = await rOwner.post("/api/billing/checkout", { tenantId: rt.tenant.id, planId: upp.id });
+  assert.equal(upInv.status, 200, upInv.text);
+  const upPaid = await admin.patch(`/api/admin/invoices/${upInv.json.invoiceId}`, { action: "approve" });
+  assert.equal(upPaid.status, 200, upPaid.text);
+  const subUp = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: rt.tenant.id } });
+  assert.equal(subUp.planId, upp.id);
+  assert.equal(subUp.messageUsage, 0);
+  assert.equal(subUp.tokenUsage, 0);
+  const upDays = (subUp.renewsAt.getTime() - Date.now()) / 86400000;
+  assert.ok(upDays > 26 && upDays < 34, "upgrade starts new period now");
+  // Downgrade: scheduled at renewal, not applied immediately
+  const downInv = await rOwner.post("/api/billing/checkout", { tenantId: rt.tenant.id, planId: rp.id });
+  assert.equal(downInv.status, 200, downInv.text);
+  const downPaid = await admin.patch(`/api/admin/invoices/${downInv.json.invoiceId}`, { action: "approve" });
+  assert.equal(downPaid.status, 200, downPaid.text);
+  assert.equal(downPaid.json.scheduledDowngrade, true);
+  const subDown = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: rt.tenant.id } });
+  assert.equal(subDown.planId, upp.id, "downgrade keeps current plan until renewal");
+  assert.equal(subDown.pendingPlanId, rp.id);
+  assert.ok(subDown.pendingPlanSnapshotJson.includes("qa-renew"));
+  // Simulate renewal point: quota check applies scheduled downgrade
+  await env.prisma.subscription.update({ where: { tenantId: rt.tenant.id }, data: { renewsAt: new Date(Date.now() - 60_000), pendingEffectiveAt: new Date(Date.now() - 60_000), messageUsage: 0 } });
+  const rc = new TestClient(env.base, nextIp());
+  const rs = await widgetSession(rc, rt.tenant.id, { origin: env.base });
+  assert.equal(rs.status, 200);
+  const rchat = await chat(rc, rt.tenant.id, rs.json.token, "سلام و درود");
+  assert.equal(rchat.status, 200, rchat.text);
+  const subRenewed = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: rt.tenant.id } });
+  assert.equal(subRenewed.planId, rp.id, "scheduled downgrade applies at renewal");
+  assert.equal(subRenewed.pendingPlanId, null);
+  assert.ok(subRenewed.renewsAt.getTime() > Date.now());
+
+  // Auto-expiry through background queue worker: trigger an ingestion job which ticks the worker
+  const expireCo = await other.post("/api/billing/checkout", { tenantId: tenantB.tenant.id, planId: (await env.prisma.plan.findUniqueOrThrow({ where: { code: "growth" } })).id });
+  assert.equal(expireCo.status, 200, expireCo.text);
+  const expId = expireCo.json.invoiceId;
+  await env.prisma.invoice.update({ where: { id: expId }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+  const triggerJob = await other.post("/api/knowledge", { tenantId: tenantB.tenant.id, type: "website", title: "تریگر صف", url: env.mockSite.url });
+  assert.equal(triggerJob.status, 202, triggerJob.text);
+  await waitFor(async () => {
+    const row = await env.prisma.invoice.findUnique({ where: { id: expId } });
+    return row?.status === "expired";
+  }, 10000, 100);
+  assert.ok((await env.prisma.invoiceEvent.count({ where: { invoiceId: expId, type: "expired" } })) >= 1);
+  const uploadExpired = await uploadReceipt(other, expId, imgWebp, { filename: "r.webp", mime: "image/webp" });
+  assert.ok([409, 410].includes(uploadExpired.status), uploadExpired.text);
+
+  // Legacy USDT invoice remains readable and confirmable by admin (fields retained, no new USDT flows)
+  const growthPlan = await env.prisma.plan.findUniqueOrThrow({ where: { code: "growth" } });
+  const legacy = await env.prisma.invoice.create({
+    data: {
+      tenantId: tenantB.tenant.id, planId: growthPlan.id, subtotal: 890000, tax: 80100, amount: 970100,
+      currency: "USDT", usdtRate: 100000, usdtAmount: 9.7, billingCycle: "monthly", months: 1,
+      status: "pending", periodStart: new Date(), periodEnd: new Date(Date.now() + 30 * 86400000),
+      planSnapshotJson: JSON.stringify({ id: growthPlan.id, code: growthPlan.code, slug: growthPlan.slug, name: growthPlan.name, description: growthPlan.description, price: growthPlan.priceMonthly, billingPeriod: "monthly", messageLimit: growthPlan.messageLimit, conversationLimit: growthPlan.conversationLimit, voiceMinutes: growthPlan.voiceMinutes, tokenLimit: growthPlan.tokenLimit, features: [], featureFlags: {}, ctaText: "خرید" }),
+    },
+  });
+  const legacyRead = await admin.get(`/api/admin/invoices/${legacy.id}`);
+  assert.equal(legacyRead.status, 200, legacyRead.text);
+  assert.equal(legacyRead.json.invoice.currency, "USDT");
+  assert.equal(legacyRead.json.invoice.usdtAmount, 9.7);
+  const legacyOwner = await other.get(`/api/billing/invoices/${legacy.id}`);
+  assert.equal(legacyOwner.status, 200);
+  const legacyPaid = await admin.patch(`/api/admin/invoices/${legacy.id}`, { action: "mark_paid", paymentRef: "LEGACY-USDT-CONFIRMED" });
+  assert.equal(legacyPaid.status, 200, legacyPaid.text);
+  assert.equal(legacyPaid.json.invoice.status, "paid");
+  const legacyDb = await env.prisma.invoice.findUniqueOrThrow({ where: { id: legacy.id } });
+  assert.equal(legacyDb.currency, "USDT");
+  assert.equal(legacyDb.usdtRate, 100000);
+  assert.equal(legacyDb.usdtAmount, 9.7);
 });

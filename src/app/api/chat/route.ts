@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { runReceptionist, detectBooking, normalizePhone } from "@/lib/ai-engine";
 import { checkQuota, reserveMessages, reserveConversations, releaseMessages, releaseConversations, recordUsage } from "@/lib/quota";
+import { getTenantEntitlements } from "@/lib/entitlements";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { verifyWidgetToken } from "@/lib/crypto";
@@ -186,6 +187,13 @@ export async function POST(req: Request) {
       }));
     }
 
+    // Plan feature flags gate real capabilities (human handoff, leads, bookings).
+    const entitlements = await getTenantEntitlements(tenantId).catch(() => null);
+    const planFlags = entitlements?.featureFlags || {};
+    const humanHandoffAllowed = planFlags.humanHandoff !== false;
+    const leadsAllowed = planFlags.leadCapture !== false;
+    const bookingsAllowed = planFlags.bookings !== false;
+
     let result;
     try {
       result = await runReceptionist({
@@ -194,13 +202,13 @@ export async function POST(req: Request) {
           systemPrompt: tenant.agent.systemPrompt,
           temperature: tenant.agent.temperature,
           confidenceThreshold: tenant.agent.confidenceThreshold,
-          humanHandoff: tenant.agent.humanHandoff,
+          humanHandoff: tenant.agent.humanHandoff && humanHandoffAllowed,
           growthLoop: tenant.agent.growthLoop,
           name: tenant.agent.name,
           model: tenant.agent.model,
           modelOverride: tenant.agent.modelOverride,
           aiProviderId: tenant.agent.aiProviderId,
-          captureLeads: tenant.agent.captureLeads,
+          captureLeads: tenant.agent.captureLeads !== false && leadsAllowed,
           greetingMessage: tenant.agent.greetingMessage,
         },
         businessName: tenant.name,
@@ -273,7 +281,7 @@ export async function POST(req: Request) {
     const allowSideEffects = !result.guard;
     let leadSaved = false;
     let leadPhone = "";
-    if (allowSideEffects && tenant.agent.captureLeads !== false && result.lead.detected) {
+    if (allowSideEffects && leadsAllowed && tenant.agent.captureLeads !== false && result.lead.detected) {
       leadPhone = result.lead.phone ? result.lead.phone.replace(/[^\d+]/g, "").slice(0, 20) : "";
       if (leadPhone) {
         const lead = await db.lead.upsert({
@@ -299,7 +307,7 @@ export async function POST(req: Request) {
 
     let bookingCreated: { type: string; label: string } | null = null;
     const booking = detectBooking(message);
-    if (allowSideEffects && booking.detected && booking.type) {
+    if (allowSideEffects && bookingsAllowed && booking.detected && booking.type) {
       const bookingLabels: Record<string, string> = { order: "سفارش", reservation: "رزرو", appointment: "نوبت", callback: "درخواست تماس" };
       try {
         await db.booking.create({

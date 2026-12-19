@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { writeAudit } from "@/lib/audit";
 import { handleRouteError } from "@/lib/http";
 import { isResponse, requireTenantOwner } from "@/lib/auth";
+import { guardCount } from "@/lib/plan-guards";
 
 const ALLOWED_ROLES = ["operator", "business_owner"];
 
@@ -51,6 +52,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "فقط مدیر پلتفرم می‌تواند مالک کسب‌وکار جدید بسازد" }, { status: 403 });
   }
 
+  if (role === "operator") {
+    const opCount = await db.user.count({ where: { tenantId: auth.tenantId, role: "operator", deletedAt: null } });
+    const opGuard = await guardCount(auth.tenantId, "operatorsLimit", opCount);
+    if (!opGuard.ok) return NextResponse.json({ error: opGuard.error, code: opGuard.code }, { status: 403 });
+  }
   const normalizedEmail = email.toLowerCase().trim();
   const existing = await db.user.findUnique({ where: { email: normalizedEmail }, select: { id: true } });
   if (existing) return NextResponse.json({ error: "این ایمیل قبلاً ثبت شده است" }, { status: 409 });

@@ -23,6 +23,7 @@ import { AdminRevenue } from "./revenue";
 import { AdminTokens } from "./tokens";
 import { AdminLeads } from "./leads";
 import { AdminPayments } from "./payments";
+import { AdminPaymentSettings } from "./payment-settings";
 import { AdminAiProviders } from "./ai-providers";
 import { AdminUsers, AdminSettings, AdminHealth, AdminAudit, AdminConversations, AdminSupport } from "./ops";
 import { SecurityTab } from "@/components/dashboard/extras";
@@ -38,8 +39,9 @@ const NAV = [
   { key: "users", label: "کاربران", icon: Users, title: "مدیریت کاربران" },
   { key: "conversations", label: "گفتگوها", icon: MessageSquare, title: "پایش و مدیریت گفتگوها" },
   { key: "leads", label: "لیدها", icon: UserPlus, title: "لیدهای جذب‌شده در کل پلتفرم" },
-  { key: "payments", label: "پرداخت‌ها", icon: Receipt, title: "مدیریت صورتحساب و پرداخت‌ها" },
-  { key: "plans", label: "تعرفه‌ها", icon: CreditCard, title: "مدیریت تعرفه و پلن‌ها" },
+  { key: "payments", label: "پرداخت‌ها", icon: Receipt, title: "بررسی رسیدها و صورتحساب‌ها" },
+  { key: "payment-settings", label: "اطلاعات کارت و پرداخت", icon: Wallet, title: "تنظیمات پرداخت کارت‌به‌کارت" },
+  { key: "plans", label: "تعرفه‌ها و پلن‌ها", icon: CreditCard, title: "مدیریت تعرفه و پلن‌ها" },
   { key: "revenue", label: "درآمد", icon: Wallet, title: "تحلیل درآمد پلتفرم" },
   { key: "tokens", label: "توکن‌ها", icon: Cpu, title: "مصرف توکن هوش مصنوعی" },
   { key: "ai-providers", label: "موتور هوش مصنوعی", icon: Cpu, title: "مدیریت مدل‌ها و APIهای هوش مصنوعی" },
@@ -60,6 +62,7 @@ export function AdminView() {
   const [newPassword, setNewPassword] = React.useState("");
   const [changingPassword, setChangingPassword] = React.useState(false);
   const [healthStatus, setHealthStatus] = React.useState<"ok" | "degraded" | "down" | "loading">("loading");
+  const [receiptBadge, setReceiptBadge] = React.useState(0);
 
   // Safe-mount flag for theme toggle (avoids hydration mismatch)
   React.useEffect(() => {
@@ -73,6 +76,22 @@ export function AdminView() {
     const t = setInterval(check, 20000);
     return () => { active = false; clearInterval(t); };
   }, [session]);
+  // Badge count for receipts waiting admin review (nav + mobile sheet).
+  React.useEffect(() => {
+    if (!session || session.role !== "super_admin") return;
+    let active = true;
+    const load = () => api<{ receipt_submitted?: number }>("/api/admin/invoices/counts").then((c) => { if (active) setReceiptBadge(c.receipt_submitted || 0); }).catch(() => {});
+    const onChanged = () => load();
+    load();
+    const t = setInterval(load, 20000);
+    window.addEventListener("admin:payments-changed", onChanged);
+    return () => { active = false; clearInterval(t); window.removeEventListener("admin:payments-changed", onChanged); };
+  }, [session]);
+  React.useEffect(() => {
+    if (adminTab === "payments" && session?.role === "super_admin") {
+      api<{ receipt_submitted?: number }>("/api/admin/invoices/counts").then((c) => setReceiptBadge(c.receipt_submitted || 0)).catch(() => {});
+    }
+  }, [adminTab, session]);
 
   // Internal guard: super_admin only
   if (!session || session.role !== "super_admin") {
@@ -133,6 +152,9 @@ export function AdminView() {
             >
               <Icon className="size-4 shrink-0" />
               <span className="flex-1 text-right">{n.label}</span>
+              {n.key === "payments" && receiptBadge > 0 && (
+                <span className="min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold grid place-items-center" aria-label={`${receiptBadge} رسید در انتظار بررسی`}>{receiptBadge.toLocaleString("fa-IR")}</span>
+              )}
               {isActive && <ChevronLeft className="size-4" />}
             </button>
           );
@@ -243,6 +265,7 @@ export function AdminView() {
             {adminTab === "conversations" && <AdminConversations />}
             {adminTab === "leads" && <AdminLeads />}
             {adminTab === "payments" && <AdminPayments />}
+            {adminTab === "payment-settings" && <AdminPaymentSettings />}
             {adminTab === "plans" && <AdminPlans />}
             {adminTab === "revenue" && <AdminRevenue />}
             {adminTab === "tokens" && <AdminTokens />}

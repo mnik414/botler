@@ -8,6 +8,8 @@ import { writeAudit } from "@/lib/audit";
 import { addDays } from "@/lib/date";
 import { effectiveTenantStatus } from "@/lib/tenant-status";
 import { getRetrievalMode } from "@/lib/rag";
+import { getTenantEntitlements } from "@/lib/entitlements";
+import { parsePlanSnapshot, planToSnapshot } from "@/lib/plans";
 
 const PUBLIC_SELECT = {
   id: true,
@@ -23,6 +25,8 @@ const PUBLIC_SELECT = {
   instagram: true,
   hours: true,
   language: true,
+  indexable: true,
+  publicFaqEnabled: true,
 } as const;
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -54,6 +58,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       if (!tenant) return NextResponse.json({ error: "not found" }, { status: 404 });
       const base = parseAllowedDomains(tenant.allowedDomainsJson);
       const retrievalMode = await getRetrievalMode(id).catch(() => "lexical" as const);
+      const entitlements = await getTenantEntitlements(id).catch(() => null);
       const { allowedDomainsJson, widgetSettingsJson, socialJson, ...rest } = tenant;
       return NextResponse.json({
         ...rest,
@@ -62,6 +67,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         social: parseJsonObject(socialJson),
         effectiveStatus: effectiveTenantStatus(tenant, tenant.subscription),
         retrievalMode,
+        planSnapshot: parsePlanSnapshot(tenant.subscription?.planSnapshotJson) || (tenant.plan ? planToSnapshot(tenant.plan) : null),
+        pendingPlanSnapshot: parsePlanSnapshot((tenant.subscription as any)?.pendingPlanSnapshotJson),
+        entitlements,
       });
     }
 
@@ -87,15 +95,25 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const existing = await db.tenant.findUnique({ where: { id } });
     if (!existing) return NextResponse.json({ error: "کسب‌وکار یافت نشد" }, { status: 404 });
     const isAdmin = auth.user.role === "super_admin";
+    const entitlements = await getTenantEntitlements(id).catch(() => null);
+    const flags = entitlements?.featureFlags || {};
     const data: any = {};
     const stringFields = ["name", "description", "phone", "address", "instagram", "website", "whatsapp", "category", "hours", "language"];
     for (const k of stringFields) {
       if (typeof body[k] === "string") data[k] = body[k].trim().slice(0, k === "description" ? 3000 : 500);
     }
     if (typeof body.name === "string" && !data.name) return NextResponse.json({ error: "نام کسب‌وکار الزامی است" }, { status: 400 });
-    if (typeof body.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(body.accentColor)) data.accentColor = body.accentColor;
+    if (typeof body.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(body.accentColor)) {
+      if (body.accentColor !== existing.accentColor && flags.customBranding === false) {
+        return NextResponse.json({ error: "برندینگ اختصاصی (رنگ و لوگو) در پلن فعلی شما فعال نیست. برای ارتقای پلن اقدام کنید.", code: "PLAN_FEATURE_CUSTOM_BRANDING" }, { status: 403 });
+      }
+      data.accentColor = body.accentColor;
+    }
     if (typeof body.logoUrl === "string") {
       const v = body.logoUrl.trim();
+      if (v !== existing.logoUrl && flags.customBranding === false) {
+        return NextResponse.json({ error: "برندینگ اختصاصی (رنگ و لوگو) در پلن فعلی شما فعال نیست. برای ارتقای پلن اقدام کنید.", code: "PLAN_FEATURE_CUSTOM_BRANDING" }, { status: 403 });
+      }
       if (v && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && !/^https:\/\/[^\s"'<>]+$/i.test(v)) {
         return NextResponse.json({ error: "آدرس لوگو نامعتبر است" }, { status: 400 });
       }
@@ -113,11 +131,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const domains = normalizeDomainList(body.allowedDomains);
       const rawCount = Array.isArray(body.allowedDomains) ? body.allowedDomains.length : String(body.allowedDomains || "").split(/[\n,]/).filter((s: string) => s.trim()).length;
       if (rawCount > domains.length) return NextResponse.json({ error: "برخی دامنه‌ها نامعتبر هستند. قالب: example.com یا *.example.com" }, { status: 400 });
+      const domainLimit = entitlements?.domainsLimit ?? -1;
+      if (domainLimit >= 0 && domains.length > domainLimit) {
+        return NextResponse.json({ error: `پلن فعلی شما حداکثر ${domainLimit} دامنه مجاز دارد.`, code: "PLAN_LIMIT_DOMAINS" }, { status: 403 });
+      }
       data.allowedDomainsJson = JSON.stringify(domains);
     }
     if (body.widgetSettings && typeof body.widgetSettings === "object") {
+      if ((body.widgetSettings as any).logoUrl && flags.customBranding === false && (body.widgetSettings as any).logoUrl !== parseWidgetSettings(existing.widgetSettingsJson).logoUrl) {
+        return NextResponse.json({ error: "برندینگ اختصاصی (لوگوی ویجت) در پلن فعلی فعال نیست.", code: "PLAN_FEATURE_CUSTOM_BRANDING" }, { status: 403 });
+      }
       data.widgetSettingsJson = JSON.stringify(mergeWidgetSettings(existing.widgetSettingsJson, body.widgetSettings));
     }
+    if (typeof body.indexable === "boolean") data.indexable = body.indexable;
+    if (typeof body.publicFaqEnabled === "boolean") data.publicFaqEnabled = body.publicFaqEnabled;
     if (typeof body.agentId === "string") { /* ignored */ }
 
     if (isAdmin) {
@@ -135,8 +162,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         data.planId = plan.id;
         await db.subscription.upsert({
           where: { tenantId: id },
-          create: { tenantId: id, planId: plan.id, status: "trial", renewsAt: addDays(new Date(), 14) },
-          update: { planId: plan.id },
+          create: { tenantId: id, planId: plan.id, status: "trial", renewsAt: addDays(new Date(), 14), planSnapshotJson: JSON.stringify(planToSnapshot(plan)) },
+          update: { planId: plan.id, planSnapshotJson: JSON.stringify(planToSnapshot(plan)) },
         });
       }
       if (typeof body.extendTrialDays === "number" && body.extendTrialDays > 0 && body.extendTrialDays <= 365) {

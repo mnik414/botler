@@ -6,6 +6,7 @@ import { randomBytes } from "crypto";
 import { encryptSecret } from "@/lib/crypto";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
+import { guardCount } from "@/lib/plan-guards";
 
 export async function GET(req: Request) {
   try {
@@ -69,6 +70,12 @@ export async function POST(req: Request) {
     const { getChannelAdapter } = await import("@/lib/channel-adapters");
     const adapter = getChannelAdapter(platform);
     if (!adapter) return NextResponse.json({ error: "platform not supported" }, { status: 400 });
+    const existingConn = await db.channelConnection.findFirst({ where: { tenantId: auth.tenantId, platform }, select: { id: true } });
+    if (!existingConn) {
+      const count = await db.channelConnection.count({ where: { tenantId: auth.tenantId } });
+      const chGuard = await guardCount(auth.tenantId, "channelsLimit", count);
+      if (!chGuard.ok) return NextResponse.json({ error: chGuard.error, code: chGuard.code }, { status: 403 });
+    }
     if (adapter.connectable === false) {
       const msg = platform === "widget" ? "ویجت وب‌سایت نیازی به اتصال ندارد؛ از تب «نصب ویجت» اقدام کنید." : "این کانال در حال حاضر از اتصال خودکار پشتیبانی نمی‌کند.";
       return NextResponse.json({ error: msg, code: "CHANNEL_NOT_CONNECTABLE" }, { status: 400 });

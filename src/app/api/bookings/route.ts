@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { isResponse, requireTenant } from "@/lib/auth";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { parsePagination } from "@/lib/pagination";
+import { guardFeature } from "@/lib/plan-guards";
 
 const ALLOWED_TYPES = ["order", "reservation", "appointment", "callback"];
 
@@ -43,6 +44,8 @@ export async function POST(req: Request) {
     const body = await parseJsonLimited<any>(req, 32 * 1024);
     const auth = await requireTenant(req, body.tenantId);
     if (isResponse(auth)) return auth;
+    const featureGuard = await guardFeature(auth.tenantId, "bookings", "ثبت رزرو و سفارش");
+    if (!featureGuard.ok) return NextResponse.json({ error: featureGuard.error, code: featureGuard.code }, { status: 403 });
     const { type, payload, leadId, scheduledAt } = body;
     if (typeof type !== "string" || !ALLOWED_TYPES.includes(type)) {
       return NextResponse.json({ error: "نوع رزرو نامعتبر است" }, { status: 400 });

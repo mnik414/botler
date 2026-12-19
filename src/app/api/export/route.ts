@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { isResponse, requireTenantOwner } from "@/lib/auth";
 import { handleRouteError } from "@/lib/http";
+import { guardFeature } from "@/lib/plan-guards";
 
 function csvCell(v: any): string {
   let s = v === null || v === undefined ? "" : String(v);
@@ -19,6 +20,8 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const auth = await requireTenantOwner(req, searchParams.get("tenantId"));
     if (isResponse(auth)) return auth;
+    const featureGuard = await guardFeature(auth.tenantId, "export", "خروجی CSV");
+    if (!featureGuard.ok) return NextResponse.json({ error: featureGuard.error, code: featureGuard.code }, { status: 403 });
     const type = searchParams.get("type") || "conversations";
     let csv = "";
     let filename = `export-${type}.csv`;

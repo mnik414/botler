@@ -14,7 +14,10 @@ import { chunkText } from "../src/lib/channel-adapters";
 import { extractXlsx } from "../src/lib/xlsx-reader";
 import { validateZipPackage } from "../src/lib/zip";
 import { parseJsonLimited, readBodyLimited, HttpError } from "../src/lib/http";
-import { SELF_SERVE_PLANS, TAX_RATE, CYCLE_MONTHS_CHARGED } from "../src/lib/plans";
+import { TAX_RATE, parsePlanSnapshot, planToSnapshot, computePeriod, addPeriod, formatCurrencyAmount, parseFeatureFlagsRaw } from "../src/lib/plans";
+import { luhnValid, ibanValid, findForbiddenCardKeys, maskCardNumber, formatCardNumberFa, normalizeCardNumber, formatIbanFa } from "../src/lib/payment-cards";
+import { processReceiptImage, ReceiptError, detectImageMime } from "../src/lib/receipts";
+import sharp from "sharp";
 import { PLATFORM_NAME, SUPPORT_EMAIL } from "../src/lib/branding";
 import { BOTLER_TENANT_SLUG } from "../src/lib/botler";
 import { redactSecrets, redactFields } from "../src/lib/redact";
@@ -180,9 +183,7 @@ test("bounded body reader rejects oversized payloads before parsing", async () =
 });
 
 test("single-source constants are consistent", () => {
-  assert.deepEqual([...SELF_SERVE_PLANS], ["starter", "growth", "business"]);
   assert.equal(TAX_RATE, 0.09);
-  assert.equal(CYCLE_MONTHS_CHARGED.yearly, 10);
   assert.equal(PLATFORM_NAME, "باتلر");
   assert.ok(SUPPORT_EMAIL.includes("@"));
   assert.equal(BOTLER_TENANT_SLUG, "botler");
@@ -234,4 +235,86 @@ test("2FA recovery codes are high-entropy, normalized and hashed (never stored r
     assert.ok(!h1.includes(normalizeRecoveryCode(c)));
   }
   assert.equal(normalizeRecoveryCode(" abcd-efgh "), "ABCDEFGH");
+});
+
+
+test("payment card validation: Luhn, IBAN MOD-97, masking, forbidden CVV/expiry/PIN/OTP fields", () => {
+  assert.equal(luhnValid("6037991234567893"), true);
+  assert.equal(luhnValid("6219861234567898"), true);
+  assert.equal(luhnValid("6037991234567890"), false);
+  assert.equal(luhnValid("603799123456789"), false);
+  assert.equal(normalizeCardNumber("۶۰۳۷-۹۹۱۲-۳۴۵۶-۷۸۹۳"), "6037991234567893");
+  assert.equal(formatCardNumberFa("6037991234567893"), "۶۰۳۷ ۹۹۱۲ ۳۴۵۶ ۷۸۹۳");
+  assert.equal(maskCardNumber("6037991234567893"), "•••• •••• •••• 7893");
+  assert.equal(ibanValid("IR820540102680020817909002"), true);
+  assert.equal(ibanValid("IR062960000000100324200001"), true);
+  assert.equal(ibanValid("IR000000000000000000000000"), false);
+  assert.equal(ibanValid("DE89370400440532013000"), false, "only Iranian IR Sheba accepted");
+  assert.ok(formatIbanFa("IR820540102680020817909002").includes("۸۲۰"));
+  assert.ok(findForbiddenCardKeys({ cvv2: "123" }).includes("cvv2"));
+  assert.ok(findForbiddenCardKeys({ nested: { expiry: "12/30" } }).some((k) => k.includes("expiry")));
+  assert.ok(findForbiddenCardKeys({ pin: "1234", otp: "1" }).length >= 2);
+  assert.equal(findForbiddenCardKeys({ cardNumber: "6037991234567893", holderName: "x", bankName: "y", iban: "IR" }).length, 0);
+});
+
+test("plans: snapshot round-trip, credentials parsing, period math and currency formatting", () => {
+  const plan = {
+    id: "p1", code: "pro", slug: "pro", name: "حرفه‌ای", nameEn: "Pro", description: "پلن حرفه‌ای",
+    priceMonthly: 500000, originalPrice: 600000, billingPeriod: "quarterly", customPeriodDays: null,
+    messageLimit: 1000, conversationLimit: 200, voiceMinutes: 10, tokenLimit: 100000,
+    knowledgeItemsLimit: 10, knowledgeStorageMb: 50, channelsLimit: 2, operatorsLimit: 2, domainsLimit: 2, uploadSizeMb: 5,
+    featuresJson: JSON.stringify(["ویژگی ۱"]), featureFlagsJson: JSON.stringify({ bookings: false, prioritySupport: true }),
+    ctaText: "خرید", popular: true,
+  };
+  const snap = planToSnapshot(plan, "IRT");
+  assert.equal(snap.price, 500000);
+  assert.equal(snap.featureFlags.bookings, false);
+  assert.equal(snap.featureFlags.prioritySupport, true);
+  assert.equal(snap.featureFlags.humanHandoff, true, "missing flags default to enabled for backward compatibility");
+  const parsed = parsePlanSnapshot(JSON.stringify(snap));
+  assert.deepEqual(parsed, snap);
+  assert.equal(parsePlanSnapshot("{}"), null);
+  assert.equal(parsePlanSnapshot("not json"), null);
+  assert.equal(parseFeatureFlagsRaw({ leadCapture: false }).leadCapture, false);
+  // computePeriod uses plan billing period (ignores arbitrary shorter/longer overrides)
+  const start = new Date("2026-01-31T00:00:00.000Z");
+  const q = computePeriod(start, snap);
+  assert.equal(q.months, 3);
+  assert.equal(q.billingCycle, "quarterly");
+  assert.equal(q.periodEnd.toISOString().slice(0, 10), "2026-04-30");
+  const custom = { ...snap, billingPeriod: "custom" as const, customPeriodDays: 45 };
+  const cq = computePeriod(start, custom);
+  assert.equal(cq.periodEnd.toISOString().slice(0, 10), "2026-03-17");
+  assert.equal(addPeriod(new Date("2026-01-15T00:00:00.000Z"), "monthly").toISOString().slice(0, 10), "2026-02-15");
+  assert.equal(formatCurrencyAmount(1234000, "toman"), "۱٬۲۳۴٬۰۰۰ تومان");
+  assert.equal(formatCurrencyAmount(1234000, "rial"), "۱۲٬۳۴۰٬۰۰۰ ریال");
+});
+
+test("receipt image processing: accepts PNG/JPEG/WebP, re-encodes clean WebP, rejects SVG/HTML/PDF/oversize/corrupt", async () => {
+  const png = await sharp({ create: { width: 120, height: 80, channels: 3, background: { r: 240, g: 230, b: 210 } } }).png().toBuffer();
+  assert.equal(detectImageMime(png), "image/png");
+  const out = await processReceiptImage(png, 5 * 1024 * 1024);
+  assert.equal(out.mime, "image/webp");
+  assert.equal(out.sha256.length, 64);
+  assert.equal(out.data.subarray(0, 4).toString("ascii"), "RIFF");
+  const meta = await sharp(out.data).metadata();
+  assert.equal(meta.format, "webp");
+  assert.equal(meta.exif, undefined);
+  const jpeg = await sharp({ create: { width: 120, height: 80, channels: 3, background: { r: 10, g: 20, b: 30 } } }).jpeg().toBuffer();
+  assert.equal((await processReceiptImage(jpeg, 1024 * 1024)).mime, "image/webp");
+  const webp = await sharp({ create: { width: 120, height: 80, channels: 3, background: { r: 10, g: 200, b: 30 } } }).webp().toBuffer();
+  assert.equal((await processReceiptImage(webp, 1024 * 1024)).mime, "image/webp");
+  for (const bad of [
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+    Buffer.from("<!doctype html><html><body>hi</body></html>"),
+    Buffer.from("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"),
+    Buffer.concat([Buffer.from("MZ"), Buffer.alloc(64)]),
+  ]) {
+    await assert.rejects(() => processReceiptImage(bad, 1024 * 1024), (e: any) => e instanceof ReceiptError && e.status === 415);
+  }
+  const corrupt = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("garbage")]);
+  await assert.rejects(() => processReceiptImage(corrupt, 1024 * 1024), (e: any) => e instanceof ReceiptError && e.status === 400);
+  await assert.rejects(() => processReceiptImage(png, 100), (e: any) => e instanceof ReceiptError && e.status === 413);
+  const huge = await sharp({ create: { width: 10001, height: 16, channels: 3, background: { r: 0, g: 0, b: 0 } } }).png().toBuffer();
+  await assert.rejects(() => processReceiptImage(huge, 10 * 1024 * 1024), (e: any) => e instanceof ReceiptError && e.status === 413 && e.code === "RECEIPT_DIMENSIONS_TOO_LARGE");
 });

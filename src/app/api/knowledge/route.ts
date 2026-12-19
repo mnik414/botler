@@ -8,6 +8,7 @@ import { buildChunks } from "@/lib/text";
 import { embedKnowledgeItem, invalidateKnowledgeCache } from "@/lib/rag";
 import { enqueueJob } from "@/lib/ingestion-worker";
 import { isPrivateHostname } from "@/lib/safe-http";
+import { guardCount, guardBytes } from "@/lib/plan-guards";
 
 const ALLOWED_TYPES = ["faq", "text", "website"];
 const MAX_CONTENT_LENGTH = 1_000_000;
@@ -71,6 +72,10 @@ export async function POST(req: Request) {
     const auth = await requireTenantOwner(req, body.tenantId);
     if (isResponse(auth)) return auth;
 
+    const existingCount = await db.knowledgeItem.count({ where: { tenantId: auth.tenantId } });
+    const countGuard = await guardCount(auth.tenantId, "knowledgeItemsLimit", existingCount);
+    if (!countGuard.ok) return NextResponse.json({ error: countGuard.error, code: countGuard.code }, { status: 403 });
+
     const { type, title, content, question, url } = body;
     if (typeof title !== "string" || !title.trim()) {
       return NextResponse.json({ error: "عنوان الزامی است" }, { status: 400 });
@@ -113,6 +118,9 @@ export async function POST(req: Request) {
     if (safeType === "faq" && (typeof question !== "string" || !question.trim())) {
       return NextResponse.json({ error: "سوال برای سوال متداول الزامی است" }, { status: 400 });
     }
+    const used = await db.knowledgeItem.aggregate({ where: { tenantId: auth.tenantId }, _sum: { size: true } });
+    const storageGuard = await guardBytes(auth.tenantId, "knowledgeStorageMb", used._sum.size || 0, content.length);
+    if (!storageGuard.ok) return NextResponse.json({ error: storageGuard.error, code: storageGuard.code }, { status: 403 });
     const chunks = buildChunks(content, safeType === "faq" ? question : undefined);
     const item = await db.knowledgeItem.create({
       data: {

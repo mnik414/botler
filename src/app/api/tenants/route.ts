@@ -18,7 +18,7 @@ import {
 import bcrypt from "bcryptjs";
 import { randomBytes } from "crypto";
 
-import { SELF_SERVE_PLANS } from "@/lib/plans";
+import { planToSnapshot } from "@/lib/plans";
 
 function slugify(name: string): string {
   const base = name
@@ -93,7 +93,7 @@ export async function POST(req: Request) {
       whatsapp = "",
       phone = "",
       address = "",
-      planCode = "growth",
+      planCode = "",
       ownerEmail,
       ownerName,
       ownerPassword,
@@ -112,18 +112,27 @@ export async function POST(req: Request) {
     if (ownerPassword.length < 8) {
       return NextResponse.json({ error: "رمز عبور باید حداقل ۸ کاراکتر باشد" }, { status: 400 });
     }
-    if (!SELF_SERVE_PLANS.includes(planCode)) {
-      return NextResponse.json({ error: "این پلن از طریق ثبت‌نام آنلاین قابل انتخاب نیست" }, { status: 400 });
-    }
-
     const existingUser = await db.user.findUnique({ where: { email: ownerEmail.toLowerCase().trim() }, select: { id: true } });
     if (existingUser) return NextResponse.json({ error: "این ایمیل قبلاً ثبت شده است" }, { status: 409 });
 
     const bt = getBusinessType(businessType);
-    const requestedPlan = await db.plan.findUnique({ where: { code: planCode } });
-    if (!requestedPlan) return NextResponse.json({ error: "invalid plan" }, { status: 400 });
-    // New signups start on a small Starter-size trial until email is verified.
-    const starterTrialPlan = (await db.plan.findUnique({ where: { code: "starter" } })) || requestedPlan;
+    const settingsForSignup = await getPlatformSettings();
+    // Plan selection is DB-driven: match by code or slug; must be active/public/self-serve.
+    const requestedPlan = typeof planCode === "string" && planCode.trim()
+      ? await db.plan.findFirst({ where: { OR: [{ code: planCode.trim() }, { slug: planCode.trim() }], archivedAt: null } })
+      : await db.plan.findFirst({ where: { archivedAt: null, isActive: true, isPublic: true, selfServe: true }, orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }] });
+    if (!requestedPlan) return NextResponse.json({ error: "پلن انتخاب‌شده یافت نشد" }, { status: 400 });
+    if (!requestedPlan.isActive || requestedPlan.archivedAt || (!requestedPlan.selfServe && !requestedPlan.isPublic)) {
+      return NextResponse.json({ error: "این پلن از طریق ثبت‌نام آنلاین قابل انتخاب نیست" }, { status: 400 });
+    }
+    // New signups start on the configured trial plan (or first trial-enabled plan) until email is verified.
+    const configuredTrial = settingsForSignup.trialPlan
+      ? await db.plan.findFirst({ where: { OR: [{ code: settingsForSignup.trialPlan }, { slug: settingsForSignup.trialPlan }], archivedAt: null, isActive: true } })
+      : null;
+    const starterTrialPlan = configuredTrial
+      || (await db.plan.findFirst({ where: { archivedAt: null, isActive: true, trialEnabled: true }, orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }] }))
+      || requestedPlan;
+    const requestedPlanCodeSaved = requestedPlan.code;
 
     const slug = await uniqueSlug(slugify(name));
     const referralCodeToUse = await uniqueReferralCode(slug);
@@ -167,7 +176,7 @@ export async function POST(req: Request) {
             bt.code === "academy" ? "#14b8a6" : "#10b981",
           category: bt.category,
           planId: starterTrialPlan.id,
-          requestedPlanCode: planCode,
+          requestedPlanCode: requestedPlanCodeSaved,
           status: "active",
         },
       });
@@ -215,6 +224,7 @@ export async function POST(req: Request) {
           planId: starterTrialPlan.id,
           status: "trial",
           renewsAt: new Date(now.getTime() + 14 * 86400000),
+          planSnapshotJson: JSON.stringify(planToSnapshot(starterTrialPlan)),
         },
       });
 

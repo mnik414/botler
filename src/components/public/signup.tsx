@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { useApp } from "@/store/app-store";
 import { api, type Plan, type Session } from "@/lib/api-client";
 import { BUSINESS_TYPES, getBusinessType } from "@/lib/business-types";
-import { SELF_SERVE_PLANS } from "@/lib/plans";
-import { toFa, toEn, formatToman, formatCompact } from "@/lib/format";
+import { formatCurrencyAmount, BILLING_PERIOD_LABELS, FEATURE_FLAG_LABELS } from "@/lib/plans";
+import { toFa, toEn, formatCompact } from "@/lib/format";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -80,7 +80,7 @@ const INITIAL: FormState = {
   address: "",
   website: "",
   instagram: "",
-  planCode: "growth",
+  planCode: "",
   ownerEmail: "",
   ownerName: "",
   ownerPassword: "",
@@ -94,7 +94,7 @@ export function SignupPage() {
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
-  const [usdtRate, setUsdtRate] = useState<number | null>(null);
+  const [currency, setCurrency] = useState("toman");
 
   // Phone validation (Iranian phone-like)
   const phoneValid = (v: string) => /^[\d۰-۹\-+\s()]{7,}$/.test(toEnDigits(v));
@@ -113,13 +113,18 @@ export function SignupPage() {
   useEffect(() => {
     (async () => {
       try {
-        const [planData, rateData] = await Promise.all([
+        const [planData, settings] = await Promise.all([
           api<Plan[]>("/api/plans"),
-          api<{ rate: number; source: string }>("/api/billing/usdt-rate").catch(() => null),
+          api<{ currency: string }>("/api/public/settings").catch(() => ({ currency: "toman" })),
         ]);
-        const selfServe = planData.filter((p) => (SELF_SERVE_PLANS as readonly string[]).includes(p.code));
-        setPlans(selfServe.length ? selfServe : planData);
-        if (rateData) setUsdtRate(rateData.rate);
+        const selfServe = planData.filter((p) => p.selfServe !== false && p.isActive !== false && p.isPublic !== false);
+        const usable = selfServe.length ? selfServe : planData;
+        setPlans(usable);
+        setCurrency(settings.currency || "toman");
+        const preferred = (() => { try { return sessionStorage.getItem("selected-plan") || localStorage.getItem("selected-plan") || ""; } catch { return ""; } })();
+        const fromUrl = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("plan") || "" : "";
+        const chosen = usable.find((p) => p.code === (fromUrl || preferred)) || usable[0];
+        if (chosen) setForm((f) => f.planCode ? f : { ...f, planCode: chosen.code });
       } catch {
         // ignore
       } finally {
@@ -127,11 +132,6 @@ export function SignupPage() {
       }
     })();
   }, []);
-
-  const tomanToUsdt = (toman: number): number => {
-    if (!usdtRate || usdtRate <= 0) return 0;
-    return Number((toman / usdtRate).toFixed(2));
-  };
 
   const update = <K extends keyof FormState>(k: K, v: FormState[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
@@ -491,20 +491,21 @@ export function SignupPage() {
                               {selected && <Check className="size-4 text-primary" />}
                             </div>
                             <div className="text-sm text-muted-foreground mt-0.5">{plan.description}</div>
-                            <div className="mt-2 flex items-baseline gap-1">
+                            <div className="mt-2 flex items-baseline gap-1 flex-wrap">
                               <span className="text-lg font-black text-primary">
-                                {formatToman(plan.priceMonthly)}
+                                {formatCurrencyAmount(plan.priceMonthly, currency)}
                               </span>
-                              <span className="text-[11px] text-muted-foreground">/ ماه</span>
+                              <span className="text-[11px] text-muted-foreground">/ {plan.billingPeriod === "custom" ? `${toFa(plan.customPeriodDays || 30)} روزه` : BILLING_PERIOD_LABELS[(plan.billingPeriod || "monthly") as keyof typeof BILLING_PERIOD_LABELS]}</span>
+                              {plan.originalPrice && plan.originalPrice > plan.priceMonthly && <span className="text-[10px] line-through text-muted-foreground">{formatCurrencyAmount(plan.originalPrice, currency)}</span>}
                             </div>
-                            {usdtRate && plan.priceMonthly > 0 ? (
-                              <div className="flex items-center gap-1.5 mt-1">
-                                <span className="inline-flex items-center gap-1 rounded bg-teal-500/10 text-teal-600 px-1.5 py-0.5 text-[10px] font-medium">
-                                  ₮ {toFa(tomanToUsdt(plan.priceMonthly))} USDT
-                                </span>
-                                <span className="text-[9px] text-muted-foreground">/ ماه</span>
+                            {plan.features?.length > 0 && (
+                              <div className="mt-1.5 text-[11px] text-muted-foreground line-clamp-2">{plan.features.slice(0, 3).join(" · ")}</div>
+                            )}
+                            {plan.featureFlags && Object.values(plan.featureFlags).some(Boolean) && (
+                              <div className="flex flex-wrap gap-1 mt-1.5">
+                                {Object.entries(plan.featureFlags).filter(([, v]) => v).slice(0, 3).map(([k]) => <Badge key={k} variant="outline" className="text-[9px]">{FEATURE_FLAG_LABELS[k] || k}</Badge>)}
                               </div>
-                            ) : null}
+                            )}
                             <div className="flex flex-wrap gap-1.5 mt-2">
                               <Badge variant="secondary" className="text-[10px]">
                                 {formatCompact(plan.messageLimit)} پیام

@@ -53,20 +53,39 @@ export interface Session {
 export interface Plan {
   id: string;
   code: string;
+  slug?: string;
   name: string;
+  nameEn?: string;
   description: string;
+  price?: number;
   priceMonthly: number;
-  priceQuarterly?: number;
-  priceYearly?: number;
-  priceUsdt?: number;
-  trialDays?: number;
+  originalPrice?: number | null;
+  billingPeriod?: string;
+  customPeriodDays?: number | null;
+  trialEnabled?: boolean;
+  isActive?: boolean;
+  isPublic?: boolean;
+  selfServe?: boolean;
+  isHighlighted?: boolean;
+  popular: boolean;
+  sortOrder?: number;
+  ctaText?: string;
+  archived?: boolean;
+  archivedAt?: string | null;
   messageLimit: number;
   conversationLimit: number;
   voiceMinutes: number;
   tokenLimit: number;
+  knowledgeItemsLimit?: number;
+  knowledgeStorageMb?: number;
+  channelsLimit?: number;
+  operatorsLimit?: number;
+  domainsLimit?: number;
+  uploadSizeMb?: number;
   features: string[];
-  popular: boolean;
+  featureFlags?: Record<string, boolean>;
   active?: boolean;
+  _count?: { tenants?: number; subscriptions?: number; invoices?: number };
 }
 
 export interface MarketplaceItem {

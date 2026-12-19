@@ -12,7 +12,7 @@ import * as path from "path";
 import * as fs from "fs";
 import bcrypt from "bcryptjs";
 import { BUSINESS_TYPES } from "../src/lib/business-types";
-import { PLAN_SEED as PLANS } from "../src/lib/plans";
+import { PLAN_SEED as PLANS } from "./seed-data";
 import { BOTLER_TENANT_SLUG } from "../src/lib/botler";
 import { buildChunks } from "../src/lib/text";
 import { SUPPORT_EMAIL, SUPPORT_PHONE } from "../src/lib/branding";

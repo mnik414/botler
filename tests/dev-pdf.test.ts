@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
-import { PLAN_SEED } from "../src/lib/plans";
+import { PLAN_SEED } from "../prisma/seed-data";
 import { TestClient, uploadFile, waitFor } from "./helpers/test-env";
 
 test("PDF upload and extraction works under next dev", { timeout: 120000 }, async () => {

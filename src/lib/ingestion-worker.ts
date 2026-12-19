@@ -8,6 +8,7 @@ import { crawlWebsite } from "@/lib/crawler";
 import { embedKnowledgeItem, invalidateKnowledgeCache } from "@/lib/rag";
 import { raiseAlert, notifyTenant } from "@/lib/alerts";
 import { logger } from "@/lib/logger";
+import { expirePendingInvoices } from "@/lib/invoices";
 
 let workerBusy = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -55,6 +56,8 @@ export async function enqueueJob(input: {
 }
 
 export async function processQueue(maxJobs = 5): Promise<number> {
+  // Periodic billing job piggybacks on the queue worker tick: auto-expire unpaid invoices.
+  await expirePendingInvoices().catch((e) => logger.warn("invoice expiry job failed", { error: String(e) }));
   if (workerBusy) return 0;
   workerBusy = true;
   let processed = 0;
