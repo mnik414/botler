@@ -23,9 +23,9 @@ Resume from the first item whose status is not DONE.
 | B | Admin Payments queue/review/approve idempotent/reject/expire + printable invoice | DONE | (B commit) | Test 19 concurrent approve; browser e2e admin approve |
 | B | Auto-expire job + renewal/upgrade/downgrade rules | DONE | (B commit) | Test 19 worker-trigger expiry + renewal/upgrade/downgrade |
 | B | Phase B tests (unit/integration/browser) | DONE | (B commit) | unit 34/34, integration 20/20, e2e 10/10 |
-| C | Brand Botler/باتلر + botler.help everywhere; docs/env | TODO | | |
-| C | Brand SVG assets, favicons, PWA icons, OG images, dynamic OG route | TODO | | |
-| C | Illustrations/empty states/channel icons | TODO | | |
+| C | Brand Botler/باتلر + botler.help everywhere; docs/env | DONE | (C commit) | grep; getSiteUrl/metadata; .env.example; tests |
+| C | Brand SVG assets, favicons, PWA icons, OG images, dynamic OG route | DONE | (C commit) | original SVGs; generated PNG/ICO/manifest; /api/og 200 1200x630 PNG |
+| C | Illustrations/empty states/channel icons | DONE | (C commit) | dashboard EmptyState illustrations, channel glyph SVGs, 404/500 illustrations |
 | D | Demo data + automated screenshot inventory before | TODO | | |
 | D | Screenshot review loops + fixes + axe a11y | TODO | | |
 | D | UI_REVIEW.md + test:visual + baseline screenshots | TODO | | |
