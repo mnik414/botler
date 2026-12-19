@@ -14,15 +14,15 @@ Resume from the first item whose status is not DONE.
 | A | Legacy widget snippet/URL regression tests | DONE | 0b44b07 | E2E 9 + integration Test 16 |
 | A | Migration on copy of dev DB data preservation | DONE | 0b44b07 | VERIFICATION.md §3 |
 | A | VERIFICATION.md written | DONE | (this commit) | file present |
-| B | Prisma additive migration: plans fields, snapshots, invoices, cards, events, subscriptions | IN PROGRESS | | |
-| B | Seed conversion of current plans → DB rows; remove hard-coded plan data + duplication guard | TODO | | |
-| B | Admin Plans CRUD/archive/duplicate/reorder/preview/apply-to-subscribers | TODO | | |
-| B | Remove USDT rate usage/settings/display; legacy invoices readable | TODO | | |
-| B | Card-to-card payment settings admin + validation/audit | TODO | | |
-| B | Checkout flow + secure receipt upload/serve + notifications | TODO | | |
-| B | Admin Payments queue/review/approve idempotent/reject/expire + printable invoice | TODO | | |
-| B | Auto-expire job + renewal/upgrade/downgrade rules | TODO | | |
-| B | Phase B tests (unit/integration/browser) | TODO | | |
+| B | Prisma additive migration 0007 plans/snapshots/invoices/cards/events + backfill | DONE | (B commit) | migrate deploy on dev DB copy: only new tables/columns; counts preserved; snapshots backfilled |
+| B | Seed conversion of current plans → DB rows; remove hard-coded plan data + duplication guard | DONE | (B commit) | seed-data.ts only; verify:duplication extended & passes |
+| B | Admin Plans CRUD/archive/duplicate/reorder/preview/apply-to-subscribers | DONE | (B commit) | integration Test 17; browser payment e2e |
+| B | Remove USDT rate usage/settings/display; legacy invoices readable | DONE | (B commit) | Test 4/19; grep; duplication guard |
+| B | Card-to-card payment settings admin + validation/audit | DONE | (B commit) | Test 18; PRAGMA schema test; audit mask |
+| B | Checkout flow + secure receipt upload/serve + notifications | DONE | (B commit) | Test 19; browser e2e; sharp re-encode/EXIF strip/IDOR |
+| B | Admin Payments queue/review/approve idempotent/reject/expire + printable invoice | DONE | (B commit) | Test 19 concurrent approve; browser e2e admin approve |
+| B | Auto-expire job + renewal/upgrade/downgrade rules | DONE | (B commit) | Test 19 worker-trigger expiry + renewal/upgrade/downgrade |
+| B | Phase B tests (unit/integration/browser) | DONE | (B commit) | unit 34/34, integration 20/20, e2e 10/10 |
 | C | Brand Botler/باتلر + botler.help everywhere; docs/env | TODO | | |
 | C | Brand SVG assets, favicons, PWA icons, OG images, dynamic OG route | TODO | | |
 | C | Illustrations/empty states/channel icons | TODO | | |
