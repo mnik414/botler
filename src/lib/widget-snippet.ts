@@ -1,8 +1,10 @@
 // Single source of truth for the widget embed snippet (Dashboard, onboarding,
 // admin, docs and widget demo all use this generator).
 export const WIDGET_VERSION = "2.1.0";
-export const WIDGET_CONTENT_HASH = "517d840926";
+export const WIDGET_CONTENT_HASH = "1d46821a73";
 export const WIDGET_FILE = `widget-${WIDGET_CONTENT_HASH}.js`;
+// Legacy content-hashed loader URLs that customers may already have installed.
+export const LEGACY_WIDGET_FILES = ["widget-517d840926.js"];
 
 export interface WidgetSnippetOptions {
   origin: string;
@@ -28,7 +30,7 @@ export function buildWidgetSnippet(opts: WidgetSnippetOptions): string {
   };
   if (opts.bubbleText) config.bubbleText = String(opts.bubbleText).slice(0, 80);
   if (opts.logoUrl && /^(https:\/\/|data:image\/)/.test(opts.logoUrl)) config.logoUrl = opts.logoUrl;
-  return `<!-- Butler widget${opts.name ? ` for ${sanitizeComment(opts.name)}` : ""} (v${WIDGET_VERSION}) -->
+  return `<!-- Botler widget${opts.name ? ` for ${sanitizeComment(opts.name)}` : ""} (v${WIDGET_VERSION}) -->
 <script>
   window.AIReceptionist = window.AIReceptionist || {
     _q: [],

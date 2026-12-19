@@ -115,6 +115,7 @@ model User {
   conversations      Conversation[]      @relation("OperatorConversations")
   sessions           AuthSession[]
   verificationTokens VerificationToken[]
+  recoveryCodes      RecoveryCode[]
 
   @@index([tenantId])
   @@index([role])
@@ -531,6 +532,19 @@ model VerificationToken {
 
   @@index([userId, type])
   @@index([expiresAt])
+}
+
+model RecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, codeHash])
 }
 
 model OutboxEmail {

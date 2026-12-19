@@ -88,6 +88,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ platfor
   }
 }
 
+
 interface ProcessArgs {
   platform: string;
   tenantId: string;
@@ -338,7 +339,7 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
   } catch (e: any) {
     if (reservedMsg) await releaseMessages(tenantId, 1);
     if (reservedConv) await releaseConversations(tenantId, 1);
-    console.error("[webhook] processing error", e);
+    logger.error("webhook processing error", { tenantId, platform, error: e?.message || String(e) });
     await db.processedEvent.deleteMany({ where: { id: event.id, replyText: "" } }).catch(() => {});
     return { status: 500, body: { error: "خطای سرور در پردازش پیام" } };
   }

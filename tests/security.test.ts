@@ -9,7 +9,7 @@ import { normalizePersian, tokenize, buildChunks } from "../src/lib/text";
 import { detectInjection, looksLikeCodingRequest, looksLikeSmallTalk, sanitizeUntrusted } from "../src/lib/ai-engine";
 import { signWidgetToken, verifyWidgetToken, generateTotpSecret, totpAt, verifyTotp, hashToken, randomToken } from "../src/lib/crypto";
 import { normalizeDomain, normalizeDomainList, hostAllowed, parseAllowedDomains, createPowChallenge, verifyPow, frameAncestorsForDomains } from "../src/lib/tenant-settings";
-import { buildWidgetSnippet, WIDGET_VERSION, WIDGET_FILE, WIDGET_CONTENT_HASH } from "../src/lib/widget-snippet";
+import { buildWidgetSnippet, WIDGET_VERSION, WIDGET_FILE, WIDGET_CONTENT_HASH, LEGACY_WIDGET_FILES } from "../src/lib/widget-snippet";
 import { chunkText } from "../src/lib/channel-adapters";
 import { extractXlsx } from "../src/lib/xlsx-reader";
 import { validateZipPackage } from "../src/lib/zip";
@@ -17,6 +17,8 @@ import { parseJsonLimited, readBodyLimited, HttpError } from "../src/lib/http";
 import { SELF_SERVE_PLANS, TAX_RATE, CYCLE_MONTHS_CHARGED } from "../src/lib/plans";
 import { PLATFORM_NAME, SUPPORT_EMAIL } from "../src/lib/branding";
 import { BOTLER_TENANT_SLUG } from "../src/lib/botler";
+import { redactSecrets, redactFields } from "../src/lib/redact";
+import { generateRecoveryCodes, formatRecoveryCode, normalizeRecoveryCode, hashRecoveryCode } from "../src/lib/recovery-codes";
 
 function reqWith(headers: Record<string, string>): Request {
   return new Request("http://localhost/api/test", { headers });
@@ -130,6 +132,11 @@ test("single-source widget snippet is async-safe and identical across surfaces",
   const hashedWidget = fs.readFileSync(`public/${WIDGET_FILE}`);
   assert.ok(baseWidget.equals(hashedWidget), "content-hashed widget file must match public/widget.js");
   assert.equal(WIDGET_FILE, `widget-${WIDGET_CONTENT_HASH}.js`);
+  for (const legacy of LEGACY_WIDGET_FILES) {
+    const old = fs.readFileSync(`public/${legacy}`);
+    assert.ok(old.length > 100 && old.toString().includes("AIReceptionist"), `legacy loader alias ${legacy} must stay available`);
+    assert.ok(baseWidget.toString().includes("BotlerWidget"), "new BotlerWidget alias exposed");
+  }
   assert.ok(snippet.includes("window.AIReceptionist = window.AIReceptionist ||"));
   assert.ok(snippet.includes("AIReceptionist.init("));
   assert.ok(snippet.includes("\"tenantId\":\"t1\""));
@@ -193,4 +200,38 @@ test("safeRequest blocks private/metadata targets at call time when private endp
   } finally {
     if (prev !== undefined) process.env.ALLOW_PRIVATE_AI_BASE_URL = prev;
   }
+});
+
+
+test("redaction strips webhook keys, tokens and encrypted secrets from logs/errors", () => {
+  const raw = "GET /api/channels/webhook/bale?tenantId=t1&key=SUPER_SECRET_KEY_123&x=1 Authorization: Bearer abc.def.ghi https://api.telegram.org/bot123456:ABCdefSECRET/getMe enc:v1:abcdef0123";
+  const out = redactSecrets(raw);
+  assert.ok(!out.includes("SUPER_SECRET_KEY_123"));
+  assert.ok(!out.includes("abc.def.ghi"));
+  assert.ok(!out.includes("ABCdefSECRET"));
+  assert.ok(!out.includes("abcdef0123"));
+  assert.ok(out.includes("tenantId=t1"));
+  assert.ok(out.includes("key=[REDACTED]"));
+  const fields = redactFields({ key: "topsecret", nested: { token: "tok", url: "/hook?key=abc", ok: true }, error: "boom key=xyz" });
+  assert.equal(fields.key, "[REDACTED]");
+  assert.equal(fields.nested.token, "[REDACTED]");
+  assert.ok(!fields.nested.url.includes("abc"));
+  assert.ok(!fields.error.includes("xyz"));
+  assert.equal(fields.nested.ok, true);
+});
+
+test("2FA recovery codes are high-entropy, normalized and hashed (never stored raw)", () => {
+  const codes = generateRecoveryCodes(8);
+  assert.equal(codes.length, 8);
+  assert.equal(new Set(codes).size, 8);
+  for (const c of codes) {
+    assert.match(c, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    assert.equal(formatRecoveryCode(c), c);
+    const h1 = hashRecoveryCode(c);
+    const h2 = hashRecoveryCode(c.toLowerCase().replace("-", " "));
+    assert.equal(h1, h2);
+    assert.equal(h1.length, 64);
+    assert.ok(!h1.includes(normalizeRecoveryCode(c)));
+  }
+  assert.equal(normalizeRecoveryCode(" abcd-efgh "), "ABCDEFGH");
 });

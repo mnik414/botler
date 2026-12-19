@@ -6,8 +6,10 @@ import { rateLimit, clientIp, tooManyRequests } from "@/lib/rate-limit";
 const encoder = new TextEncoder();
 
 // POST /api/chat/stream — Server-Sent Events variant of /api/chat used by the
-// widget. Sends an immediate status event, then streams the reply in chunks
-// and finishes with a `done` event containing the full ChatResponse.
+// widget. Validation/auth/quota errors are returned with their real HTTP
+// status (so the widget can refresh a stale session token or surface 429/503
+// correctly). Successful answers are delivered as ordered SSE events:
+// `status` → `meta` → `delta` chunks → `done` (full ChatResponse).
 export async function POST(req: Request) {
   try {
     const rl = await rateLimit(`chat-stream:${clientIp(req)}`, 120, 60_000);
@@ -25,27 +27,27 @@ export async function POST(req: Request) {
     }
     headers.set("content-type", "application/json");
 
+    const inner = new Request("http://internal/api/chat", { method: "POST", headers, body: raw });
+    const upstream = await chatPost(inner);
+    if (!upstream.ok) {
+      // Propagate real error status/body (401 token refresh, 403, 429, 503…).
+      const text = await upstream.text();
+      return new NextResponse(text, {
+        status: upstream.status,
+        headers: { "Content-Type": upstream.headers.get("content-type") || "application/json" },
+      });
+    }
+    const data: any = await upstream.json();
+    const { reply, ...meta } = data;
+
     const stream = new ReadableStream({
       async start(controller) {
         let closed = false;
-        const send = (event: string, data: any) => {
+        const send = (event: string, payload: any) => {
           if (closed) return;
-          try { controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { closed = true; }
+          try { controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)); } catch { closed = true; }
         };
         try {
-          send("status", { phase: "thinking" });
-          const inner = new Request("http://internal/api/chat", { method: "POST", headers, body: raw });
-          const upstream = await chatPost(inner);
-          if (!upstream.ok) {
-            let body: any = null;
-            try { body = await upstream.json(); } catch {}
-            send("error", { status: upstream.status, body: body || { error: "خطای سرور در پردازش پیام" } });
-            controller.close();
-            closed = true;
-            return;
-          }
-          const data: any = await upstream.json();
-          const { reply, ...meta } = data;
           send("meta", meta);
           const chunks = String(reply || "").match(/[\s\S]{1,24}/g) || [""];
           for (const text of chunks) {
@@ -53,9 +55,6 @@ export async function POST(req: Request) {
             await new Promise((r) => setTimeout(r, 10));
           }
           send("done", data);
-        } catch (e: any) {
-          console.error("[chat/stream] error", e);
-          send("error", { status: 500, body: { error: "خطای سرور در پردازش پیام" } });
         } finally {
           if (!closed) { try { controller.close(); } catch {} }
         }

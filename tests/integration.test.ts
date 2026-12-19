@@ -2,6 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
 import bcrypt from "bcryptjs";
 import { startMockAi, startMockSite, startTestEnv, seedAdmin, TestClient, nextIp, uploadFile, waitFor, totpNow, type TestEnv, type MockAi } from "./helpers/test-env";
 
@@ -1001,4 +1002,99 @@ test("15. admin provider edit/test bug fixed (providerId + tenantId) and owner p
   assert.equal(bulk.json.successCount, 1);
   // Cleanup
   assert.equal((await admin.delete(`/api/ai-providers/${prov.json.id}`)).status, 200);
+});
+
+
+test("16. phase A: 2FA recovery codes + admin recovery CLI, webhook key redaction, SSE stream, legacy widget aliases", async () => {
+  // --- Mandatory admin 2FA enrollment issues single-use recovery codes ---
+  const email = `admin-recovery-${Date.now()}@test.local`;
+  const password = "RecoveryPass123!";
+  const passwordHash = await bcrypt.hash(password, 4);
+  const created = await env.prisma.user.create({ data: { email, name: "Recovery Admin", passwordHash, role: "super_admin", emailVerifiedAt: new Date() } });
+  const pc = new TestClient(env.base, nextIp());
+  const first = await pc.login(email, password);
+  assert.equal(first.status, 403);
+  assert.equal(first.json.code, "2FA_SETUP_REQUIRED");
+  const setup = await pc.post("/api/auth/2fa/setup", { setupToken: first.json.setupToken, code: totpNow(first.json.secret) });
+  assert.equal(setup.status, 200, setup.text);
+  assert.equal(setup.json.recoveryCodes.length, 8);
+  const codes: string[] = setup.json.recoveryCodes;
+  const stored = await env.prisma.recoveryCode.findMany({ where: { userId: created.id } });
+  assert.equal(stored.length, 8);
+  for (const row of stored) {
+    assert.equal(row.codeHash.length, 64);
+    assert.ok(!codes.some((c) => row.codeHash.includes(c.slice(0, 4))), "recovery codes must only be stored hashed");
+  }
+  // Login with a recovery code instead of the authenticator code (single-use)
+  const rc = new TestClient(env.base, nextIp());
+  const noTotp = await rc.login(email, password);
+  assert.equal(noTotp.status, 401);
+  assert.equal(noTotp.json.code, "TOTP_REQUIRED");
+  const withRecovery = await rc.post("/api/auth/login", { email, password, totp: codes[0] });
+  assert.equal(withRecovery.status, 200, withRecovery.text);
+  const status = await rc.get("/api/auth/2fa");
+  assert.equal(status.json.recoveryCodesRemaining, 7);
+  const reuse = await new TestClient(env.base, nextIp()).post("/api/auth/login", { email, password, totp: codes[0] });
+  assert.equal(reuse.status, 401);
+  assert.ok(await env.prisma.auditLog.findFirst({ where: { action: "auth.2fa_recovery_used", targetId: created.id } }));
+
+  // --- Documented admin recovery CLI disables lost 2FA and writes audit ---
+  const cli = spawnSync(process.execPath, ["scripts/admin-recovery.mjs", "disable-2fa", email, "--confirm"], {
+    cwd: process.cwd(), env: { ...process.env, DATABASE_URL: env.dbUrl }, encoding: "utf8",
+  });
+  assert.equal(cli.status, 0, cli.stderr + cli.stdout);
+  assert.ok(!cli.stdout.includes(codes[1]), "CLI must never print secrets");
+  const afterCli = await env.prisma.user.findUniqueOrThrow({ where: { email } });
+  assert.equal(afterCli.twoFactorEnabled, false);
+  assert.equal(await env.prisma.recoveryCode.count({ where: { userId: created.id } }), 0);
+  assert.ok(await env.prisma.auditLog.findFirst({ where: { action: "admin.cli_disable_2fa", targetId: created.id } }));
+  const relog = await new TestClient(env.base, nextIp()).login(email, password);
+  assert.equal(relog.status, 403);
+  assert.equal(relog.json.code, "2FA_SETUP_REQUIRED");
+  const list = spawnSync(process.execPath, ["scripts/admin-recovery.mjs", "list"], {
+    cwd: process.cwd(), env: { ...process.env, DATABASE_URL: env.dbUrl }, encoding: "utf8",
+  });
+  assert.equal(list.status, 0, list.stderr);
+  assert.ok(list.stdout.includes(email));
+
+  // --- Bale webhook key in query string never appears in server logs ---
+  const secretKey = `BALE_QUERY_KEY_${Date.now()}_SECRET`;
+  const wh = await new TestClient(env.base).post(`/api/channels/webhook/bale?tenantId=${mainTenant.tenant.id}&key=${secretKey}`, {
+    update_id: 1, message: { message_id: 1, text: "سلام", chat: { id: 1 }, from: { first_name: "x" } },
+  });
+  assert.ok([400, 403, 404].includes(wh.status));
+  await new Promise((r) => setTimeout(r, 250));
+  assert.ok(!env.logs.join("").includes(secretKey), "webhook query key must never be logged");
+
+  // --- SSE stream: error statuses propagate, success streams ordered SSE events ---
+  const sc = new TestClient(env.base, nextIp());
+  const sess = await widgetSession(sc, mainTenant.tenant.id, { origin: env.base });
+  assert.equal(sess.status, 200);
+  const badStream = await sc.post("/api/chat/stream", { tenantId: mainTenant.tenant.id, message: "سلام", widgetToken: "invalid" });
+  assert.equal(badStream.status, 401);
+  assert.equal(badStream.json.code, "WIDGET_TOKEN_INVALID");
+  const goodStream = await fetch(`${env.base}/api/chat/stream`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": nextIp() },
+    body: JSON.stringify({ tenantId: mainTenant.tenant.id, widgetToken: sess.json.token, message: "ساعات کاری کافه آزمون چیست؟" }),
+  });
+  assert.equal(goodStream.status, 200);
+  assert.ok((goodStream.headers.get("content-type") || "").includes("text/event-stream"));
+  const sse = await goodStream.text();
+  assert.ok(sse.includes("event: meta"));
+  assert.ok(sse.includes("event: delta"));
+  assert.ok(sse.includes("event: done"));
+  assert.ok(sse.includes("پاسخ آزمایشی"));
+  assert.ok(sse.indexOf("event: delta") < sse.indexOf("event: done"));
+
+  // --- Legacy installed widget URLs and global alias keep loading ---
+  for (const file of ["widget.js", "widget-517d840926.js", "widget-1d46821a73.js"]) {
+    const res = await fetch(`${env.base}/${file}`);
+    assert.equal(res.status, 200, file);
+    assert.ok((res.headers.get("content-type") || "").includes("javascript"), file);
+    const body = await res.text();
+    assert.ok(body.includes("AIReceptionist"), `${file} must keep the legacy global`);
+  }
+  const legacy = await fetch(`${env.base}/widget-517d840926.js?a=1`);
+  assert.equal(legacy.status, 200);
 });

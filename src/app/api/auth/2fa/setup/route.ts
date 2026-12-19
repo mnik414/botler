@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { verifyPurposeToken } from "@/lib/purpose-token";
+import { issueRecoveryCodes } from "@/lib/recovery-codes";
 import { decryptSecret, verifyTotp } from "@/lib/crypto";
 import { issueSessionForUser, setAuthCookies } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
@@ -29,11 +30,13 @@ export async function POST(req: Request) {
       data: { twoFactorEnabled: true, lastLoginAt: new Date() },
       select: { id: true, role: true, tenantId: true, tokenVersion: true, email: true, name: true, avatarUrl: true, emailVerifiedAt: true, twoFactorEnabled: true, tenant: true },
     });
+    const recoveryCodes = await issueRecoveryCodes(updated.id);
     const { token, csrf } = await issueSessionForUser(updated, req);
-    await writeAudit({ req, actor: { id: updated.id, email: updated.email, role: updated.role }, action: "auth.2fa_enabled_mandatory", targetType: "user", targetId: updated.id });
+    await writeAudit({ req, actor: { id: updated.id, email: updated.email, role: updated.role }, action: "auth.2fa_enabled_mandatory", targetType: "user", targetId: updated.id, after: { recoveryCodesIssued: recoveryCodes.length } });
     const response = NextResponse.json({
       id: updated.id, email: updated.email, name: updated.name, role: updated.role, avatarUrl: updated.avatarUrl,
       emailVerified: !!updated.emailVerifiedAt, twoFactorEnabled: true,
+      recoveryCodes,
       tenant: updated.tenant ? { id: updated.tenant.id, slug: updated.tenant.slug, name: updated.tenant.name, businessType: updated.tenant.businessType, accentColor: updated.tenant.accentColor } : null,
     });
     setAuthCookies(response, token, csrf);

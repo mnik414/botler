@@ -1,4 +1,4 @@
-/*! Butler Widget Loader v2.1.0 — tiny launcher, lazy iframe, Shadow DOM isolation */
+/*! Botler Widget Loader v2.1.0 — tiny launcher, lazy iframe, Shadow DOM isolation */
 (function (w, d) {
   "use strict";
   var VERSION = "2.1.0";
@@ -152,6 +152,8 @@
     version: VERSION,
   };
   w.AIReceptionist = api;
+  // Backward-compatible legacy global stays AIReceptionist; BotlerWidget is the new alias.
+  if (!w.BotlerWidget) w.BotlerWidget = api;
   // Drain calls queued before the loader executed (async/defer hosts).
   try {
     (preQueue || []).forEach(function (item) { applyConfig(item); });

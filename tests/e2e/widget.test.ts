@@ -309,3 +309,17 @@ test("e2e 8: provider down shows friendly unavailable message without fake hando
     mockAi.state.failChat = false;
   }
 });
+
+
+test("e2e 9: legacy installed snippets (/widget.js and old hashed URL + AIReceptionist global) still load and work", async () => {
+  for (const host of ["legacy.html", "legacy-hashed.html"]) {
+    await openHost(host);
+    await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+    assert.equal(await cdp.evaluate("typeof window.AIReceptionist"), "object", host);
+    if (host === "legacy.html") assert.equal(await cdp.evaluate("typeof window.BotlerWidget"), "object", host);
+    await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+    const { contextId } = await childFrameContextId(cdp, "embed=1");
+    await waitUntil(async () => (await cdp.evaluate("document.body.innerText", contextId)).includes("کافه آزمون"), 15000);
+    assert.equal(cdp.exceptions.filter((e) => e.includes("ReferenceError")).length, 0, host);
+  }
+});

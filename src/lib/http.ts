@@ -1,5 +1,6 @@
 // Shared HTTP helpers: bounded body reading before parsing, JSON errors, request IDs.
 import { NextResponse } from "next/server";
+import { redactError } from "@/lib/redact";
 
 export class HttpError extends Error {
   status: number;
@@ -89,7 +90,8 @@ export function withRequestId(res: NextResponse, id: string): NextResponse {
 
 export function handleRouteError(e: any, tag: string): NextResponse {
   if (e instanceof HttpError) return jsonError(e.status, e.message, e.code ? { code: e.code } : {});
-  console.error(`[${tag}] unexpected error`, e);
+  // Redact query secrets (e.g. webhook keys) before writing to stdout/stderr.
+  console.error(`[${tag}] unexpected error`, redactError(e));
   return jsonError(500, "خطای سرور");
 }
 

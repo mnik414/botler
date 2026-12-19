@@ -280,30 +280,43 @@ export function NotificationsTab({ tenantId }: { tenantId: string }) {
 
 /* ─────────────── Security (2FA + sessions) ─────────────── */
 export function SecurityTab() {
-  const [status, setStatus] = React.useState<{ enabled: boolean } | null>(null);
+  const [status, setStatus] = React.useState<{ enabled: boolean; recoveryCodesRemaining?: number } | null>(null);
   const [sessions, setSessions] = React.useState<any[]>([]);
   const [setup, setSetup] = React.useState<{ secret: string; otpauthUrl: string } | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = React.useState<string[]>([]);
   const [code, setCode] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const load = React.useCallback(async () => {
     try {
-      const [s, list] = await Promise.all([api<{ enabled: boolean }>("/api/auth/2fa"), api<any[]>("/api/auth/sessions")]);
+      const [s, list] = await Promise.all([api<{ enabled: boolean; recoveryCodesRemaining?: number }>("/api/auth/2fa"), api<any[]>("/api/auth/sessions")]);
       setStatus(s); setSessions(list);
     } catch {}
   }, []);
   React.useEffect(() => { load(); }, [load]);
   const begin = async () => { setBusy(true); try { const r = await api<any>("/api/auth/2fa", { method: "POST", body: JSON.stringify({ action: "begin" }) }); setSetup(r); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } };
-  const enable = async () => { if (code.length !== 6) { toast.error("کد ۶ رقمی را وارد کنید"); return; } setBusy(true); try { await api("/api/auth/2fa", { method: "POST", body: JSON.stringify({ action: "enable", code }) }); toast.success("ورود دو مرحله‌ای فعال شد."); setSetup(null); setCode(""); load(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } };
-  const disable = async () => { setBusy(true); try { await api("/api/auth/2fa", { method: "POST", body: JSON.stringify({ action: "disable", code, password }) }); toast.success("غیرفعال شد."); setCode(""); setPassword(""); load(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } };
+  const enable = async () => { if (code.length !== 6) { toast.error("کد ۶ رقمی را وارد کنید"); return; } setBusy(true); try { const r = await api<any>("/api/auth/2fa", { method: "POST", body: JSON.stringify({ action: "enable", code }) }); toast.success("ورود دو مرحله‌ای فعال شد."); setSetup(null); setCode(""); if (r.recoveryCodes?.length) setRecoveryCodes(r.recoveryCodes); load(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } };
+  const disable = async () => { setBusy(true); try { await api("/api/auth/2fa", { method: "POST", body: JSON.stringify({ action: "disable", code, password }) }); toast.success("غیرفعال شد."); setCode(""); setPassword(""); setRecoveryCodes([]); load(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } };
   const revoke = async (id: string) => { try { await api(`/api/auth/sessions?id=${id}`, { method: "DELETE" }); load(); toast.success("نشست باطل شد."); } catch (e: any) { toast.error(e.message); } };
   const revokeOthers = async () => { try { await api("/api/auth/sessions", { method: "DELETE" }); load(); toast.success("سایر نشست‌ها باطل شدند."); } catch (e: any) { toast.error(e.message); } };
   return (
     <div className="space-y-4">
       <SectionCard title="ورود دو مرحله‌ای (2FA)" description="با اپ Authenticator (Google Authenticator / Authy) کد ۶ رقمی تولید کنید">
+        {recoveryCodes.length > 0 && (
+          <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
+            <p className="text-xs font-medium">کدهای بازیابی یک‌بارمصرف — فقط همین یک‌بار نمایش داده می‌شوند. آن‌ها را در جای امن نگه دارید:</p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" dir="ltr">
+              {recoveryCodes.map((c) => <code key={c} className="text-xs font-mono text-center rounded border bg-background py-1">{c}</code>)}
+            </div>
+            <Button size="sm" variant="outline" onClick={() => setRecoveryCodes([])}>ذخیره کردم</Button>
+          </div>
+        )}
         {status?.enabled ? (
           <div className="space-y-3">
-            <Badge className="bg-emerald-500/15 text-emerald-700 border-emerald-500/30">2FA فعال است</Badge>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge className="bg-emerald-500/15 text-emerald-700 border-emerald-500/30">2FA فعال است</Badge>
+              <span className="text-[11px] text-muted-foreground">کدهای بازیابی باقی‌مانده: {toFa(status.recoveryCodesRemaining ?? 0)}</span>
+            </div>
             <div className="grid sm:grid-cols-2 gap-3 max-w-md">
               <div className="space-y-1.5"><Label>کد ۶ رقمی فعلی</Label><Input dir="ltr" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} /></div>
               <div className="space-y-1.5"><Label>رمز عبور</Label><Input dir="ltr" type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>

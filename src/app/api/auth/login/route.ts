@@ -8,6 +8,7 @@ import { signPurposeToken } from "@/lib/purpose-token";
 import { decryptSecret, encryptSecret, generateTotpSecret, otpauthUrl, verifyTotp } from "@/lib/crypto";
 import { getPlatformSettings } from "@/lib/config";
 import { logger } from "@/lib/logger";
+import { writeAudit } from "@/lib/audit";
 
 const DUMMY_PASSWORD_HASH = "$2b$12$t2IIkOpzlh.ZbAxothK/j./mnELYB65i8NCUmebqUJDgxofIlutPC";
 
@@ -52,8 +53,16 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "کد ورود دو مرحله‌ای را وارد کنید", code: "TOTP_REQUIRED", requires2fa: true }, { status: 401 });
       }
       const secret = decryptSecret(user.twoFactorSecret);
+      let usedRecovery = false;
       if (!verifyTotp(secret, code)) {
-        return NextResponse.json({ error: "کد دو مرحله‌ای نامعتبر است", code: "TOTP_INVALID", requires2fa: true }, { status: 401 });
+        const { consumeRecoveryCode } = await import("@/lib/recovery-codes");
+        usedRecovery = await consumeRecoveryCode(user.id, code);
+        if (!usedRecovery) {
+          return NextResponse.json({ error: "کد دو مرحله‌ای نامعتبر است", code: "TOTP_INVALID", requires2fa: true }, { status: 401 });
+        }
+      }
+      if (usedRecovery) {
+        await writeAudit({ req, actor: { id: user.id, email: user.email, role: user.role }, action: "auth.2fa_recovery_used", targetType: "user", targetId: user.id });
       }
     } else if (user.role === "super_admin") {
       // Mandatory TOTP enrollment for super_admin accounts.
@@ -70,7 +79,7 @@ export async function POST(req: Request) {
           requires2fa: true,
           setupToken,
           secret,
-          otpauthUrl: otpauthUrl(settings.platformName || "Butler", user.email, secret),
+          otpauthUrl: otpauthUrl(settings.platformName || "Botler", user.email, secret),
         },
         { status: 403 }
       );

@@ -1,21 +1,24 @@
 // Structured JSON logger with request IDs and pluggable error sink (Sentry-compatible DSN hook).
+import { redactFields, redactSecrets } from "@/lib/redact";
+
 type Level = "debug" | "info" | "warn" | "error";
 
 const SINK_URL = process.env.LOG_SINK_URL || "";
 const SENTRY_DSN = process.env.SENTRY_DSN || "";
 
 function write(level: Level, msg: string, fields: Record<string, any> = {}) {
+  const safeFields = redactFields(fields);
   const entry: Record<string, any> = {
     ts: new Date().toISOString(),
     level,
-    msg,
-    ...fields,
+    msg: redactSecrets(msg),
+    ...safeFields,
   };
-  const line = JSON.stringify(entry, (_k, v) => {
+  const line = redactSecrets(JSON.stringify(entry, (_k, v) => {
     if (typeof v === "string" && v.length > 2000) return v.slice(0, 2000) + "…";
     if (v instanceof Error) return { name: v.name, message: v.message };
     return v;
-  });
+  }));
   if (level === "error") console.error(line);
   else if (level === "warn") console.warn(line);
   else console.log(line);
@@ -33,7 +36,7 @@ function write(level: Level, msg: string, fields: Record<string, any> = {}) {
       const u = new URL(SENTRY_DSN);
       fetch(`${u.origin}/api/${u.pathname.replace(/^\//, "").split("/").pop()}/envelope/`, {
         method: "POST",
-        body: JSON.stringify({ message: msg, extra: fields }),
+        body: redactSecrets(JSON.stringify({ message: msg, extra: safeFields })),
       }).catch(() => {});
     } catch {}
   }
