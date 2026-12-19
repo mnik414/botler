@@ -56,11 +56,11 @@ export function StatCard({
 }) {
   const accentMap: Record<string, string> = {
     primary: "bg-primary/10 text-primary",
-    amber: "bg-amber-500/10 text-amber-600",
-    pink: "bg-pink-500/10 text-pink-600",
-    teal: "bg-teal-500/10 text-teal-600",
-    violet: "bg-violet-500/10 text-violet-600",
-    sky: "bg-sky-500/10 text-sky-600",
+    amber: "bg-amber-500/10 text-amber-800",
+    pink: "bg-pink-500/10 text-pink-800",
+    teal: "bg-teal-500/10 text-teal-800",
+    violet: "bg-violet-500/10 text-violet-800",
+    sky: "bg-sky-500/10 text-sky-800",
   };
   return (
     <Card className="gap-0 p-4 py-4">
@@ -141,11 +141,11 @@ export function SectionCard({
 export function statusBadgeClass(status: string): string {
   switch (status) {
     case "active":
-      return "bg-emerald-500/15 text-emerald-600 border-emerald-500/30";
+      return "bg-emerald-500/15 text-emerald-800 border-emerald-500/30";
     case "trial":
-      return "bg-sky-500/15 text-sky-600 border-sky-500/30";
+      return "bg-sky-500/15 text-sky-800 border-sky-500/30";
     case "suspended":
-      return "bg-rose-500/15 text-rose-600 border-rose-500/30";
+      return "bg-rose-500/15 text-rose-800 border-rose-500/30";
     default:
       return "bg-zinc-500/15 text-zinc-600 border-zinc-500/30";
   }

@@ -98,7 +98,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   return (
     <div className="space-y-5">
       {unrestricted && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-700">
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-800">
           <AlertCircle className="size-4 shrink-0 mt-0.5" />
           <div>
             <strong>حالت بدون محدودیت دامنه:</strong> در حال حاضر ویجت از هر دامنه‌ای قابل بارگذاری است. برای جلوگیری از سوءاستفاده، دامنه‌های سایت خود را در بخش «دامنه‌های مجاز» وارد کنید (مثلاً <code dir="ltr">example.com</code> یا <code dir="ltr">*.example.com</code>).
@@ -116,12 +116,12 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
         >
           <div className="space-y-3">
             <div className="flex items-start gap-2 p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
-              <ShieldCheck className="size-4 text-emerald-600 shrink-0 mt-0.5" />
+              <ShieldCheck className="size-4 text-emerald-700 shrink-0 mt-0.5" />
               <div className="text-xs leading-5 text-muted-foreground">
                 <strong>اسنیپت واحد:</strong> این کد در همه بخش‌ها یکسان است، در حالت async هم بدون خطا کار می‌کند، لودر با Shadow DOM از استایل سایت شما ایزوله است و iframe فقط پس از کلیک باز می‌شود (سبک و سریع).
               </div>
             </div>
-            <pre dir="ltr" className="bg-muted/40 border rounded-lg p-3 text-[11px] leading-5 overflow-x-auto max-h-64 font-mono">
+            <pre tabIndex={0} aria-label="کد امبد ویجت" dir="ltr" className="bg-muted/40 border rounded-lg p-3 text-[11px] leading-5 overflow-x-auto max-h-64 font-mono">
 {embedCode}
             </pre>
             <div className="flex flex-wrap gap-2">
@@ -141,8 +141,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
         <SectionCard title="دامنه‌های مجاز و سلامت نصب" description="فقط دامنه‌های تأییدشده می‌توانند نشست ویجت بگیرند">
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <Label>دامنه‌های مجاز (هر خط یک دامنه)</Label>
-              <Textarea dir="ltr" value={domainsText} onChange={(e) => setDomainsText(e.target.value)} rows={4} placeholder={"example.com\nwww.example.com\n*.myshop.com"} className="font-mono text-xs text-left" />
+              <Label htmlFor="widget-domains">دامنه‌های مجاز (هر خط یک دامنه)</Label>
+              <Textarea id="widget-domains" dir="ltr" value={domainsText} onChange={(e) => setDomainsText(e.target.value)} rows={4} placeholder={"example.com\nwww.example.com\n*.myshop.com"} className="font-mono text-xs text-left" />
               <p className="text-[11px] text-muted-foreground">بدون <code>https://</code>؛ برای زیردامنه‌ها از <code>*.example.com</code> استفاده کنید. دامنه خود پلتفرم همیشه برای پیش‌نمایش مجاز است.</p>
             </div>
             <div className="rounded-lg border p-3 space-y-2">
@@ -168,14 +168,14 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
         <SectionCard title="شخصی‌سازی ویجت" description="رنگ، موقعیت، متن حباب، سوالات سریع و نمایش منابع">
           <div className="space-y-5">
             <div className="space-y-2">
-              <Label>رنگ برند (Accent Color)</Label>
+              <Label htmlFor="widget-accent">رنگ برند (Accent Color)</Label>
               <div className="flex items-center gap-2 flex-wrap">
                 {ACCENT_PRESETS.map((c) => (
                   <button key={c} onClick={() => setAccent(c)} className={`size-9 rounded-lg border-2 transition ${accent === c ? "border-foreground scale-110" : "border-transparent hover:scale-105"}`} style={{ background: c }} aria-label={c} />
                 ))}
                 <div className="flex items-center gap-2 mr-2">
                   <Palette className="size-4 text-muted-foreground" />
-                  <Input type="color" value={safeAccent} onChange={(e) => setAccent(e.target.value)} className="w-12 h-9 p-1 cursor-pointer" />
+                  <Input id="widget-accent" type="color" aria-label="رنگ برند ویجت" value={safeAccent} onChange={(e) => setAccent(e.target.value)} className="w-12 h-9 p-1 cursor-pointer" />
                   <code className="text-xs font-mono" dir="ltr">{safeAccent}</code>
                 </div>
               </div>
@@ -189,17 +189,17 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label>متن دکمه حباب</Label>
-                <Input value={bubbleText} onChange={(e) => setBubbleText(e.target.value)} maxLength={80} />
+                <Label htmlFor="widget-bubble">متن دکمه حباب</Label>
+                <Input id="widget-bubble" value={bubbleText} onChange={(e) => setBubbleText(e.target.value)} maxLength={80} />
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>آدرس لوگوی داخل ویجت (اختیاری، https)</Label>
-              <Input dir="ltr" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://example.com/logo.png" />
+              <Label htmlFor="widget-logo">آدرس لوگوی داخل ویجت (اختیاری، https)</Label>
+              <Input id="widget-logo" dir="ltr" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://example.com/logo.png" />
             </div>
             <div className="space-y-1.5">
-              <Label>سوالات سریع (هر خط یک مورد)</Label>
-              <Textarea value={quickText} onChange={(e) => setQuickText(e.target.value)} rows={4} placeholder={"ساعات کاری؟\nقیمت‌ها چطوره؟\nرزرو میز"} />
+              <Label htmlFor="widget-quick">سوالات سریع (هر خط یک مورد)</Label>
+              <Textarea id="widget-quick" value={quickText} onChange={(e) => setQuickText(e.target.value)} rows={4} placeholder={"ساعات کاری؟\nقیمت‌ها چطوره؟\nرزرو میز"} />
             </div>
             <div className="space-y-3 pt-2 border-t">
               <div className="flex items-center justify-between gap-3">
@@ -221,7 +221,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
               <Button onClick={save} disabled={saving} className="gap-1.5">
                 {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} ذخیره تنظیمات ویجت
               </Button>
-              {accent !== (tenant.accentColor || "") && <span className="text-xs text-amber-600">تغییرات ذخیره نشده</span>}
+              {accent !== (tenant.accentColor || "") && <span className="text-xs text-amber-700">تغییرات ذخیره نشده</span>}
             </div>
           </div>
         </SectionCard>

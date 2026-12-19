@@ -223,7 +223,8 @@ export function DashboardView() {
           <Button
             variant="outline"
             size="icon"
-            className="lg:hidden fixed top-3 right-3 z-30 bg-card shadow"
+            className="lg:hidden fixed top-3 right-3 z-30 bg-card shadow size-11"
+            aria-label="باز کردن منوی داشبورد"
           >
             <Menu className="size-5" />
           </Button>
@@ -273,7 +274,7 @@ export function DashboardView() {
         </header>
 
         {/* Tab content */}
-        <main className="flex-1 overflow-y-auto">
+        <main id="main-content" className="flex-1 overflow-y-auto">
           <div className="container mx-auto px-4 lg:px-6 py-5 lg:py-6 max-w-7xl">
             <Banners session={session} />
             <AnimatePresence mode="wait">
@@ -404,13 +405,13 @@ function Banners({ session }: { session: any }) {
   return (
     <div className="space-y-2 mb-4">
       {session.impersonatedBy && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-700">
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-800">
           <span className="flex items-center gap-2"><ShieldCheck className="size-4" /> شما در حالت پشتیبانی (جعل هویت موقت با ثبت در audit log) وارد شده‌اید.</span>
           <Button size="sm" variant="outline" onClick={stopImpersonation}>خروج از حالت پشتیبانی</Button>
         </div>
       )}
       {session.emailVerified === false && (
-        <div className="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800">
+        <div className="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800">
           <span className="flex items-center gap-2"><AlertTriangle className="size-4" /> ایمیل شما هنوز تأیید نشده است؛ دوره آزمایشی فعلی محدود به پلن Starter و ۱۴ روز است. پس از تأیید ایمیل، دوره آزمایشی کامل فعال می‌شود.</span>
           <Button size="sm" variant="outline" onClick={resend} disabled={sending}>{sending ? "در حال ارسال…" : "ارسال مجدد ایمیل تأیید"}</Button>
         </div>

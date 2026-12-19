@@ -132,7 +132,7 @@ export function AdminPaymentSettings() {
         description="کارت‌های بانکی مقصد و متن راهنمای پرداخت را مدیریت کنید؛ کارت اصلی در صفحه پرداخت به خریدار نمایش داده می‌شود."
         action={<Button size="sm" className="gap-1.5" onClick={openNew}><Plus className="size-4" /> کارت جدید</Button>}
       >
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs leading-6 flex items-start gap-2">
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-6 flex items-start gap-2">
           <ShieldAlert className="size-4 text-amber-700 shrink-0 mt-0.5" />
           <span>
             <strong>نکته امنیتی:</strong> هرگز CVV2/CVC، تاریخ انقضا، رمز کارت، PIN یا کد یک‌بارمصرف (OTP) را درخواست یا ذخیره نکنید. این فرم فقط شماره ۱۶ رقمی کارت، نام دارنده، نام بانک (اختیاری)، شبا (اختیاری)، وضعیت و ترتیب را می‌پذیرد و هیچ فیلدی برای اطلاعات حساس کارت وجود ندارد. تغییرات با شماره کارت ماسک‌شده در گزارش حسابرسی ثبت می‌شود.
@@ -227,7 +227,7 @@ export function AdminPaymentSettings() {
               <Label htmlFor="card-number">شماره کارت (۱۶ رقم) *</Label>
               <Input id="card-number" dir="ltr" inputMode="numeric" value={cardForm.cardNumber} onChange={(e) => setCardForm({ ...cardForm, cardNumber: e.target.value })} placeholder="6037-9977-1234-5678" className="text-left font-mono tracking-wider" maxLength={24} />
               {cardForm.cardNumber.trim().length > 0 && (
-                <p className={`text-[11px] ${luhnValid(cardForm.cardNumber) ? "text-emerald-600" : "text-destructive"}`}>
+                <p className={`text-[11px] ${luhnValid(cardForm.cardNumber) ? "text-emerald-700" : "text-destructive"}`}>
                   {luhnValid(cardForm.cardNumber) ? `معتبر ✓ ${formatCardNumberFa(cardForm.cardNumber)}` : "شماره کارت باید ۱۶ رقم و معتبر (Luhn) باشد."}
                 </p>
               )}

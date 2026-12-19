@@ -4,7 +4,7 @@ import net from "node:net";
 import tls from "node:tls";
 import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
-import { getSiteUrl } from "@/lib/branding";
+import { getSiteUrl, readRuntimeEnv } from "@/lib/branding";
 
 export interface MailResult {
   delivered: boolean;
@@ -206,7 +206,7 @@ export async function sendMail(to: string, subject: string, body: string): Promi
 }
 
 export function appBaseUrl(req?: Request): string {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL || "";
+  const configured = readRuntimeEnv("NEXT_PUBLIC_SITE_URL") || readRuntimeEnv("NEXT_PUBLIC_BASE_URL") || "";
   if (configured) return (configured.startsWith("http") ? configured : `https://${configured}`).replace(/\/$/, "");
   if (req && (process.env.NODE_ENV !== "production" || process.env.TRUST_PROXY_HOST === "1")) {
     const host = req.headers.get("host");

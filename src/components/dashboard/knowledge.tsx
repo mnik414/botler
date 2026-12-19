@@ -29,11 +29,11 @@ const TYPE_META: Record<string, { label: string; icon: LucideIcon; color: string
   text: { label: "متن", icon: FileCode, color: "#8b5cf6" },
 };
 const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
-  queued: { label: "در صف پردازش", cls: "border-sky-500/30 text-sky-600" },
-  processing: { label: "در حال پردازش", cls: "border-amber-500/30 text-amber-600" },
-  ready: { label: "آماده", cls: "border-emerald-500/30 text-emerald-600" },
-  succeeded: { label: "آماده", cls: "border-emerald-500/30 text-emerald-600" },
-  failed: { label: "ناموفق", cls: "border-rose-500/30 text-rose-600" },
+  queued: { label: "در صف پردازش", cls: "border-sky-500/30 text-sky-700" },
+  processing: { label: "در حال پردازش", cls: "border-amber-500/30 text-amber-700" },
+  ready: { label: "آماده", cls: "border-emerald-500/30 text-emerald-700" },
+  succeeded: { label: "آماده", cls: "border-emerald-500/30 text-emerald-700" },
+  failed: { label: "ناموفق", cls: "border-rose-500/30 text-rose-700" },
 };
 function formatBytes(n: number) {
   if (n < 1024) return `${toFa(n)} بایت`;
@@ -153,7 +153,7 @@ export function KnowledgeTab({ tenantId }: { tenantId: string }) {
         <CardContent className="pt-6">
           <div className="flex items-center justify-between gap-2 mb-1">
             <div className="text-sm font-semibold">پایپ‌لاین پردازش دانش (صف پس‌زمینه)</div>
-            <Badge variant="outline" className={tenantReq.data?.retrievalMode === "hybrid" ? "border-emerald-500/30 text-emerald-600 text-[10px]" : "border-amber-500/30 text-amber-700 text-[10px]"}>
+            <Badge variant="outline" className={tenantReq.data?.retrievalMode === "hybrid" ? "border-emerald-500/30 text-emerald-700 text-[10px]" : "border-amber-500/30 text-amber-700 text-[10px]"}>
               حالت بازیابی: {tenantReq.data?.retrievalMode === "hybrid" ? "ترکیبی (Embedding + BM25)" : "واژگانی-improved (BM25 فارسی)"}
             </Badge>
           </div>
@@ -204,7 +204,7 @@ export function KnowledgeTab({ tenantId }: { tenantId: string }) {
                     <div onClick={() => fileInputRef.current?.click()} className="border-2 border-dashed rounded-xl p-6 text-center cursor-pointer hover:bg-accent/50 transition">
                       <Upload className="size-8 mx-auto text-muted-foreground mb-2" />
                       {file ? (
-                        <div className="text-sm"><div className="font-medium text-emerald-600">{file.name}</div><div className="text-xs text-muted-foreground">{formatBytes(file.size)} — برای تغییر کلیک کنید</div></div>
+                        <div className="text-sm"><div className="font-medium text-emerald-700">{file.name}</div><div className="text-xs text-muted-foreground">{formatBytes(file.size)} — برای تغییر کلیک کنید</div></div>
                       ) : (
                         <div className="text-sm text-muted-foreground">کلیک کنید و فایل را انتخاب کنید
                           <div className="text-xs mt-1">{type === "pdf" ? ".pdf (متنی؛ PDF اسکن‌شده بدون OCR پشتیبانی نمی‌شود)" : type === "docx" ? ".docx" : type === "excel" ? ".xlsx (فرمت قدیمی .xls پشتیبانی نمی‌شود)" : ".csv"}</div>
@@ -255,7 +255,7 @@ export function KnowledgeTab({ tenantId }: { tenantId: string }) {
                         <div className="min-w-0">
                           <div className="font-medium text-sm truncate max-w-[240px]">{it.title}</div>
                           {(it.question || it.url) && <div className="text-[11px] text-muted-foreground truncate max-w-[240px]" dir={it.url ? "ltr" : undefined}>{it.question || it.url}</div>}
-                          {it.status === "failed" && it.errorMessage && <div className="text-[11px] text-rose-600 mt-0.5 max-w-[260px] whitespace-normal">{it.errorMessage}</div>}
+                          {it.status === "failed" && it.errorMessage && <div className="text-[11px] text-rose-700 mt-0.5 max-w-[260px] whitespace-normal">{it.errorMessage}</div>}
                         </div>
                       </div>
                     </TableCell>

@@ -78,7 +78,7 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
         <div className="space-y-1.5">
           {overWarnings.map((u) => {
             const p = pct(u.used, u.limit);
-            return <div key={u.label} className={`rounded-lg border p-2.5 text-xs flex items-center gap-2 ${p >= 100 ? "border-rose-500/40 bg-rose-500/10 text-rose-700" : "border-amber-500/40 bg-amber-500/10 text-amber-800"}`}><AlertTriangle className="size-4 shrink-0" /> {p >= 100 ? `سقف ${u.label} پر شده است.` : `مصرف ${u.label} به ${toFa(p)}٪ رسیده است.`}</div>;
+            return <div key={u.label} className={`rounded-lg border p-2.5 text-xs flex items-center gap-2 ${p >= 100 ? "border-rose-500/30 bg-rose-500/10 text-rose-800" : "border-amber-500/30 bg-amber-500/10 text-amber-800"}`}><AlertTriangle className="size-4 shrink-0" /> {p >= 100 ? `سقف ${u.label} پر شده است.` : `مصرف ${u.label} به ${toFa(p)}٪ رسیده است.`}</div>;
           })}
         </div>
       )}
@@ -162,7 +162,7 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
                     <div className="text-[10px] text-muted-foreground mt-0.5">
                       {p.billingPeriod === "custom" ? `هر ${toFa(p.customPeriodDays || 30)} روز` : BILLING_PERIOD_LABELS[(p.billingPeriod || "monthly") as keyof typeof BILLING_PERIOD_LABELS]}
                       {p.originalPrice && p.originalPrice > p.priceMonthly && <span className="line-through mr-1.5">{formatCurrencyAmount(p.originalPrice, currency)}</span>}
-                      {original > 0 && <Badge className="mr-1.5 text-[9px] bg-rose-500/15 text-rose-700 border-rose-500/30">{toFa(original)}٪ تخفیف</Badge>}
+                      {original > 0 && <Badge className="mr-1.5 text-[9px] bg-rose-500/15 text-rose-800 border-rose-500/30">{toFa(original)}٪ تخفیف</Badge>}
                     </div>
                   </div>
                   <div className="space-y-1 text-[11px] text-muted-foreground min-h-[74px]">

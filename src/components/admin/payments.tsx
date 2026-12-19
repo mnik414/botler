@@ -33,13 +33,13 @@ interface AdminInvoice {
 }
 
 const STATUS: Record<string, { label: string; color: string; icon: any }> = {
-  paid: { label: "پرداخت‌شده", color: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30", icon: CheckCircle2 },
-  pending_payment: { label: "در انتظار پرداخت", color: "bg-amber-500/15 text-amber-700 border-amber-500/30", icon: Clock },
-  pending: { label: "در انتظار پرداخت", color: "bg-amber-500/15 text-amber-700 border-amber-500/30", icon: Clock },
-  receipt_submitted: { label: "رسید ارسال‌شده", color: "bg-sky-500/15 text-sky-700 border-sky-500/30", icon: FileCheck2 },
-  rejected: { label: "ردشده", color: "bg-rose-500/15 text-rose-700 border-rose-500/30", icon: XCircle },
+  paid: { label: "پرداخت‌شده", color: "bg-emerald-500/15 text-emerald-800 border-emerald-500/30", icon: CheckCircle2 },
+  pending_payment: { label: "در انتظار پرداخت", color: "bg-amber-500/15 text-amber-800 border-amber-500/30", icon: Clock },
+  pending: { label: "در انتظار پرداخت", color: "bg-amber-500/15 text-amber-800 border-amber-500/30", icon: Clock },
+  receipt_submitted: { label: "رسید ارسال‌شده", color: "bg-sky-500/15 text-sky-800 border-sky-500/30", icon: FileCheck2 },
+  rejected: { label: "ردشده", color: "bg-rose-500/15 text-rose-800 border-rose-500/30", icon: XCircle },
   expired: { label: "منقضی", color: "bg-zinc-500/15 text-zinc-600 border-zinc-500/30", icon: Clock },
-  failed: { label: "ناموفق", color: "bg-rose-500/15 text-rose-700 border-rose-500/30", icon: XCircle },
+  failed: { label: "ناموفق", color: "bg-rose-500/15 text-rose-800 border-rose-500/30", icon: XCircle },
 };
 
 const REJECT_TEMPLATES = [
@@ -270,7 +270,7 @@ export function AdminPayments() {
               </span>
               <span className="flex gap-1.5 print:hidden">
                 {detail?.invoice && <Button size="sm" variant="outline" className="gap-1.5 h-8" onClick={() => window.print()}><Printer className="size-3.5" /> چاپ / PDF</Button>}
-                <Button size="sm" variant="ghost" className="gap-1.5 h-8" onClick={() => { if (detailId) loadDetail(detailId); }}><RefreshCw className="size-3.5" /></Button>
+                <Button size="sm" variant="ghost" className="gap-1.5 h-8" aria-label="تازه‌سازی جزئیات فاکتور" title="تازه‌سازی" onClick={() => { if (detailId) loadDetail(detailId); }}><RefreshCw className="size-3.5" /></Button>
               </span>
             </DialogTitle>
           </DialogHeader>
@@ -280,10 +280,10 @@ export function AdminPayments() {
           ) : detail?.invoice ? (
             <div className="space-y-4 text-sm">
               {detail.invoice.status === "receipt_submitted" && (
-                <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 p-3 text-xs flex items-center gap-2"><FileCheck2 className="size-4 text-sky-700 shrink-0" /> رسید پرداخت بارگذاری شده و در انتظار بررسی شماست. پس از تأیید، پلن به‌صورت خودکار و فقط یک‌بار فعال می‌شود.</div>
+                <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs flex items-center gap-2"><FileCheck2 className="size-4 text-sky-700 shrink-0" /> رسید پرداخت بارگذاری شده و در انتظار بررسی شماست. پس از تأیید، پلن به‌صورت خودکار و فقط یک‌بار فعال می‌شود.</div>
               )}
               {detail.invoice.status === "rejected" && (
-                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs"><strong>دلیل رد قبلی:</strong> {detail.invoice.rejectionReason || "—"}</div>
+                <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs"><strong>دلیل رد قبلی:</strong> {detail.invoice.rejectionReason || "—"}</div>
               )}
               {detail.duplicates?.length > 0 && (
                 <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs space-y-1">
@@ -323,7 +323,7 @@ export function AdminPayments() {
                         </div>
                       )}
                     </div>
-                    <div className="h-72 overflow-auto flex items-center justify-center p-2">
+                    <div tabIndex={0} aria-label="تصویر رسید پرداخت" className="h-72 overflow-auto flex items-center justify-center p-2">
                       {detail.invoice.receiptFile ? (
                         <img
                           src={`${detail.invoice.receiptUrl}?v=${encodeURIComponent(detail.invoice.receiptUploadedAt || detail.invoice.updatedAt || "")}`}

@@ -85,7 +85,7 @@ function ProviderManager({ tenantId, providers, reload, onChanged }: { tenantId:
     >
       <div className="space-y-2">
         {providers.length === 0 && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-700">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-800">
             <AlertTriangle className="size-4 shrink-0 mt-0.5" />
             هنوز هیچ ارائه‌دهنده هوش مصنوعی برای پلتفرم یا کسب‌وکار شما پیکربندی نشده است؛ تا زمان پیکربندی، پاسخ‌گویی هوشمند با خطای «پیکربندی نشده» متوقف می‌شود و سهمیه مصرف نمی‌شود. یک ارائه‌دهنده اضافه و تست کنید.
           </div>
@@ -99,10 +99,10 @@ function ProviderManager({ tenantId, providers, reload, onChanged }: { tenantId:
                 <Badge variant="secondary" className="text-[10px] font-mono" dir="ltr">{p.model}</Badge>
                 {p.isGlobal ? <Badge variant="outline" className="text-[10px]">عمومی پلتفرم</Badge> : <Badge variant="outline" className="text-[10px]">اختصاصی</Badge>}
                 {p.healthState === "down" && <Badge variant="destructive" className="text-[10px]">قطع</Badge>}
-                {p.healthState === "degraded" && <Badge className="text-[10px] bg-amber-500/15 text-amber-700">ناتراز</Badge>}
-                {p.healthState === "healthy" && <Badge className="text-[10px] bg-emerald-500/15 text-emerald-700">سالم</Badge>}
+                {p.healthState === "degraded" && <Badge className="text-[10px] bg-amber-500/15 text-amber-800">ناتراز</Badge>}
+                {p.healthState === "healthy" && <Badge className="text-[10px] bg-emerald-500/15 text-emerald-800">سالم</Badge>}
               </div>
-              {p.lastError && <div className="text-[11px] text-rose-600 mt-1 truncate">{p.lastError}</div>}
+              {p.lastError && <div className="text-[11px] text-rose-700 mt-1 truncate">{p.lastError}</div>}
               <div className="text-[10px] text-muted-foreground mt-1" dir="ltr">{p.baseUrl}</div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -261,7 +261,7 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
               <p className="text-[11px] text-muted-foreground">خالی بگذارید تا مدل تعریف‌شده روی ارائه‌دهنده استفاده شود.</p>
             </div>
             {activeProviders.length === 0 && !providersReq.loading && (
-              <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-700">
+              <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-800">
                 <AlertTriangle className="size-4 shrink-0 mt-0.5" /> هیچ ارائه‌دهنده فعالی وجود ندارد؛ پاسخ‌گویی هوشمند تا پیکربندی، با پیام «پیکربندی نشده» متوقف می‌ماند.
               </div>
             )}

@@ -77,15 +77,15 @@ export const ROLE_LABELS: Record<string, string> = {
 };
 
 export const LEAD_STATUS: Record<string, { label: string; color: string }> = {
-  new: { label: "جدید", color: "bg-blue-500/15 text-blue-600 border-blue-500/30" },
-  contacted: { label: "در حال پیگیری", color: "bg-amber-500/15 text-amber-600 border-amber-500/30" },
-  converted: { label: "تبدیل شده", color: "bg-emerald-500/15 text-emerald-600 border-emerald-500/30" },
-  lost: { label: "از دست رفته", color: "bg-rose-500/15 text-rose-600 border-rose-500/30" },
+  new: { label: "جدید", color: "bg-blue-500/15 text-blue-800 border-blue-500/30" },
+  contacted: { label: "در حال پیگیری", color: "bg-amber-500/15 text-amber-800 border-amber-500/30" },
+  converted: { label: "تبدیل شده", color: "bg-emerald-500/15 text-emerald-800 border-emerald-500/30" },
+  lost: { label: "از دست رفته", color: "bg-rose-500/15 text-rose-800 border-rose-500/30" },
 };
 
 export const CONVO_STATUS: Record<string, { label: string; color: string }> = {
-  ai: { label: "پاسخ هوش مصنوعی", color: "bg-emerald-500/15 text-emerald-600 border-emerald-500/30" },
-  handoff: { label: "انتقال به اپراتور", color: "bg-amber-500/15 text-amber-600 border-amber-500/30" },
+  ai: { label: "پاسخ هوش مصنوعی", color: "bg-emerald-500/15 text-emerald-800 border-emerald-500/30" },
+  handoff: { label: "انتقال به اپراتور", color: "bg-amber-500/15 text-amber-800 border-amber-500/30" },
   closed: { label: "بسته شده", color: "bg-zinc-500/15 text-zinc-600 border-zinc-500/30" },
 };
 

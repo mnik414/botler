@@ -40,6 +40,26 @@ interface WidgetSessionInfo {
 
 function storageKey(tenantId: string) { return `butler:conv:${tenantId}`; }
 
+function hexLuminance(hex: string): number {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+  if (!m) return 0;
+  const rgb = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+// Ensures white text on a brand accent keeps WCAG AA (4.5:1) contrast by
+// progressively darkening light accents (e.g. amber/lime).
+function accessibleAccent(hex: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || "");
+  if (!m) return hex;
+  const r0 = parseInt(m[1].slice(0, 2), 16), g0 = parseInt(m[1].slice(2, 4), 16), b0 = parseInt(m[1].slice(4, 6), 16);
+  for (let f = 0; f <= 0.8; f += 0.05) {
+    const hex2 = "#" + [r0, g0, b0].map((v) => Math.max(0, Math.round(v * (1 - f))).toString(16).padStart(2, "0")).join("");
+    if (1.05 / (hexLuminance(hex2) + 0.05) >= 4.5) return hex2;
+  }
+  return "#0f172a";
+}
+
+
 async function solvePow(challenge: string, difficulty: number): Promise<string> {
   const prefix = "0".repeat(difficulty);
   for (let nonce = 0; nonce < 5_000_000; nonce++) {
@@ -364,6 +384,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const accent = /^#[0-9a-fA-F]{3,8}$/.test(rawAccent) ? rawAccent : "#10b981";
   const agentName = session?.agent?.name || "منشی هوشمند";
   const greeting = session?.agent?.greetingMessage || "سلام! چطور می‌توانم کمکتان کنم؟";
+  const solidAccent = accessibleAccent(accent);
   const tenantName = session?.tenant?.name || "";
   const isBotler = session?.tenant?.slug === BOTLER_TENANT_SLUG;
   const settings = session?.widgetSettings;
@@ -384,7 +405,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const panel = (
     <div dir="rtl" className="flex flex-col h-full bg-card rounded-2xl overflow-hidden shadow-2xl border" style={{ ["--w-accent" as any]: accent }}>
       {/* Header */}
-      <div className="px-4 py-3 flex items-center justify-between text-white shrink-0" style={{ background: `linear-gradient(135deg, ${accent}, ${accent}cc)` }}>
+      <div className="px-4 py-3 flex items-center justify-between text-white shrink-0" style={{ background: `linear-gradient(135deg, ${solidAccent}, ${accent})` }}>
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative shrink-0">
             <Avatar className="size-10 border-2 border-white/30">
@@ -411,13 +432,13 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       {/* Messages */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-4 space-y-3 bg-muted/30" style={{ minHeight: 200 }}>
         {sessionError && (
-          <div className="mx-auto max-w-[92%] text-center text-xs bg-rose-500/10 text-rose-600 border border-rose-500/30 rounded-xl px-3 py-2.5">
+          <div className="mx-auto max-w-[92%] text-center text-xs bg-rose-500/10 text-rose-800 border border-rose-500/30 rounded-xl px-3 py-2.5">
             <AlertCircle className="size-4 inline ml-1" /> {sessionError}
           </div>
         )}
         {messages.length === 0 && !sessionError && (
           <div className="flex justify-end">
-            <div className="max-w-[86%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm text-sm leading-6 text-white" style={{ background: accent }}>
+            <div className="max-w-[86%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm text-sm leading-6 text-white" style={{ background: solidAccent }}>
               <p className="whitespace-pre-wrap">{greeting}</p>
             </div>
           </div>
@@ -426,7 +447,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           <div key={m.id} className={`flex ${m.role === "user" ? "justify-start" : "justify-end"}`}>
             <div className="max-w-[86%]">
               {m.role === "operator" && (
-                <div className="text-[10px] text-amber-600 mb-1 flex items-center gap-1 justify-end"><Headphones className="size-3" /> پشتیبانی (اپراتور)</div>
+                <div className="text-[10px] text-amber-700 mb-1 flex items-center gap-1 justify-end"><Headphones className="size-3" /> پشتیبانی (اپراتور)</div>
               )}
               <div
                 className={`px-3.5 py-2.5 rounded-2xl text-sm leading-6 ${
@@ -434,14 +455,14 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
                   m.role === "operator" ? "bg-amber-500/10 border border-amber-500/30 text-foreground rounded-tl-sm" :
                   "text-white rounded-tl-sm"
                 }`}
-                style={m.role === "assistant" ? { background: accent } : {}}
+                style={m.role === "assistant" ? { background: solidAccent } : {}}
               >
                 <p className="whitespace-pre-wrap break-words">{m.content}</p>
               </div>
               {m.role === "assistant" && (m.confidence !== undefined || (m.sources && m.sources.length > 0)) && (
                 <div className="flex flex-wrap items-center gap-1.5 mt-1.5 px-1">
                   {m.confidence !== undefined && m.confidence > 0 && (
-                    <Badge variant="outline" className={`text-[10px] gap-1 ${m.confidence > 0.6 ? "border-emerald-500/30 text-emerald-600" : "border-amber-500/30 text-amber-600"}`}>
+                    <Badge variant="outline" className={`text-[10px] gap-1 ${m.confidence > 0.6 ? "border-emerald-500/30 text-emerald-700" : "border-amber-500/30 text-amber-700"}`}>
                       <ShieldCheck className="size-2.5" /> اعتماد {toFa(Math.round((m.confidence || 0) * 100))}٪
                     </Badge>
                   )}
@@ -458,7 +479,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
 
         {loading && (
           <div className="flex justify-end">
-            <div className="px-4 py-3 rounded-2xl rounded-tl-sm text-white flex items-center gap-1" style={{ background: accent }}>
+            <div className="px-4 py-3 rounded-2xl rounded-tl-sm text-white flex items-center gap-1" style={{ background: solidAccent }}>
               <span className="size-2 rounded-full bg-white animate-bounce" />
               <span className="size-2 rounded-full bg-white animate-bounce" style={{ animationDelay: "120ms" }} />
               <span className="size-2 rounded-full bg-white animate-bounce" style={{ animationDelay: "240ms" }} />
@@ -468,7 +489,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
 
         {handoff && (
           <div className="flex justify-center">
-            <div className="flex items-center gap-2 text-xs bg-amber-500/10 text-amber-700 border border-amber-500/30 rounded-full px-3 py-1.5">
+            <div className="flex items-center gap-2 text-xs bg-amber-500/10 text-amber-800 border border-amber-500/30 rounded-full px-3 py-1.5">
               <AlertCircle className="size-3.5" /> گفتگو به اپراتور انسانی منتقل شد؛ پاسخ اپراتور همین‌جا نمایش داده می‌شود.
             </div>
           </div>
@@ -516,7 +537,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             className="resize-none min-h-[40px] max-h-24 text-sm"
             disabled={loading}
           />
-          <Button size="icon" onClick={send} disabled={loading || !input.trim()} style={{ background: accent }} className="shrink-0" aria-label="ارسال">
+          <Button size="icon" onClick={send} disabled={loading || !input.trim()} style={{ background: solidAccent }} className="shrink-0" aria-label="ارسال">
             <Send className="size-4" />
           </Button>
         </div>
@@ -531,7 +552,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               کد پیگیری: <span className="font-mono truncate max-w-[110px]" dir="ltr">{trackToken}</span>
             </button>
           )}
-          {messages.some((m) => m.role === "operator") && <span className="text-[10px] text-amber-600 flex items-center gap-1 shrink-0"><Headphones className="size-3" /> پاسخ اپراتور</span>}
+          {messages.some((m) => m.role === "operator") && <span className="text-[10px] text-amber-700 flex items-center gap-1 shrink-0"><Headphones className="size-3" /> پاسخ اپراتور</span>}
         </div>
       </div>
     </div>

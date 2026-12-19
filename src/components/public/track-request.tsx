@@ -77,9 +77,9 @@ const BOOKING_TYPE_LABELS: Record<string, string> = {
 };
 
 const BOOKING_STATUS: Record<string, { label: string; color: string }> = {
-  pending: { label: "در انتظار", color: "bg-amber-500/15 text-amber-600 border-amber-500/30" },
-  confirmed: { label: "تأیید شده", color: "bg-emerald-500/15 text-emerald-600 border-emerald-500/30" },
-  cancelled: { label: "لغو شده", color: "bg-rose-500/15 text-rose-600 border-rose-500/30" },
+  pending: { label: "در انتظار", color: "bg-amber-500/15 text-amber-800 border-amber-500/30" },
+  confirmed: { label: "تأیید شده", color: "bg-emerald-500/15 text-emerald-800 border-emerald-500/30" },
+  cancelled: { label: "لغو شده", color: "bg-rose-500/15 text-rose-800 border-rose-500/30" },
 };
 
 const INTENT_LABELS: Record<string, string> = {
@@ -346,7 +346,7 @@ export function TrackRequestPage() {
                     <Card key={l.id} className="border-border/70">
                       <CardContent className="py-3 px-4 flex items-center justify-between gap-3 flex-wrap">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="grid place-items-center size-9 rounded-lg bg-amber-500/10 text-amber-600 shrink-0">
+                          <div className="grid place-items-center size-9 rounded-lg bg-amber-500/10 text-amber-800 shrink-0">
                             <UserPlus className="size-4" />
                           </div>
                           <div className="min-w-0">
@@ -390,7 +390,7 @@ export function TrackRequestPage() {
                     <Card key={b.id} className="border-border/70">
                       <CardContent className="py-3 px-4 flex items-center justify-between gap-3 flex-wrap">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="grid place-items-center size-9 rounded-lg bg-emerald-500/10 text-emerald-600 shrink-0">
+                          <div className="grid place-items-center size-9 rounded-lg bg-emerald-500/10 text-emerald-800 shrink-0">
                             <CalendarCheck className="size-4" />
                           </div>
                           <div className="min-w-0">

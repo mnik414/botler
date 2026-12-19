@@ -78,7 +78,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
         >
           <div className="h-72 -ml-2">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={data.trends} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
+              <AreaChart role="img" aria-label="نمودار روند گفتگوها و لیدها" data={data.trends} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="aConv" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#10b981" stopOpacity={0.4} />
@@ -107,7 +107,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
           ) : (
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
+                <PieChart role="img" aria-label="نمودار توزیع کانال‌ها">
                   <Pie
                     data={channelData}
                     dataKey="value"
@@ -116,8 +116,8 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
                     outerRadius={90}
                     paddingAngle={3}
                   >
-                    {channelData.map((_, i) => (
-                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                    {channelData.map((c, i) => (
+                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} aria-label={`${c.name}: ${c.value}`} />
                     ))}
                   </Pie>
                   <Tooltip content={<ChartTooltip />} />
@@ -134,7 +134,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
         <SectionCard title="لیدها بر اساس وضعیت" description="گزارش سرنخ‌های فروش">
           <div className="h-64 -ml-2">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={statusData} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
+              <BarChart role="img" aria-label="نمودار لیدها بر اساس وضعیت" data={statusData} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" vertical={false} />
                 <XAxis dataKey="name" fontSize={11} tickLine={false} axisLine={false} reversed />
                 <YAxis fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => toFa(v)} width={28} />
@@ -164,7 +164,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
               {topQuestions.length === 0 ? (
                 <p className="text-xs text-muted-foreground">داده‌ای برای نمایش موجود نیست.</p>
               ) : (
-                <div className="space-y-1.5 max-h-40 overflow-y-auto scroll-area">
+                <div tabIndex={0} aria-label="کلمات پرتکرار در سوالات" className="space-y-1.5 max-h-40 overflow-y-auto scroll-area">
                   {topQuestions.map((q, i) => {
                     const max = topQuestions[0].count || 1;
                     const p = Math.round((q.count / max) * 100);

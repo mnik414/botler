@@ -3,10 +3,13 @@ import path from "path";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Allow tests (e.g. tests/dev-pdf.test.ts) to run an isolated dev server
+  // without fighting the lock of a developer's running `next dev`.
+  distDir: process.env.NEXT_DIST_DIR?.trim() || ".next",
   outputFileTracingRoot: path.resolve(process.cwd()),
   poweredByHeader: false,
   reactStrictMode: true,
-  serverExternalPackages: ["pdf-parse", "pdfjs-dist", "mammoth"],
+  serverExternalPackages: ["pdf-parse", "pdfjs-dist", "mammoth", "@resvg/resvg-js"],
   outputFileTracingIncludes: {
     "/api/knowledge/**": [
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
@@ -14,6 +17,7 @@ const nextConfig: NextConfig = {
       "./node_modules/pdfjs-dist/legacy/build/**/*",
     ],
     "/api/blogs/**": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+    "/api/og": ["./public/fonts/**", "./src/assets/fonts/**"],
   },
   async headers() {
     return [
@@ -28,6 +32,14 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
         ],
+      },
+      {
+        source: "/(checkout|login|signup)/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/api/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
         source: "/(brand|illustrations|channels|og|fonts)/:path*",

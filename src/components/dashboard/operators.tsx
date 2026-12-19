@@ -30,8 +30,8 @@ interface OperatorUser {
 
 const ROLE_BADGE: Record<string, { color: string }> = {
   business_owner: { color: "bg-primary/15 text-primary border-primary/30" },
-  operator: { color: "bg-amber-500/15 text-amber-600 border-amber-500/30" },
-  super_admin: { color: "bg-rose-500/15 text-rose-600 border-rose-500/30" },
+  operator: { color: "bg-amber-500/15 text-amber-800 border-amber-500/30" },
+  super_admin: { color: "bg-rose-500/15 text-rose-800 border-rose-500/30" },
 };
 
 export function OperatorsTab({ tenantId }: { tenantId: string }) {

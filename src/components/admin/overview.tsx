@@ -59,7 +59,7 @@ export function AdminOverview() {
         >
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={trendData} margin={{ top: 6, right: 6, left: 6, bottom: 0 }}>
+              <AreaChart role="img" aria-label="نمودار روند درآمد ۳۰ روز اخیر" data={trendData} margin={{ top: 6, right: 6, left: 6, bottom: 0 }}>
                 <defs>
                   <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#10b981" stopOpacity={0.4} />
@@ -83,10 +83,10 @@ export function AdminOverview() {
         <SectionCard title="توزیع پلن‌ها" description="تعداد کسب‌وکار به تفکیک تعرفه">
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
+              <PieChart role="img" aria-label="نمودار توزیع پلن‌ها">
                 <Pie data={planData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={45} outerRadius={70} paddingAngle={2}>
-                  {planData.map((_, i) => (
-                    <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                  {planData.map((p, i) => (
+                    <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} aria-label={`${p.name}: ${formatNumber(p.value)}`} />
                   ))}
                 </Pie>
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v: any, n: any) => [formatNumber(v) + " کسب‌وکار", n]} />
@@ -114,7 +114,7 @@ export function AdminOverview() {
       >
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={tokenData} layout="vertical" margin={{ top: 0, right: 12, left: 0, bottom: 0 }}>
+            <BarChart role="img" aria-label="نمودار مصرف توکن کسب‌وکارها" data={tokenData} layout="vertical" margin={{ top: 0, right: 12, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.6} horizontal={false} />
               <XAxis type="number" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => formatCompact(v)} />
               <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={110} />

@@ -189,15 +189,15 @@ export function BusinessProfilePage() {
           <Card className="p-5">
             <div className="grid grid-cols-3 gap-3 text-center">
               <div>
-                <div className="grid place-items-center size-10 mx-auto rounded-xl bg-emerald-500/10 text-emerald-600 mb-2"><ShieldCheck className="size-5" /></div>
+                <div className="grid place-items-center size-10 mx-auto rounded-xl bg-emerald-500/10 text-emerald-800 mb-2"><ShieldCheck className="size-5" /></div>
                 <div className="text-xs font-medium">پاسخگویی خودکار</div>
               </div>
               <div>
-                <div className="grid place-items-center size-10 mx-auto rounded-xl bg-amber-500/10 text-amber-600 mb-2"><Clock className="size-5" /></div>
+                <div className="grid place-items-center size-10 mx-auto rounded-xl bg-amber-500/10 text-amber-800 mb-2"><Clock className="size-5" /></div>
                 <div className="text-xs font-medium">۲۴ ساعته</div>
               </div>
               <div>
-                <div className="grid place-items-center size-10 mx-auto rounded-xl bg-pink-500/10 text-pink-600 mb-2"><Bot className="size-5" /></div>
+                <div className="grid place-items-center size-10 mx-auto rounded-xl bg-pink-500/10 text-pink-800 mb-2"><Bot className="size-5" /></div>
                 <div className="text-xs font-medium">هوش مصنوعی</div>
               </div>
             </div>

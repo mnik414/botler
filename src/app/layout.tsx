@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Vazirmatn } from "next/font/google";
+import Script from "next/script";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -23,6 +24,8 @@ const vazirmatn = Vazirmatn({
   fallback: ["Tahoma", "Arial", "sans-serif"],
   adjustFontFallback: true,
 });
+
+export const dynamic = "force-dynamic";
 
 const siteUrl = getSiteUrl();
 
@@ -99,6 +102,14 @@ export default function RootLayout({
           <Toaster />
           <Sonner position="top-center" richColors closeButton />
         </ThemeProvider>
+        {process.env.NEXT_PUBLIC_ANALYTICS_SRC ? (
+          <Script
+            defer
+            src={process.env.NEXT_PUBLIC_ANALYTICS_SRC}
+            data-domain={process.env.NEXT_PUBLIC_ANALYTICS_DOMAIN || "botler.help"}
+            strategy="afterInteractive"
+          />
+        ) : null}
       </body>
     </html>
   );

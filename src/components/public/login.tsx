@@ -103,18 +103,14 @@ export function LoginPage() {
     <div className="container mx-auto px-4 py-10 md:py-16 min-h-[80vh] flex items-center justify-center">
       <div className="grid lg:grid-cols-2 gap-8 w-full max-w-4xl items-center">
         <div className="hidden lg:block">
-          <button onClick={() => setView("landing")} className="flex items-center gap-2 mb-6" aria-label="باتلر (Botler)">
-            <BotlerLogo showTagline />
-          </button>
+          <div className="mb-6"><BotlerLogo showTagline /></div>
           <h1 className="text-3xl font-black leading-tight mb-3">دوباره خوش آمدید 👋</h1>
           <p className="text-muted-foreground leading-7">وارد پنل مدیریت شوید تا منشی‌ها، گفتگوها، لیدها و تنظیمات کسب‌وکار خود را مدیریت کنید.</p>
         </div>
 
         <Card className="w-full">
           <CardHeader className="gap-2">
-            <button onClick={() => setView("landing")} className="lg:hidden flex items-center gap-2 mb-2" aria-label="باتلر (Botler)">
-              <BotlerLogo />
-            </button>
+            <div className="lg:hidden mb-2"><BotlerLogo /></div>
             <CardTitle className="text-2xl">ورود به حساب</CardTitle>
             <CardDescription>برای دسترسی به پنل مدیریت وارد شوید.</CardDescription>
           </CardHeader>

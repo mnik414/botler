@@ -120,15 +120,12 @@ export function AdminView() {
   const sidebarContent = (
     <>
       <div className="px-4 py-4 border-b">
-        <button
-          onClick={() => useApp.getState().setView("landing")}
-          className="flex items-center gap-2 w-full"
-        >
+        <div className="flex items-center gap-2 w-full">
           <BotlerLogo />
           <div className="text-right leading-tight">
             <div className="text-[10px] text-muted-foreground">پنل مدیریت پلتفرم</div>
           </div>
-        </button>
+        </div>
       </div>
 
       <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto scroll-area">
@@ -220,7 +217,7 @@ export function AdminView() {
           <div className="flex items-center justify-between gap-3 px-4 py-3">
             <div className="flex items-center gap-2 min-w-0">
               {/* Mobile menu trigger */}
-              <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setMobileOpen(true)}>
+              <Button variant="ghost" size="icon" className="md:hidden size-11" onClick={() => setMobileOpen(true)} aria-label="باز کردن منوی مدیریت">
                 <Menu className="size-5" />
               </Button>
               <div className="min-w-0">
@@ -234,8 +231,10 @@ export function AdminView() {
                 <Button
                   variant="ghost"
                   size="icon"
+                  className="size-11 sm:size-9"
                   onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
                   title="تغییر تم"
+                  aria-label={theme === "dark" ? "تغییر به حالت روشن" : "تغییر به حالت تاریک"}
                 >
                   {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
                 </Button>
@@ -249,7 +248,7 @@ export function AdminView() {
         </header>
 
         {/* Content */}
-        <main className="flex-1 overflow-y-auto p-4">
+        <main id="main-content" className="flex-1 overflow-y-auto p-4">
           <motion.div
             key={adminTab}
             initial={{ opacity: 0, y: 6 }}

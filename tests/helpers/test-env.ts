@@ -127,7 +127,7 @@ export interface TestEnv {
   close: () => Promise<void>;
 }
 
-export async function startTestEnv(opts: { mockAi: MockAi; mockSite?: { url: string; port: number; close: () => Promise<void> }; extraEnv?: Record<string, string>; setupDb?: (prisma: PrismaClient) => Promise<void> } ): Promise<TestEnv> {
+export async function startTestEnv(opts: { mockAi: MockAi; mockSite?: { url: string; port: number; close: () => Promise<void> }; extraEnv?: Record<string, string>; setupDb?: (prisma: PrismaClient, ctx: { receiptsDir: string; dbPath: string }) => Promise<void> } ): Promise<TestEnv> {
   const standalone = path.resolve(process.cwd(), ".next/standalone/server.js");
   if (!fs.existsSync(standalone)) throw new Error("Production build not found. Run `npm run build` before integration tests.");
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "butler-it-"));
@@ -155,7 +155,7 @@ export async function startTestEnv(opts: { mockAi: MockAi; mockSite?: { url: str
       uploadSizeMb: p.uploadSizeMb, featuresJson: p.featuresJson, featureFlagsJson: p.featureFlagsJson, popular: p.popular,
     } });
   }
-  if (opts.setupDb) await opts.setupDb(prisma);
+  if (opts.setupDb) await opts.setupDb(prisma, { receiptsDir, dbPath });
 
   const port = 3400 + Math.floor(Math.random() * 2000);
   const base = `http://127.0.0.1:${port}`;

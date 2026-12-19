@@ -97,9 +97,9 @@ export function AdminUsers() {
                   <TableCell className="hidden md:table-cell text-xs">{u.tenant?.name || "—"}</TableCell>
                   <TableCell className="hidden sm:table-cell">
                     <div className="flex flex-col gap-1 text-[10px]">
-                      {u.deletedAt ? <Badge variant="destructive" className="w-fit">حذف/تعلیق</Badge> : <Badge className="w-fit bg-emerald-500/15 text-emerald-700">فعال</Badge>}
-                      <span className={u.emailVerifiedAt ? "text-emerald-600" : "text-amber-600"}>{u.emailVerifiedAt ? "ایمیل تأییدشده" : "ایمیل تأییدنشده"}</span>
-                      {u.twoFactorEnabled && <span className="text-sky-600">2FA فعال</span>}
+                      {u.deletedAt ? <Badge variant="destructive" className="w-fit">حذف/تعلیق</Badge> : <Badge className="w-fit bg-emerald-500/15 text-emerald-800">فعال</Badge>}
+                      <span className={u.emailVerifiedAt ? "text-emerald-700" : "text-amber-700"}>{u.emailVerifiedAt ? "ایمیل تأییدشده" : "ایمیل تأییدنشده"}</span>
+                      {u.twoFactorEnabled && <span className="text-sky-700">2FA فعال</span>}
                     </div>
                   </TableCell>
                   <TableCell className="hidden lg:table-cell text-[11px] text-muted-foreground">{u.lastLoginAt ? formatDate(u.lastLoginAt) : "—"}</TableCell>
@@ -169,32 +169,32 @@ export function AdminSettings() {
     <div className="space-y-4">
       <SectionCard title="هوش مصنوعی پیش‌فرض پلتفرم" description="ارائه‌دهنده پیش‌فرض برای کسب‌وکارهای جدید و زنجیره جایگزین">
         <div className="grid sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5"><Label>ارائه‌دهنده پیش‌فرض (Global)</Label>
+          <div className="space-y-1.5"><Label htmlFor="settings-default-provider">ارائه‌دهنده پیش‌فرض (Global)</Label>
             <Select value={form.defaultAiProviderId || "__none__"} onValueChange={(v) => set("defaultAiProviderId", v === "__none__" ? "" : v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="settings-default-provider" aria-label="ارائه‌دهنده پیش‌فرض"><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="__none__">بدون پیش‌فرض (نیاز به پیکربندی)</SelectItem>{providers.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name} — {p.model}{p.isGlobal ? " (عمومی)" : p.tenant ? ` (${p.tenant.name})` : ""}{!p.isActive ? " [غیرفعال]" : ""}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5"><Label>ارائه‌دهنده Embedding (برای RAG معنایی)</Label>
+          <div className="space-y-1.5"><Label htmlFor="settings-embedding-provider">ارائه‌دهنده Embedding (برای RAG معنایی)</Label>
             <Select value={form.embeddingProviderId || "__none__"} onValueChange={(v) => set("embeddingProviderId", v === "__none__" ? "" : v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="settings-embedding-provider" aria-label="ارائه‌دهنده Embedding"><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="__none__">بدون Embedding (جستجوی واژگانی-improved)</SelectItem>{providers.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name} — {p.model}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5"><Label>پلن دوره آزمایشی پس از تأیید ایمیل</Label>
+          <div className="space-y-1.5"><Label htmlFor="settings-trial-plan">پلن دوره آزمایشی پس از تأیید ایمیل</Label>
             <Select value={form.trialPlan || "__auto__"} onValueChange={(v) => set("trialPlan", v === "__auto__" ? "" : v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="settings-trial-plan" aria-label="پلن دوره آزمایشی"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="__auto__">خودکار (اولین پلن دارای دوره آزمایشی)</SelectItem>
                 {data.plans.map((p: any) => <SelectItem key={p.code} value={p.code}>{p.name} ({p.code})</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5"><Label>مهلت پاسخ مدل (میلی‌ثانیه)</Label><Input dir="ltr" type="number" value={form.chatTimeoutMs} onChange={(e) => set("chatTimeoutMs", Number(e.target.value))} /></div>
-          <div className="space-y-1.5"><Label>آستانه بازیابی RAG (۰.۰۵ تا ۰.۹)</Label><Input dir="ltr" type="number" step="0.01" value={form.retrievalThreshold} onChange={(e) => set("retrievalThreshold", Number(e.target.value))} /></div>
-          <div className="space-y-1.5"><Label>اعتبار نشست ویجت (ثانیه)</Label><Input dir="ltr" type="number" value={form.widgetSessionTtlSec} onChange={(e) => set("widgetSessionTtlSec", Number(e.target.value))} /></div>
+          <div className="space-y-1.5"><Label htmlFor="settings-timeout">مهلت پاسخ مدل (میلی‌ثانیه)</Label><Input id="settings-timeout" dir="ltr" type="number" value={form.chatTimeoutMs} onChange={(e) => set("chatTimeoutMs", Number(e.target.value))} /></div>
+          <div className="space-y-1.5"><Label htmlFor="settings-threshold">آستانه بازیابی RAG (۰.۰۵ تا ۰.۹)</Label><Input id="settings-threshold" dir="ltr" type="number" step="0.01" value={form.retrievalThreshold} onChange={(e) => set("retrievalThreshold", Number(e.target.value))} /></div>
+          <div className="space-y-1.5"><Label htmlFor="settings-widget-ttl">اعتبار نشست ویجت (ثانیه)</Label><Input id="settings-widget-ttl" dir="ltr" type="number" value={form.widgetSessionTtlSec} onChange={(e) => set("widgetSessionTtlSec", Number(e.target.value))} /></div>
         </div>
-        <div className="space-y-1.5 mt-4"><Label>افزوده به پرامپت سیستم همه منشی‌ها (اختیاری)</Label><Textarea rows={2} value={form.basePromptAddendum || ""} onChange={(e) => set("basePromptAddendum", e.target.value)} /></div>
+        <div className="space-y-1.5 mt-4"><Label htmlFor="settings-prompt-addendum">افزوده به پرامپت سیستم همه منشی‌ها (اختیاری)</Label><Textarea id="settings-prompt-addendum" rows={2} value={form.basePromptAddendum || ""} onChange={(e) => set("basePromptAddendum", e.target.value)} /></div>
       </SectionCard>
 
       <SectionCard title="پرداخت کارت‌به‌کارت" description="مدیریت کارت‌های بانکی، متن راهنمای پرداخت، واحد پول و مهلت فاکتور">
@@ -215,7 +215,7 @@ export function AdminSettings() {
             ["dailyMessagesPerIp", "سقف پیام روزانه IP", 1],
             ["newConversationsPerIpPerHour", "گفتگوی جدید/ساعت IP", 1],
           ].map(([k, label]) => (
-            <div key={k as string} className="space-y-1.5"><Label className="text-xs">{label}</Label><Input dir="ltr" type="number" value={form.limits?.[k as string] ?? ""} onChange={(e) => setLimit(k as string, e.target.value)} /></div>
+            <div key={k as string} className="space-y-1.5"><Label htmlFor={`limit-input-${k}`} className="text-xs">{label}</Label><Input id={`limit-input-${k}`} dir="ltr" type="number" value={form.limits?.[k as string] ?? ""} onChange={(e) => setLimit(k as string, e.target.value)} /></div>
           ))}
         </div>
       </SectionCard>
@@ -244,7 +244,7 @@ export function AdminHealth() {
   const resolveAlert = async (id: string) => { try { await api("/api/admin/alerts", { method: "PATCH", body: JSON.stringify({ id }) }); reload(); } catch (e: any) { toast.error(e.message); } };
   if (loading) return <div className="space-y-3"><Skeleton className="h-24 w-full" /><Skeleton className="h-96 w-full" /></div>;
   if (error || !data) return <ErrorState message={error || "خطا"} onReload={reload} />;
-  const statusColor = data.status === "ok" ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30" : data.status === "degraded" ? "bg-amber-500/15 text-amber-700 border-amber-500/30" : "bg-rose-500/15 text-rose-700 border-rose-500/30";
+  const statusColor = data.status === "ok" ? "bg-emerald-500/15 text-emerald-800 border-emerald-500/30" : data.status === "degraded" ? "bg-amber-500/15 text-amber-800 border-amber-500/30" : "bg-rose-500/15 text-rose-800 border-rose-500/30";
   const statusLabel = data.status === "ok" ? "سالم" : data.status === "degraded" ? "ناتراز (Degraded)" : "قطع";
   return (
     <div className="space-y-4">
@@ -273,9 +273,9 @@ export function AdminHealth() {
               <TableRow key={p.id}>
                 <TableCell><div className="font-medium text-sm">{p.name}</div><div className="text-[10px] text-muted-foreground">{p.isGlobal ? "عمومی" : p.tenant?.name || "—"}{!p.isActive ? " (غیرفعال)" : ""}</div></TableCell>
                 <TableCell className="text-xs font-mono">{p.type} / {p.model}</TableCell>
-                <TableCell><Badge variant="outline" className={p.healthState === "healthy" ? "text-emerald-600 border-emerald-500/30" : p.healthState === "down" ? "text-rose-600 border-rose-500/30" : "text-amber-600 border-amber-500/30"}>{p.circuitOpen ? "مدار باز (Circuit Open)" : p.healthState}</Badge></TableCell>
+                <TableCell><Badge variant="outline" className={p.healthState === "healthy" ? "text-emerald-700 border-emerald-500/30" : p.healthState === "down" ? "text-rose-700 border-rose-500/30" : "text-amber-700 border-amber-500/30"}>{p.circuitOpen ? "مدار باز (Circuit Open)" : p.healthState}</Badge></TableCell>
                 <TableCell className="text-xs">{toFa(p.failureCount || 0)}</TableCell>
-                <TableCell className="hidden md:table-cell text-[11px] text-rose-600 max-w-[280px] truncate">{p.lastError || "—"}</TableCell>
+                <TableCell className="hidden md:table-cell text-[11px] text-rose-700 max-w-[280px] truncate">{p.lastError || "—"}</TableCell>
               </TableRow>
             ))}</TableBody>
           </Table>
@@ -284,7 +284,7 @@ export function AdminHealth() {
 
       <div className="grid lg:grid-cols-2 gap-4">
         <SectionCard title="هشدارهای باز" description={`${toFa(data.alerts.length)} هشدار`}>
-          {data.alerts.length === 0 ? <div className="text-sm text-muted-foreground flex items-center gap-2"><CheckCircle2 className="size-4 text-emerald-600" /> هشداری وجود ندارد.</div> : (
+          {data.alerts.length === 0 ? <div className="text-sm text-muted-foreground flex items-center gap-2"><CheckCircle2 className="size-4 text-emerald-700" /> هشداری وجود ندارد.</div> : (
             <div className="space-y-2 max-h-72 overflow-y-auto scroll-area">
               {data.alerts.map((a: any) => (
                 <div key={a.id} className={`rounded-lg border p-3 text-xs ${a.severity === "critical" ? "border-rose-500/30 bg-rose-500/5" : "border-amber-500/30 bg-amber-500/5"}`}>
@@ -303,7 +303,7 @@ export function AdminHealth() {
               {data.recentFailedJobs.map((j: any) => (
                 <div key={j.id} className="rounded-lg border p-2.5 text-xs">
                   <div className="flex justify-between gap-2"><span className="font-medium">{j.sourceName || j.type}</span><span className="text-muted-foreground">{j.finishedAt ? timeAgo(j.finishedAt) : "—"}</span></div>
-                  <div className="text-rose-600 mt-1">{j.errorMessage}</div>
+                  <div className="text-rose-700 mt-1">{j.errorMessage}</div>
                   <div className="text-[10px] text-muted-foreground mt-1">تلاش {toFa(j.attempts)} · tenant {j.tenantId}</div>
                 </div>
               ))}

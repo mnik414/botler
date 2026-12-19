@@ -5,6 +5,7 @@ import { api, csrfHeader } from "@/lib/api-client";
 import { formatCurrencyAmount } from "@/lib/plans";
 import { formatCardNumberFa, formatIbanFa } from "@/lib/payment-cards";
 import { formatDate, toFa, toEn } from "@/lib/format";
+import { BotlerLogo } from "@/components/brand/botler-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -29,13 +30,13 @@ interface InvoiceDetail {
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  pending_payment: { label: "در انتظار پرداخت", color: "bg-amber-500/15 text-amber-700 border-amber-500/30" },
-  pending: { label: "در انتظار پرداخت", color: "bg-amber-500/15 text-amber-700 border-amber-500/30" },
-  receipt_submitted: { label: "در انتظار بررسی مدیر", color: "bg-sky-500/15 text-sky-700 border-sky-500/30" },
-  paid: { label: "پرداخت‌شده و فعال", color: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30" },
-  rejected: { label: "رسید رد شد", color: "bg-rose-500/15 text-rose-700 border-rose-500/30" },
+  pending_payment: { label: "در انتظار پرداخت", color: "bg-amber-500/15 text-amber-800 border-amber-500/30" },
+  pending: { label: "در انتظار پرداخت", color: "bg-amber-500/15 text-amber-800 border-amber-500/30" },
+  receipt_submitted: { label: "در انتظار بررسی مدیر", color: "bg-sky-500/15 text-sky-800 border-sky-500/30" },
+  paid: { label: "پرداخت‌شده و فعال", color: "bg-emerald-500/15 text-emerald-800 border-emerald-500/30" },
+  rejected: { label: "رسید رد شد", color: "bg-rose-500/15 text-rose-800 border-rose-500/30" },
   expired: { label: "منقضی شده", color: "bg-zinc-500/15 text-zinc-600 border-zinc-500/30" },
-  failed: { label: "ناموفق", color: "bg-rose-500/15 text-rose-700 border-rose-500/30" },
+  failed: { label: "ناموفق", color: "bg-rose-500/15 text-rose-800 border-rose-500/30" },
 };
 
 function CopyButton({ text, label = "کپی" }: { text: string; label?: string }) {
@@ -54,8 +55,8 @@ function CopyButton({ text, label = "کپی" }: { text: string; label?: string }
     setTimeout(() => setCopied(false), 1800);
   };
   return (
-    <Button type="button" size="sm" variant="outline" onClick={copy} className="gap-1.5 shrink-0" aria-label={label}>
-      {copied ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+    <Button type="button" size="sm" variant="outline" onClick={copy} className="gap-1.5 shrink-0 h-10 px-3" aria-label={label}>
+      {copied ? <Check className="size-3.5 text-emerald-700" /> : <Copy className="size-3.5" />}
       {copied ? "کپی شد" : label}
     </Button>
   );
@@ -71,7 +72,7 @@ function Countdown({ expiresAt }: { expiresAt: string | null }) {
   const s = Math.floor((diff % 60000) / 1000);
   const fa = (n: number) => toFa(String(n).padStart(2, "0"));
   return (
-    <div className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-mono ${diff === 0 ? "border-rose-500/40 text-rose-700 bg-rose-500/10" : "border-amber-500/40 text-amber-800 bg-amber-500/10"}`} aria-live="polite">
+    <div className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-mono ${diff === 0 ? "border-rose-500/30 text-rose-800 bg-rose-500/10" : "border-amber-500/30 text-amber-800 bg-amber-500/10"}`} aria-live="polite">
       <Clock className="size-3.5" />
       {diff === 0 ? "مهلت پرداخت به پایان رسیده" : <>مهلت پرداخت: <span dir="ltr">{fa(h)}:{fa(m)}:{fa(s)}</span></>}
     </div>
@@ -209,15 +210,12 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
     <div className="min-h-screen bg-muted/30 text-foreground" dir="rtl">
       <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur print:hidden">
         <div className="container mx-auto max-w-5xl px-4 h-14 flex items-center justify-between gap-2">
-          <Link href="/" className="flex items-center gap-2 font-bold">
-            <span className="grid place-items-center size-8 rounded-xl bg-primary text-primary-foreground"><CreditCard className="size-4" /></span>
-            <span>پرداخت فاکتور — باتلر</span>
-          </Link>
+          <div className="flex items-center gap-2 font-bold"><BotlerLogo /></div>
           <Button variant="ghost" size="sm" asChild className="gap-1.5"><Link href="/?view=dashboard"><ArrowRight className="size-4" /> پنل کسب‌وکار</Link></Button>
         </div>
       </header>
 
-      <main className="container mx-auto max-w-5xl px-4 py-6 md:py-8 space-y-5">
+      <main id="main-content" className="container mx-auto max-w-5xl px-4 py-6 md:py-8 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
           <div>
             <h1 className="text-xl md:text-2xl font-black">فاکتور {inv.invoiceNumber || `INV-${inv.id.slice(-8).toUpperCase()}`}</h1>
@@ -230,10 +228,10 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
         </div>
 
         {inv.status === "paid" && (
-          <Card className="border-emerald-500/40 bg-emerald-500/5">
+          <Card className="border-emerald-500/30 bg-emerald-500/5">
             <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
               <div className="flex items-start gap-3">
-                <div className="size-10 rounded-xl bg-emerald-500/15 text-emerald-700 grid place-items-center shrink-0"><CheckCircle2 className="size-5" /></div>
+                <div className="size-10 rounded-xl bg-emerald-500/15 text-emerald-800 grid place-items-center shrink-0"><CheckCircle2 className="size-5" /></div>
                 <div>
                   <div className="font-bold text-sm">پرداخت تأیید شد و پلن «{snap?.name || detail.plan?.name}» فعال است</div>
                   <div className="text-xs text-muted-foreground mt-1">دوره فعال: {formatDate(inv.periodStart)} تا {formatDate(inv.periodEnd)} · تأییدشده در {formatDate(inv.paidAt)}</div>
@@ -244,9 +242,9 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
           </Card>
         )}
         {inv.status === "rejected" && (
-          <Card className="border-rose-500/40 bg-rose-500/5">
+          <Card className="border-rose-500/30 bg-rose-500/5">
             <CardContent className="p-4 flex items-start gap-3">
-              <div className="size-10 rounded-xl bg-rose-500/15 text-rose-700 grid place-items-center shrink-0"><XCircle className="size-5" /></div>
+              <div className="size-10 rounded-xl bg-rose-500/15 text-rose-800 grid place-items-center shrink-0"><XCircle className="size-5" /></div>
               <div>
                 <div className="font-bold text-sm">رسید شما رد شد</div>
                 <p className="text-xs text-muted-foreground mt-1 leading-6">دلیل: {inv.rejectionReason || "اطلاعات رسید معتبر نیست."}</p>
@@ -268,9 +266,9 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
           </Card>
         )}
         {inv.status === "receipt_submitted" && (
-          <Card className="border-sky-500/40 bg-sky-500/5">
+          <Card className="border-sky-500/30 bg-sky-500/5">
             <CardContent className="p-4 flex items-start gap-3">
-              <div className="size-10 rounded-xl bg-sky-500/15 text-sky-700 grid place-items-center shrink-0"><Clock className="size-5" /></div>
+              <div className="size-10 rounded-xl bg-sky-500/15 text-sky-800 grid place-items-center shrink-0"><Clock className="size-5" /></div>
               <div>
                 <div className="font-bold text-sm">رسید شما ثبت شد و در انتظار بررسی مدیر پلتفرم است</div>
                 <p className="text-xs text-muted-foreground mt-1 leading-6">معمولاً بررسی کمتر از چند ساعت کاری زمان می‌برد. نتیجه از طریق اعلان‌های پنل و ایمیل به شما اطلاع داده می‌شود. وضعیت این صفحه را می‌توانید تازه‌سازی کنید.</p>
@@ -350,7 +348,7 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
                     </div>
                   </>
                 ) : (
-                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800">مدیر پلتفرم هنوز کارت بانکی مقصد را ثبت نکرده است. لطفاً با پشتیبانی تماس بگیرید یا کمی بعد دوباره تلاش کنید.</div>
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800">مدیر پلتفرم هنوز کارت بانکی مقصد را ثبت نکرده است. لطفاً با پشتیبانی تماس بگیرید یا کمی بعد دوباره تلاش کنید.</div>
                 )}
               </CardContent>
             </Card>
@@ -385,22 +383,22 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
                   {uploadError && <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">{uploadError}</div>}
                   {!file ? (
                     <div
-                      role="button"
-                      tabIndex={0}
-                      aria-label="انتخاب یا رها کردن تصویر رسید"
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") inputRef.current?.click(); }}
                       onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                       onDragLeave={() => setDragOver(false)}
                       onDrop={(e) => { e.preventDefault(); setDragOver(false); pickFile(e.dataTransfer.files?.[0]); }}
-                      onClick={() => inputRef.current?.click()}
-                      className={`rounded-xl border-2 border-dashed p-6 text-center cursor-pointer transition-colors ${dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/50 hover:bg-muted/40"}`}
+                      className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors ${dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/50 hover:bg-muted/40"}`}
                     >
                       <div className="mx-auto size-11 rounded-xl bg-primary/10 text-primary grid place-items-center mb-2"><Camera className="size-5" /></div>
-                      <div className="text-sm font-medium">تصویر رسید را اینجا رها کنید یا کلیک کنید</div>
-                      <p className="text-[11px] text-muted-foreground mt-1">در موبایل می‌توانید از گالری یا دوربین عکس بگیرید.</p>
+                      <div className="text-sm font-medium">تصویر رسید را اینجا رها کنید یا فایل انتخاب کنید</div>
+                      <p className="text-[11px] text-muted-foreground mt-1 mb-3">در موبایل می‌توانید از گالری یا دوربین عکس بگیرید.</p>
+                      <Button type="button" variant="outline" size="sm" onClick={() => inputRef.current?.click()} className="gap-1.5 h-11">
+                        <ImageIcon className="size-3.5" /> انتخاب تصویر رسید
+                      </Button>
                       <input
                         ref={inputRef}
+                        id="receipt-file-input"
                         type="file"
+                        aria-label="انتخاب تصویر رسید"
                         accept="image/jpeg,image/png,image/webp"
                         className="sr-only"
                         onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }}
@@ -415,7 +413,7 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
                       <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                         <span className="truncate max-w-[200px]" dir="ltr">{file.name}</span>
                         <Button type="button" size="sm" variant="outline" className="gap-1.5 h-7" onClick={() => inputRef.current?.click()}><ImageIcon className="size-3.5" /> تعویض تصویر</Button>
-                        <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
+                        <input ref={inputRef} type="file" aria-label="تعویض تصویر رسید" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
                       </div>
                     </div>
                   )}
@@ -509,7 +507,7 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
         )}
 
         <div className="text-[11px] text-muted-foreground text-center print:hidden">
-          پشتیبانی باتلر · <Link href="/contact" className="text-primary hover:underline">تماس با ما</Link>
+          پشتیبانی باتلر · <Link href="/contact" className="text-primary underline underline-offset-2 hover:opacity-80">تماس با ما</Link>
         </div>
       </main>
     </div>

@@ -134,7 +134,7 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
                   ) : conn?.status === "error" ? (
                     <Badge variant="destructive" className="text-[10px]">خطا</Badge>
                   ) : conn?.status === "needs_action" ? (
-                    <Badge className="text-[10px] bg-amber-500/15 text-amber-700 border-amber-500/30">نیاز به اقدام</Badge>
+                    <Badge className="text-[10px] bg-amber-500/15 text-amber-800 border-amber-500/30">نیاز به اقدام</Badge>
                   ) : (
                     <Badge variant="outline" className="text-[10px] text-muted-foreground">{ch.connectable === false ? "غیرقابل اتصال" : "غیرفعال"}</Badge>
                   )}
@@ -144,7 +144,7 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
                 <p className="text-[11px] text-muted-foreground leading-5 min-h-[2.5em]">{ch.description}</p>
 
                 {conn && !ch.connected && conn.errorMessage && (
-                  <div className="text-[10px] text-rose-600 bg-rose-500/5 border border-rose-500/20 rounded-lg p-2 flex items-start gap-1.5">
+                  <div className="text-[10px] text-rose-800 bg-rose-500/5 border border-rose-500/20 rounded-lg p-2 flex items-start gap-1.5">
                     <AlertCircle className="size-3.5 shrink-0 mt-0.5" /> <span className="break-words">{conn.errorMessage.slice(0, 160)}</span>
                   </div>
                 )}
@@ -154,7 +154,7 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
                   <div className="space-y-1 text-[10px] text-muted-foreground bg-muted/30 rounded-lg p-2">
                     {conn.handle && <div className="flex items-center justify-between"><span>آیدی:</span><span className="font-mono truncate max-w-[120px]" dir="ltr">{conn.handle}</span></div>}
                     {conn.lastMessageAt && <div className="flex items-center justify-between"><span>آخرین پیام:</span><span>{timeAgo(conn.lastMessageAt)}</span></div>}
-                    {conn.lastTestOk === false && <div className="text-rose-600 flex items-center gap-1"><AlertCircle className="size-3" /> {conn.errorMessage?.slice(0, 50)}</div>}
+                    {conn.lastTestOk === false && <div className="text-rose-700 flex items-center gap-1"><AlertCircle className="size-3" /> {conn.errorMessage?.slice(0, 50)}</div>}
                   </div>
                 )}
 
@@ -379,7 +379,7 @@ function ChannelConfigDialog({ channel, tenantId, onClose, onSaved }: {
           {channel.platform === "widget" && (
             <div className="space-y-3">
               <div className="flex items-start gap-2 p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
-                <div className="grid place-items-center size-8 rounded-lg bg-emerald-500/10 text-emerald-600 shrink-0">
+                <div className="grid place-items-center size-8 rounded-lg bg-emerald-500/10 text-emerald-800 shrink-0">
                   <Globe className="size-4" />
                 </div>
                 <div className="text-xs leading-5 text-muted-foreground">
@@ -414,7 +414,7 @@ function ChannelConfigDialog({ channel, tenantId, onClose, onSaved }: {
                 </Button>
               </div>
 
-              <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-500/5 border border-amber-500/20 text-xs text-amber-700">
+              <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-500/5 border border-amber-500/20 text-xs text-amber-800">
                 <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
                 <span>اگر وب‌سایت شما از وردپرس است، افزونه‌ای مانند "Insert Headers and Footers" یا "Code Snippets" می‌تواند برای قرار دادن کد استفاده شود.</span>
               </div>

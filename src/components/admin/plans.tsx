@@ -182,7 +182,7 @@ export function AdminPlans() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <GripVertical className="size-3.5 text-muted-foreground cursor-grab" aria-hidden />
-                    <h3 className="font-semibold truncate">{plan.name}</h3>
+                    <h3 className="font-semibold leading-6 break-words line-clamp-2">{plan.name}</h3>
                     {plan.popular && <Badge className="text-[10px] gap-0.5"><Star className="size-2.5" /> محبوب</Badge>}
                   </div>
                   <div className="text-[11px] font-mono text-muted-foreground mt-0.5" dir="ltr">{plan.slug || plan.code} · {plan.code}</div>
@@ -196,10 +196,10 @@ export function AdminPlans() {
 
               <div className="flex flex-wrap gap-1 mb-3 text-[10px]">
                 {plan.archived ? <Badge variant="secondary" className="text-[10px]">بایگانی</Badge> :
-                  <Badge variant="secondary" className={`text-[10px] ${plan.isActive ? "bg-emerald-500/15 text-emerald-700" : "bg-muted text-muted-foreground"}`}>{plan.isActive ? "فعال" : "غیرفعال"}</Badge>}
+                  <Badge variant="secondary" className={`text-[10px] ${plan.isActive ? "bg-emerald-500/15 text-emerald-800" : "bg-muted text-muted-foreground"}`}>{plan.isActive ? "فعال" : "غیرفعال"}</Badge>}
                 {plan.isPublic ? <Badge variant="outline" className="text-[10px]">عمومی</Badge> : <Badge variant="outline" className="text-[10px] text-muted-foreground">خصوصی</Badge>}
-                {plan.selfServe ? <Badge variant="outline" className="text-[10px] text-sky-600 border-sky-500/30">خرید آنلاین</Badge> : <Badge variant="outline" className="text-[10px] text-muted-foreground">فروش دستی</Badge>}
-                {plan.trialEnabled && <Badge variant="outline" className="text-[10px] text-amber-600 border-amber-500/30">دوره آزمایشی</Badge>}
+                {plan.selfServe ? <Badge variant="outline" className="text-[10px] text-sky-700 border-sky-500/30">خرید آنلاین</Badge> : <Badge variant="outline" className="text-[10px] text-muted-foreground">فروش دستی</Badge>}
+                {plan.trialEnabled && <Badge variant="outline" className="text-[10px] text-amber-700 border-amber-500/30">دوره آزمایشی</Badge>}
               </div>
 
               <div className="mb-3">
@@ -208,7 +208,7 @@ export function AdminPlans() {
                   {plan.originalPrice && plan.originalPrice > plan.priceMonthly && (
                     <div className="text-xs text-muted-foreground line-through">{formatCurrencyAmount(plan.originalPrice, currency)}</div>
                   )}
-                  {discount > 0 && <Badge className="text-[10px] bg-rose-500/15 text-rose-700 border-rose-500/30">{toFa(discount)}٪ تخفیف</Badge>}
+                  {discount > 0 && <Badge className="text-[10px] bg-rose-500/15 text-rose-800 border-rose-500/30">{toFa(discount)}٪ تخفیف</Badge>}
                 </div>
                 <div className="text-[11px] text-muted-foreground mt-0.5">{periodLabel(plan)}</div>
               </div>
@@ -563,7 +563,7 @@ function PlanEditorDialog({ plan, currency, open, onOpenChange, onSave }: {
                   {previewOriginal && previewOriginal > previewPrice && (
                     <div className="mt-1 flex items-center gap-2 text-[11px]">
                       <span className="line-through text-muted-foreground">{formatCurrencyAmount(previewOriginal, currency)}</span>
-                      {previewDiscount > 0 && <Badge className="text-[10px] bg-rose-500/15 text-rose-700 border-rose-500/30">{toFa(previewDiscount)}٪ تخفیف</Badge>}
+                      {previewDiscount > 0 && <Badge className="text-[10px] bg-rose-500/15 text-rose-800 border-rose-500/30">{toFa(previewDiscount)}٪ تخفیف</Badge>}
                     </div>
                   )}
                 </div>

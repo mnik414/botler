@@ -28,12 +28,16 @@ function SelectTrigger({
   className,
   size = "default",
   children,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   size?: "sm" | "default"
 }) {
   return (
     <SelectPrimitive.Trigger
+      aria-label={ariaLabel || (ariaLabelledBy ? undefined : "انتخاب از فهرست")}
+      aria-labelledby={ariaLabelledBy}
       data-slot="select-trigger"
       data-size={size}
       className={cn(

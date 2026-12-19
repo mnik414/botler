@@ -23,7 +23,11 @@
     "verify:secrets": "sh scripts/secret-scan.sh",
     "audit:deps": "sh scripts/audit-deps.sh",
     "db:restore": "sh scripts/restore-db.sh",
-    "test:dev-pdf": "tsx --test tests/dev-pdf.test.ts"
+    "test:dev-pdf": "tsx --test tests/dev-pdf.test.ts",
+    "test:visual": "tsx --test tests/visual.test.ts",
+    "test:seo": "tsx --test tests/seo.test.ts",
+    "generate:brand": "node scripts/generate-brand-assets.mjs",
+    "test:lighthouse": "tsx scripts/lighthouse-audit.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.11.1",
@@ -54,6 +58,7 @@
     "@radix-ui/react-toggle": "^1.1.9",
     "@radix-ui/react-toggle-group": "^1.1.10",
     "@radix-ui/react-tooltip": "^1.2.7",
+    "@resvg/resvg-js": "^2.6.2",
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, fix/audit-remediation]
+    branches: [main, fix/audit-remediation, feat/plans-payments-ux-seo]
   pull_request:
 
 jobs:
@@ -86,8 +86,14 @@ jobs:
             echo "CHROME_BIN=chromium-browser" >> "$GITHUB_ENV"
           fi
 
+      - name: SEO production crawl tests
+        run: npm run test:seo
+
       - name: Browser widget E2E tests (Playwright-free headless Chrome/CDP)
         run: npm run test:e2e
+
+      - name: Visual + accessibility smoke (screenshots, overflow, imagery, axe)
+        run: npm run test:visual
 
       - name: Load smoke test
         run: npm run test:load

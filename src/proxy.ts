@@ -22,9 +22,25 @@ const CSRF_EXEMPT_PREFIXES = ["/api/channels/webhook/"];
 
 export default async function proxy(req: NextRequest) {
   const { pathname, searchParams } = req.nextUrl;
-  const isEmbed = pathname === "/" && searchParams.get("embed") === "1" && !!searchParams.get("tenantId");
+  const host = (req.headers.get("host") || "").split(":")[0].toLowerCase();
+  // Canonical host: www.botler.help → https://botler.help (single origin for cookies/SEO).
+  if (host === "www.botler.help") {
+    const target = `https://botler.help${pathname}${req.nextUrl.search}`;
+    return NextResponse.redirect(target, 308);
+  }
+  if (host === "botler.help" && req.headers.get("x-forwarded-proto") === "http") {
+    return NextResponse.redirect(`https://botler.help${pathname}${req.nextUrl.search}`, 308);
+  }
+  // Lowercase canonical paths for public pages (e.g. /Features → /features).
   const isApi = pathname.startsWith("/api/");
+  if (!isApi && pathname !== pathname.toLowerCase()) {
+    return NextResponse.redirect(new URL(`${pathname.toLowerCase()}${req.nextUrl.search}`, req.url), 308);
+  }
+  const isEmbed = pathname === "/" && searchParams.get("embed") === "1" && !!searchParams.get("tenantId");
   const requestId = req.headers.get("x-request-id") || crypto.randomUUID();
+  const viewParam = searchParams.get("view") || "";
+  const noindex = isApi || isEmbed || pathname.startsWith("/checkout") || pathname === "/login" || pathname === "/signup"
+    || ["dashboard", "admin", "operator", "login", "signup", "verify-email", "reset-password", "widget-demo", "track"].includes(viewParam);
 
   // CSRF/Origin validation for cookie-authenticated non-GET API requests.
   if (isApi && isMutating(req.method) && requestHasAuthCookie(req) && !CSRF_EXEMPT_PREFIXES.some((p) => pathname.startsWith(p))) {
@@ -56,6 +72,7 @@ export default async function proxy(req: NextRequest) {
     const res = NextResponse.next({ request: { headers } });
     res.headers.set("x-request-id", requestId);
     res.headers.set("X-Content-Type-Options", "nosniff");
+    if (noindex) res.headers.set("X-Robots-Tag", "noindex, nofollow");
     return res;
   }
 
@@ -88,6 +105,7 @@ export default async function proxy(req: NextRequest) {
   res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   res.headers.set("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
   res.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
+  if (noindex) res.headers.set("X-Robots-Tag", "noindex, nofollow");
   return res;
 }
 

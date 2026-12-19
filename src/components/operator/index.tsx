@@ -242,9 +242,9 @@ export function OperatorView() {
           <div className="flex items-center gap-2">
             {/* Stats badges */}
             <div className="hidden sm:flex items-center gap-2">
-              <StatChip icon={<AlertTriangle className="size-3.5" />} label="در انتظار" value={toFa(stats.queued)} color="text-amber-600 bg-amber-500/10" />
-              <StatChip icon={<CheckCircle2 className="size-3.5" />} label="پاسخ‌داده (این نشست)" value={toFa(stats.handledToday)} color="text-emerald-600 bg-emerald-500/10" />
-              <StatChip icon={<Sparkles className="size-3.5" />} label="میانگین اطمینان" value={toFa((stats.avgConf * 100).toFixed(0)) + "٪"} color="text-violet-600 bg-violet-500/10" />
+              <StatChip icon={<AlertTriangle className="size-3.5" />} label="در انتظار" value={toFa(stats.queued)} color="text-amber-800 bg-amber-500/10" />
+              <StatChip icon={<CheckCircle2 className="size-3.5" />} label="پاسخ‌داده (این نشست)" value={toFa(stats.handledToday)} color="text-emerald-800 bg-emerald-500/10" />
+              <StatChip icon={<Sparkles className="size-3.5" />} label="میانگین اطمینان" value={toFa((stats.avgConf * 100).toFixed(0)) + "٪"} color="text-violet-800 bg-violet-500/10" />
             </div>
 
             {/* Online toggle */}
@@ -292,9 +292,9 @@ export function OperatorView() {
 
         {/* Mobile stats */}
         <div className="sm:hidden flex items-center gap-2 px-4 pb-2 overflow-x-auto">
-          <StatChip icon={<AlertTriangle className="size-3.5" />} label="انتظار" value={toFa(stats.queued)} color="text-amber-600 bg-amber-500/10" />
-          <StatChip icon={<CheckCircle2 className="size-3.5" />} label="امروز" value={toFa(stats.handledToday)} color="text-emerald-600 bg-emerald-500/10" />
-          <StatChip icon={<Sparkles className="size-3.5" />} label="اطمینان" value={toFa((stats.avgConf * 100).toFixed(0)) + "٪"} color="text-violet-600 bg-violet-500/10" />
+          <StatChip icon={<AlertTriangle className="size-3.5" />} label="انتظار" value={toFa(stats.queued)} color="text-amber-800 bg-amber-500/10" />
+          <StatChip icon={<CheckCircle2 className="size-3.5" />} label="امروز" value={toFa(stats.handledToday)} color="text-emerald-800 bg-emerald-500/10" />
+          <StatChip icon={<Sparkles className="size-3.5" />} label="اطمینان" value={toFa((stats.avgConf * 100).toFixed(0)) + "٪"} color="text-violet-800 bg-violet-500/10" />
         </div>
       </header>
 
@@ -374,17 +374,17 @@ export function OperatorView() {
                         {status.label}
                       </span>
                       {c.status === "handoff" && !isAnswered && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/20 text-amber-700 px-1.5 py-0.5 text-[10px] font-medium">
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/20 text-amber-800 px-1.5 py-0.5 text-[10px] font-medium">
                           <AlertTriangle className="size-2.5" /> نیاز به پاسخ
                         </span>
                       )}
                       {isAnswered && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 text-emerald-700 px-1.5 py-0.5 text-[10px]">
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 text-emerald-800 px-1.5 py-0.5 text-[10px]">
                           <Check className="size-2.5" /> پاسخ داده شد
                         </span>
                       )}
                       {c.leadCaptured && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-pink-500/15 text-pink-600 px-1.5 py-0.5 text-[10px]">
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-pink-500/15 text-pink-800 px-1.5 py-0.5 text-[10px]">
                           <UserPlus className="size-2.5" />
                         </span>
                       )}
@@ -403,7 +403,7 @@ export function OperatorView() {
         </aside>
 
         {/* Active conversation (right) */}
-        <main className={`flex-1 flex flex-col min-w-0 ${selectedId ? "flex" : "hidden md:flex"}`}>
+        <main id="main-content" className={`flex-1 flex flex-col min-w-0 ${selectedId ? "flex" : "hidden md:flex"}`}>
           {!selected ? (
             <div className="flex-1 grid place-items-center p-6">
               <div className="flex flex-col items-center gap-3 text-center max-w-sm">
@@ -470,8 +470,8 @@ export function OperatorView() {
                     animate={{ opacity: 1, height: "auto" }}
                     className="mt-2"
                   >
-                    <Alert className="border-amber-500/40 bg-amber-500/10">
-                      <AlertTriangle className="text-amber-600" />
+                    <Alert className="border-amber-500/30 bg-amber-500/10">
+                      <AlertTriangle className="text-amber-700" />
                       <AlertDescription className="text-amber-800 dark:text-amber-300 text-xs">
                         این گفتگو به شما ارجاع داده شده است — هوش مصنوعی توانایی پاسخگویی را نداشته و منتظر واکنش شماست.
                       </AlertDescription>
@@ -624,9 +624,9 @@ function MessageBubble({ msg }: { msg: ConvMessage }) {
       <div className={`flex gap-2 max-w-[85%] ${isUser ? "flex-row-reverse" : "flex-row"}`}>
         <Avatar className="size-7 shrink-0 mt-0.5">
           <AvatarFallback className={`text-[10px] ${
-            isUser ? "bg-sky-500/15 text-sky-600" :
+            isUser ? "bg-sky-500/15 text-sky-800" :
             isAssistant ? "bg-primary/15 text-primary" :
-            "bg-amber-500/15 text-amber-600"
+            "bg-amber-500/15 text-amber-800"
           }`}>
             {isUser ? <User className="size-3.5" /> : isAssistant ? <Bot className="size-3.5" /> : <Headphones className="size-3.5" />}
           </AvatarFallback>
@@ -653,7 +653,7 @@ function MessageBubble({ msg }: { msg: ConvMessage }) {
                   اپراتور
                 </span>
                 {deliveryLabel && (
-                  <span className={msg.deliveryStatus === "delivered" ? "text-emerald-600" : "text-rose-600"}>{deliveryLabel}</span>
+                  <span className={msg.deliveryStatus === "delivered" ? "text-emerald-700" : "text-rose-700"}>{deliveryLabel}</span>
                 )}
               </>
             )}
@@ -678,7 +678,7 @@ function MessageBubble({ msg }: { msg: ConvMessage }) {
             </div>
           )}
           {msg.handoff && (
-            <span className="inline-flex items-center gap-0.5 mt-1 text-[10px] text-amber-600">
+            <span className="inline-flex items-center gap-0.5 mt-1 text-[10px] text-amber-700">
               <AlertTriangle className="size-2.5" />
               ارجاع به اپراتور
             </span>

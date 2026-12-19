@@ -7,7 +7,7 @@ import { encryptSecret } from "@/lib/crypto";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
 import { guardCount } from "@/lib/plan-guards";
-import { getSiteUrl } from "@/lib/branding";
+import { getSiteUrl, readRuntimeEnv } from "@/lib/branding";
 
 export async function GET(req: Request) {
   try {
@@ -52,7 +52,7 @@ export async function GET(req: Request) {
 }
 
 function resolveBaseUrl(req: Request): string | null {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL || "";
+  const configured = readRuntimeEnv("NEXT_PUBLIC_SITE_URL") || readRuntimeEnv("NEXT_PUBLIC_BASE_URL") || "";
   if (configured) return configured.startsWith("http") ? configured.replace(/\/$/, "") : `https://${configured.replace(/\/$/, "")}`;
   const host = req.headers.get("host");
   if (!host) return getSiteUrl();

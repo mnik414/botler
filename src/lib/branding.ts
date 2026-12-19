@@ -5,7 +5,7 @@ export const PLATFORM_BRAND = "باتلر (Botler)";
 export const PLATFORM_DOMAIN = "botler.help";
 export const PLATFORM_TAGLINE = "منشی هوشمند کسب‌وکارها";
 export const PLATFORM_META_TITLE = "باتلر (Botler) | منشی هوشمند هوش مصنوعی کسب‌وکارها";
-export const PLATFORM_META_DESCRIPTION = "باتلر پلتفرم چندمستاجری ساخت و مدیریت منشی‌های هوش مصنوعی اختصاصی برای کسب‌وکارهاست: پاسخ‌گویی ۲۴ ساعته، پایگاه دانش، لید، رزرو و پشتیبانی.";
+export const PLATFORM_META_DESCRIPTION = "باتلر پلتفرم چندمستاجری ساخت و مدیریت منشی‌های هوش مصنوعی اختصاصی برای کسب‌وکارهاست: پاسخ‌گویی ۲۴ ساعته، پایگاه دانش، لید، رزرو و پشتیبانی سریع.";
 export const SUPPORT_EMAIL = "support@botler.help";
 export const SUPPORT_PHONE = "۰۲۱-۹۱۰۰۲۰۳۰";
 export const SUPPORT_ADDRESS = "تهران";
@@ -17,8 +17,15 @@ export const DEFAULT_BASE_URL = "https://botler.help";
 
 // Canonical public site origin. NEXT_PUBLIC_SITE_URL is the primary setting;
 // NEXT_PUBLIC_BASE_URL is kept as a backward-compatible alias.
+export function readRuntimeEnv(name: string): string {
+  // Dynamic property access prevents Next.js from inlining NEXT_PUBLIC_* at
+  // build time for server-side code, so runtime (deployment/test) values win.
+  const env = process.env as Record<string, string | undefined>;
+  return env[name] || "";
+}
+
 export function getSiteUrl(): string {
-  const configured = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL || DEFAULT_BASE_URL).trim();
+  const configured = (readRuntimeEnv("NEXT_PUBLIC_SITE_URL") || readRuntimeEnv("NEXT_PUBLIC_BASE_URL") || DEFAULT_BASE_URL).trim();
   const withProtocol = /^https?:\/\//i.test(configured) ? configured : `https://${configured}`;
   return withProtocol.replace(/\/+$/, "");
 }

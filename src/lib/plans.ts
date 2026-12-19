@@ -79,6 +79,10 @@ export interface PlanSnapshot {
   featureFlags: Record<string, boolean>;
   ctaText: string;
   popular: boolean;
+  trialEnabled: boolean;
+  selfServe: boolean;
+  isActive: boolean;
+  isPublic: boolean;
 }
 
 export interface PlanLike {
@@ -106,6 +110,10 @@ export interface PlanLike {
   featureFlagsJson?: string | null;
   ctaText?: string | null;
   popular?: boolean | null;
+  trialEnabled?: boolean | null;
+  selfServe?: boolean | null;
+  isActive?: boolean | null;
+  isPublic?: boolean | null;
 }
 
 function parseStringArray(raw: string | null | undefined): string[] {
@@ -162,6 +170,10 @@ export function planToSnapshot(plan: PlanLike, currency = "IRT"): PlanSnapshot {
     featureFlags: parseFeatureFlagsRaw(plan.featureFlagsJson),
     ctaText: plan.ctaText || "خرید پلن",
     popular: !!plan.popular,
+    trialEnabled: !!plan.trialEnabled,
+    selfServe: plan.selfServe !== false,
+    isActive: plan.isActive !== false,
+    isPublic: plan.isPublic !== false,
   };
 }
 
@@ -200,6 +212,10 @@ export function parsePlanSnapshot(raw: string | null | undefined): PlanSnapshot 
       featureFlags: flags,
       ctaText: String(o.ctaText || "خرید پلن"),
       popular: !!o.popular,
+      trialEnabled: !!o.trialEnabled,
+      selfServe: o.selfServe !== false,
+      isActive: o.isActive !== false,
+      isPublic: o.isPublic !== false,
     };
   } catch {
     return null;

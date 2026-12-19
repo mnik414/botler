@@ -59,7 +59,7 @@ export function WidgetDemoPage() {
 
   const embedCode = selected
     ? buildWidgetSnippet({
-        origin: typeof window !== "undefined" ? window.location.origin : "https://your-platform.com",
+        origin: typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_SITE_URL || window.location.origin).replace(/\/$/, "") : "https://botler.help",
         tenantId: selected.id,
         accentColor: selected.accentColor,
         position: "left",
@@ -75,7 +75,7 @@ export function WidgetDemoPage() {
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">
-        <Card className="p-4">
+        <Card className="p-4 min-w-0">
           <div className="flex items-center gap-2 mb-3">
             <Store className="size-4 text-primary" />
             <h3 className="font-semibold">کسب‌وکارها</h3>
@@ -95,26 +95,26 @@ export function WidgetDemoPage() {
           </div>
         </Card>
 
-        <Card className="p-4">
+        <Card className="p-4 min-w-0">
           <div className="flex items-center gap-2 mb-3">
             <Code2 className="size-4 text-primary" />
             <h3 className="font-semibold">کد امبد</h3>
           </div>
           <p className="text-xs text-muted-foreground mb-3 leading-5">این کد (اسنیپت واحد پلتفرم) را در سایت خود قرار دهید تا منشی هوشمند فعال شود:</p>
-          <pre className="bg-muted rounded-lg p-3 text-[11px] leading-5 overflow-x-auto scroll-area text-left" dir="ltr"><code>{embedCode}</code></pre>
+          <pre tabIndex={0} aria-label="کد امبد ویجت" className="bg-muted rounded-lg p-3 text-[11px] leading-5 overflow-x-auto scroll-area text-left max-w-full w-full" dir="ltr"><code className="block min-w-max">{embedCode}</code></pre>
           <Button variant="outline" size="sm" className="w-full mt-3 gap-2" onClick={() => { navigator.clipboard.writeText(embedCode); setCopied(true); toast.success("کد کپی شد"); setTimeout(() => setCopied(false), 1500); }}>
-            {copied ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />} کپی کد
+            {copied ? <Check className="size-4 text-emerald-700" /> : <Copy className="size-4" />} کپی کد
           </Button>
           <div className="mt-4 pt-4 border-t space-y-2 text-xs text-muted-foreground">
-            <div className="flex items-center justify-between"><span>Shadow DOM Isolation</span><Check className="size-3.5 text-emerald-600" /></div>
-            <div className="flex items-center justify-between"><span>Lazy Iframe Load</span><Check className="size-3.5 text-emerald-600" /></div>
-            <div className="flex items-center justify-between"><span>RTL / LTR</span><Check className="size-3.5 text-emerald-600" /></div>
-            <div className="flex items-center justify-between"><span>Mobile Safe Area</span><Check className="size-3.5 text-emerald-600" /></div>
-            <div className="flex items-center justify-between"><span>Async / Defer Safe</span><Check className="size-3.5 text-emerald-600" /></div>
+            <div className="flex items-center justify-between"><span>Shadow DOM Isolation</span><Check className="size-3.5 text-emerald-700" /></div>
+            <div className="flex items-center justify-between"><span>Lazy Iframe Load</span><Check className="size-3.5 text-emerald-700" /></div>
+            <div className="flex items-center justify-between"><span>RTL / LTR</span><Check className="size-3.5 text-emerald-700" /></div>
+            <div className="flex items-center justify-between"><span>Mobile Safe Area</span><Check className="size-3.5 text-emerald-700" /></div>
+            <div className="flex items-center justify-between"><span>Async / Defer Safe</span><Check className="size-3.5 text-emerald-700" /></div>
           </div>
         </Card>
 
-        <Card className="p-4">
+        <Card className="p-4 min-w-0">
           <h3 className="font-semibold mb-3">پیش‌نمایش زنده</h3>
           {selected ? (
             <div className="h-[480px]">

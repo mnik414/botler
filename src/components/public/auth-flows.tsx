@@ -44,7 +44,7 @@ export function VerifyEmailPage() {
           {status === "loading" ? (
             <Loader2 className="size-6 mx-auto animate-spin text-primary" />
           ) : (
-            <p className={status === "error" ? "text-sm text-destructive" : "text-sm text-emerald-600"}>{message}</p>
+            <p className={status === "error" ? "text-sm text-destructive" : "text-sm text-emerald-700"}>{message}</p>
           )}
           <div className="flex gap-2 justify-center">
             <Button onClick={() => setView("login")} className="gap-1.5">ورود به حساب <ArrowRight className="size-4" /></Button>
@@ -97,7 +97,7 @@ export function ResetPasswordPage() {
         <CardContent>
           {done ? (
             <div className="text-center space-y-4">
-              <p className="text-sm text-emerald-600">رمز عبور تغییر کرد. اکنون می‌توانید وارد شوید.</p>
+              <p className="text-sm text-emerald-700">رمز عبور تغییر کرد. اکنون می‌توانید وارد شوید.</p>
               <Button onClick={() => setView("login")}>ورود به حساب</Button>
             </div>
           ) : (

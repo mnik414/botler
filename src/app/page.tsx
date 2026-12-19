@@ -1,199 +1,104 @@
-"use client";
-import { useEffect, useState } from "react";
-import { useApp } from "@/store/app-store";
-import { api } from "@/lib/api-client";
-import { PublicShell } from "@/components/public/public-shell";
-import { LandingPage } from "@/components/public/landing";
-import { MarketplacePage } from "@/components/public/marketplace";
-import { PricingPage } from "@/components/public/pricing";
-import { LoginPage } from "@/components/public/login";
-import { SignupPage } from "@/components/public/signup";
-import { BusinessProfilePage } from "@/components/public/business-profile";
-import { ReferralPage } from "@/components/public/referral";
-import { TrackRequestPage } from "@/components/public/track-request";
-import { VerifyEmailPage, ResetPasswordPage } from "@/components/public/auth-flows";
-import { DashboardView } from "@/components/dashboard";
-import { AdminView } from "@/components/admin";
-import { OperatorView } from "@/components/operator";
-import { WidgetDemoPage } from "@/components/widget/widget-demo";
-import { FloatingWidget } from "@/components/widget/chat-widget";
-import { Sparkles } from "lucide-react";
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { db } from "@/lib/db";
+import { getPlatformSettings } from "@/lib/config";
+import { planToSnapshot, type PlanSnapshot } from "@/lib/plans";
+import { HomeApp } from "@/components/app/home-app";
+import { MarketingShell } from "@/components/marketing/marketing-shell";
+import { HomeContent } from "@/components/marketing/home-content";
+import { JsonLd } from "@/components/marketing/json-ld";
+import {
+  PLATFORM_BRAND, PLATFORM_NAME, PLATFORM_NAME_EN, PLATFORM_META_TITLE,
+  PLATFORM_META_DESCRIPTION, SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_ADDRESS, getSiteUrl,
+} from "@/lib/branding";
 
-function parseViewFromUrl(): { view: string; tenantSlug?: string } {
-  if (typeof window === "undefined") return { view: "landing" };
-  const params = new URLSearchParams(window.location.search);
-  const viewParam = params.get("view");
-  if (window.location.pathname && window.location.pathname !== "/") {
-    const m = window.location.pathname.match(/^\/([a-zA-Z0-9_-]+)\/?$/);
-    if (m) return { view: "business", tenantSlug: decodeURIComponent(m[1]) };
-  }
-  const tenantSlug = params.get("tenant") || params.get("business");
-  const ref = params.get("ref");
-  const embed = params.get("embed");
+type SP = Record<string, string | string[] | undefined>;
+const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-  if (ref) return { view: "referral" };
-  if (embed === "1" && params.get("tenantId")) return { view: "landing" };
-  if (tenantSlug) return { view: "business", tenantSlug };
-  if (viewParam && ["marketplace", "pricing", "login", "signup", "widget-demo", "referral", "track", "dashboard", "admin", "operator", "verify-email", "reset-password"].includes(viewParam)) {
-    return { view: viewParam };
+export async function generateMetadata({ searchParams }: { searchParams: Promise<SP> }): Promise<Metadata> {
+  const sp = await searchParams;
+  const legacy = !!(first(sp.view) || first(sp.embed) || first(sp.ref) || first(sp.tenant) || first(sp.business));
+  const siteUrl = getSiteUrl();
+  if (legacy) {
+    return { title: "باتلر (Botler)", robots: { index: false, follow: false } };
   }
-  return { view: "landing" };
+  const ogTitle = `${PLATFORM_BRAND} | منشی هوشمند هوش مصنوعی کسب‌وکارها`;
+  return {
+    title: { absolute: PLATFORM_META_TITLE },
+    description: PLATFORM_META_DESCRIPTION,
+    alternates: { canonical: `${siteUrl}/` },
+    robots: { index: true, follow: true },
+    openGraph: {
+      title: ogTitle,
+      description: PLATFORM_META_DESCRIPTION,
+      url: `${siteUrl}/`,
+      siteName: PLATFORM_BRAND,
+      locale: "fa_IR",
+      type: "website",
+      images: [{ url: "/api/og", width: 1200, height: 630, alt: `${PLATFORM_BRAND} — منشی هوشمند کسب‌وکارها` }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: ogTitle,
+      description: PLATFORM_META_DESCRIPTION,
+      images: ["/api/og"],
+    },
+  };
 }
 
-export default function Home() {
-  const { view, session, activeTenantId, setView, restoreSession, setActiveTenant, setReferralCode } = useApp();
-  const [booting, setBooting] = useState(true);
-  const [assistantTenantId, setAssistantTenantId] = useState<string | null>(null);
+export default async function HomePage({ searchParams }: { searchParams: Promise<SP> }) {
+  const sp = await searchParams;
+  const view = first(sp.view);
+  if (view === "pricing") redirect("/pricing");
+  if (view === "marketplace") redirect("/marketplace");
+  if (view === "landing") redirect("/");
+  const needsSpa = !!(view || first(sp.embed) || first(sp.ref) || first(sp.tenant) || first(sp.business) || sp.invoice);
+  if (needsSpa) return <HomeApp />;
 
-  // Initial boot: parse URL, resolve embed tenant, rehydrate session from server
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const embedTenantId = params.get("embed") === "1" ? params.get("tenantId") : null;
-    // Embed mode intentionally does NOT persist activeTenantId in the visitor's
-    // localStorage — it must not leak into their later browsing session.
+  let plans: PlanSnapshot[] = [];
+  let currency = "toman";
+  try {
+    const [rows, settings] = await Promise.all([
+      db.plan.findMany({ where: { archivedAt: null, isActive: true, isPublic: true }, orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }], take: 8 }),
+      getPlatformSettings(),
+    ]);
+    currency = settings.currency;
+    plans = rows.map((p) => planToSnapshot(p, settings.currency === "rial" ? "IRR" : "IRT"));
+  } catch {}
 
-    const { view: initialView, tenantSlug } = parseViewFromUrl();
-    if (initialView === "referral") {
-      const ref = params.get("ref");
-      if (ref) {
-        setReferralCode(ref.toUpperCase());
-        // Survive a refresh on the signup page (mobile back/forward, reload).
-        try {
-          sessionStorage.setItem("ref-code", ref.toUpperCase());
-        } catch {}
-      }
-      if (!embedTenantId) setView("referral");
-    } else if (initialView === "business" && tenantSlug) {
-      (async () => {
-        try {
-          const items = await api<any[]>("/api/marketplace");
-          const found = items.find((m) => m.slug === tenantSlug);
-          if (found) {
-            setActiveTenant(found.id, found.slug);
-            setView("business");
-          }
-        } catch {}
-      })();
-    } else if (!embedTenantId && initialView !== "landing") {
-      setView(initialView as any);
-    }
-
-    // Rehydrate the session from the httpOnly cookie; the store never persists it.
-    (async () => {
-      try {
-        const me = await api<any>("/api/auth/me");
-        restoreSession(me);
-      } catch {
-        restoreSession(null);
-      } finally {
-        setBooting(false);
-      }
-    })();
-  }, []);
-
-  // Global 401 handling — drop the local session when the token expires
-  useEffect(() => {
-    const onUnauthorized = () => useApp.getState().clearSession();
-    window.addEventListener("auth:unauthorized", onUnauthorized);
-    return () => window.removeEventListener("auth:unauthorized", onUnauthorized);
-  }, []);
-
-  // The public site promotes Botler's own assistant, never a customer business.
-  useEffect(() => {
-    (async () => {
-      try {
-        const a = await api<{ id: string }>("/api/public/assistant");
-        if (a?.id) setAssistantTenantId(a.id);
-      } catch {}
-    })();
-  }, []);
-
-  // Handle popstate (browser back/forward)
-  useEffect(() => {
-    const onPopState = () => {
-      const { view: newView, tenantSlug } = parseViewFromUrl();
-      if (newView === "business" && tenantSlug) {
-        (async () => {
-          try {
-            const items = await api<any[]>("/api/marketplace");
-            const found = items.find((m) => m.slug === tenantSlug);
-            if (found) {
-              setActiveTenant(found.id, found.slug);
-              useApp.setState({ view: "business" });
-            }
-          } catch {}
-        })();
-      } else {
-        // Avoid pushing another history entry while the browser is navigating back
-        useApp.setState({ view: newView as any });
-      }
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
-
-  if (booting) {
-    return (
-      <div className="min-h-screen grid place-items-center bg-background">
-        <div className="flex flex-col items-center gap-4">
-          <div className="grid place-items-center size-14 rounded-2xl bg-primary text-primary-foreground shadow-lg animate-pulse">
-            <Sparkles className="size-7" />
-          </div>
-          <div className="text-sm text-muted-foreground">در حال آماده‌سازی پلتفرم منشی هوشمند…</div>
-        </div>
-      </div>
-    );
-  }
-
-  // Embedded widget mode: render ONLY the widget full-viewport
-  const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-  const embedTenantId = params?.get("embed") === "1" ? params?.get("tenantId") : null;
-  const widgetTenantId = embedTenantId || activeTenantId;
-  if (embedTenantId && widgetTenantId) {
-    return (
-      <div className="fixed inset-0 overflow-hidden" style={{ height: "100dvh" }}>
-        <FloatingWidget tenantId={embedTenantId} variant="panel" initialOpen accentColor={params?.get("accent") || undefined} />
-      </div>
-    );
-  }
-
-  // The bottom "chat with assistant" button always belongs to Botler's own
-  // assistant on every page of the site — never to a sample/customer business.
-  const isPublic = ["landing", "marketplace", "pricing", "login", "signup", "widget-demo", "business", "referral", "track", "verify-email", "reset-password"].includes(view);
-  // Botler assistant appears only on marketing/help views — never on tenant business pages,
-  // admin panel or dashboards.
-  const floatingTenantId = assistantTenantId;
-  const showFloating = !!floatingTenantId && ["landing", "marketplace", "pricing", "login", "signup", "widget-demo", "referral", "track"].includes(view);
+  const siteUrl = getSiteUrl();
+  const orgId = `${siteUrl}/#organization`;
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": orgId,
+        name: PLATFORM_BRAND,
+        alternateName: ["Botler", PLATFORM_NAME, PLATFORM_NAME_EN],
+        url: siteUrl,
+        logo: { "@type": "ImageObject", url: `${siteUrl}/brand/botler-mark.svg` },
+        email: SUPPORT_EMAIL,
+        telephone: "+98-21-91002030",
+        address: { "@type": "PostalAddress", addressLocality: SUPPORT_ADDRESS, addressCountry: "IR" },
+        areaServed: { "@type": "Country", name: "Iran" },
+        description: PLATFORM_META_DESCRIPTION,
+      },
+      {
+        "@type": "WebSite",
+        "@id": `${siteUrl}/#website`,
+        url: siteUrl,
+        name: PLATFORM_BRAND,
+        inLanguage: "fa-IR",
+        publisher: { "@id": orgId },
+      },
+    ],
+  };
 
   return (
-    <>
-      {view === "dashboard" && session && (session.role === "business_owner" || session.role === "super_admin") ? (
-        <DashboardView />
-      ) : view === "admin" && session?.role === "super_admin" ? (
-        <AdminView />
-      ) : view === "operator" && session && (session.role === "operator" || session.role === "business_owner") ? (
-        <OperatorView />
-      ) : isPublic ? (
-        <PublicShell>
-          {view === "landing" && <LandingPage />}
-          {view === "marketplace" && <MarketplacePage />}
-          {view === "pricing" && <PricingPage />}
-          {view === "login" && <LoginPage />}
-          {view === "signup" && <SignupPage />}
-          {view === "widget-demo" && <WidgetDemoPage />}
-          {view === "business" && <BusinessProfilePage />}
-          {view === "referral" && <ReferralPage />}
-          {view === "track" && <TrackRequestPage />}
-          {view === "verify-email" && <VerifyEmailPage />}
-          {view === "reset-password" && <ResetPasswordPage />}
-        </PublicShell>
-      ) : (
-        <PublicShell>
-          <LandingPage />
-        </PublicShell>
-      )}
-
-      {showFloating && <FloatingWidget tenantId={floatingTenantId as string} />}
-    </>
+    <MarketingShell>
+      <JsonLd data={jsonLd} />
+      <HomeContent plans={plans} currency={currency} />
+    </MarketingShell>
   );
 }

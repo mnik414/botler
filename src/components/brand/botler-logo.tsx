@@ -4,9 +4,9 @@ import { getSiteUrl } from "@/lib/branding";
 // Original Botler brand mark (chat bubble + B + spark). Single SVG source is
 // in public/brand/botler-mark.svg; this component inlines it so it inherits
 // layout sizing/current color context without extra network requests.
-export function BotlerMark({ className = "size-9", title = "Botler" }: { className?: string; title?: string }) {
+export function BotlerMark({ className = "size-9", title = "Botler", decorative = false }: { className?: string; title?: string; decorative?: boolean }) {
   return (
-    <svg viewBox="0 0 64 64" className={className} role="img" aria-label={title} xmlns="http://www.w3.org/2000/svg">
+    <svg viewBox="0 0 64 64" className={className} role={decorative ? undefined : "img"} aria-hidden={decorative ? true : undefined} aria-label={decorative ? undefined : title} xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="botler-mark-bg" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#059669" />
@@ -46,10 +46,10 @@ export function BotlerLogo({
     tone === "light" ? "text-emerald-100/80" : tone === "dark" ? "text-slate-500" : "text-muted-foreground";
   const content =
     variant === "mark" ? (
-      <BotlerMark className="size-10 shrink-0" />
+      <BotlerMark className="size-10 shrink-0" decorative={!!href} />
     ) : variant === "stacked" ? (
       <span className={`flex flex-col items-center gap-1.5 ${textTone}`}>
-        <BotlerMark className="size-12" />
+        <BotlerMark className="size-12" decorative />
         <span className="leading-tight text-center">
           <span className="block text-xl font-black">باتلر</span>
           <span className={`block text-[11px] font-semibold tracking-wide ${subTone}`} dir="ltr">Botler</span>
@@ -57,7 +57,7 @@ export function BotlerLogo({
       </span>
     ) : (
       <span className={`inline-flex items-center gap-2.5 ${textTone}`}>
-        <BotlerMark className="size-9 shrink-0" />
+        <BotlerMark className="size-9 shrink-0" decorative />
         <span className="text-right leading-tight">
           <span className="flex items-baseline gap-1.5">
             <span className="block text-base font-black">باتلر</span>
@@ -69,7 +69,7 @@ export function BotlerLogo({
     );
   if (!href) return <span className={className}>{content}</span>;
   return (
-    <Link href={href} className={`inline-flex items-center ${className}`} aria-label="باتلر (Botler) — صفحه اصلی">
+    <Link href={href} className={`inline-flex items-center ${className}`} aria-label={variant === "mark" ? "باتلر (Botler) — صفحه اصلی" : undefined}>
       {content}
     </Link>
   );

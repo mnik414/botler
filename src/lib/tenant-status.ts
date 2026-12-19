@@ -32,16 +32,16 @@ export const EFFECTIVE_STATUS_LABELS: Record<EffectiveStatus, string> = {
 export function effectiveStatusBadgeClass(status: string): string {
   switch (status) {
     case "active":
-      return "bg-emerald-500/15 text-emerald-600 border-emerald-500/30";
+      return "bg-emerald-500/15 text-emerald-800 border-emerald-500/30";
     case "trial":
-      return "bg-sky-500/15 text-sky-600 border-sky-500/30";
+      return "bg-sky-500/15 text-sky-800 border-sky-500/30";
     case "trial_expired":
     case "past_due":
-      return "bg-amber-500/15 text-amber-600 border-amber-500/30";
+      return "bg-amber-500/15 text-amber-800 border-amber-500/30";
     case "suspended":
     case "canceled":
     case "deleted":
-      return "bg-rose-500/15 text-rose-600 border-rose-500/30";
+      return "bg-rose-500/15 text-rose-800 border-rose-500/30";
     default:
       return "bg-zinc-500/15 text-zinc-600 border-zinc-500/30";
   }

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -30,6 +31,7 @@ export function ProfileTab({ tenantId }: { tenantId: string }) {
         name: data.name || "", description: data.description || "", phone: data.phone || "", address: data.address || "",
         website: data.website || "", instagram: data.instagram || "", whatsapp: data.whatsapp || "", hours: data.hours || "",
         language: data.language || "fa", accentColor: data.accentColor || "#10b981", logoUrl: data.logoUrl || "",
+        indexable: data.indexable !== false, publicFaqEnabled: !!data.publicFaqEnabled,
       });
       setSocial(data.social || {});
     }
@@ -59,7 +61,7 @@ export function ProfileTab({ tenantId }: { tenantId: string }) {
     try {
       await api(`/api/tenants/${tenantId}`, {
         method: "PATCH",
-        body: JSON.stringify({ name: form.name, description: form.description, phone: form.phone, address: form.address, website: form.website, instagram: form.instagram, whatsapp: form.whatsapp, hours: form.hours, language: form.language, accentColor: form.accentColor, logoUrl: form.logoUrl, social }),
+        body: JSON.stringify({ name: form.name, description: form.description, phone: form.phone, address: form.address, website: form.website, instagram: form.instagram, whatsapp: form.whatsapp, hours: form.hours, language: form.language, accentColor: form.accentColor, logoUrl: form.logoUrl, social, indexable: !!form.indexable, publicFaqEnabled: !!form.publicFaqEnabled }),
       });
       toast.success("پروفایل کسب‌وکار ذخیره شد.");
       reload();
@@ -72,30 +74,49 @@ export function ProfileTab({ tenantId }: { tenantId: string }) {
         <SectionCard title="اطلاعات کسب‌وکار" description="این اطلاعات در صفحه عمومی، ویجت و پاسخ‌های منشی استفاده می‌شود">
           <div className="space-y-4">
             <div className="grid sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5"><Label>نام کسب‌وکار</Label><Input value={form.name} onChange={(e) => set("name", e.target.value)} /></div>
-              <div className="space-y-1.5"><Label>شماره تماس</Label><Input dir="ltr" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="021..." /></div>
+              <div className="space-y-1.5"><Label htmlFor="profile-name">نام کسب‌وکار</Label><Input id="profile-name" value={form.name} onChange={(e) => set("name", e.target.value)} /></div>
+              <div className="space-y-1.5"><Label htmlFor="profile-phone">شماره تماس</Label><Input id="profile-phone" dir="ltr" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="021..." /></div>
             </div>
-            <div className="space-y-1.5"><Label>توضیحات</Label><Textarea rows={3} value={form.description} onChange={(e) => set("description", e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="profile-description">توضیحات</Label><Textarea id="profile-description" rows={3} value={form.description} onChange={(e) => set("description", e.target.value)} /></div>
             <div className="grid sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5"><Label>ساعات کاری</Label><Input value={form.hours} onChange={(e) => set("hours", e.target.value)} placeholder="هر روز ۹ تا ۲۱" /></div>
-              <div className="space-y-1.5"><Label>آدرس</Label><Input value={form.address} onChange={(e) => set("address", e.target.value)} /></div>
-            </div>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5"><Label>وب‌سایت</Label><Input dir="ltr" value={form.website} onChange={(e) => set("website", e.target.value)} placeholder="https://example.com" /></div>
-              <div className="space-y-1.5"><Label>اینستاگرام</Label><Input dir="ltr" value={form.instagram} onChange={(e) => set("instagram", e.target.value)} placeholder="@mybusiness" /></div>
+              <div className="space-y-1.5"><Label htmlFor="profile-hours">ساعات کاری</Label><Input id="profile-hours" value={form.hours} onChange={(e) => set("hours", e.target.value)} placeholder="هر روز ۹ تا ۲۱" /></div>
+              <div className="space-y-1.5"><Label htmlFor="profile-address">آدرس</Label><Input id="profile-address" value={form.address} onChange={(e) => set("address", e.target.value)} /></div>
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5"><Label>واتساپ</Label><Input dir="ltr" value={form.whatsapp} onChange={(e) => set("whatsapp", e.target.value)} placeholder="+98912..." /></div>
+              <div className="space-y-1.5"><Label htmlFor="profile-website">وب‌سایت</Label><Input id="profile-website" dir="ltr" value={form.website} onChange={(e) => set("website", e.target.value)} placeholder="https://example.com" /></div>
+              <div className="space-y-1.5"><Label htmlFor="profile-instagram">اینستاگرام</Label><Input id="profile-instagram" dir="ltr" value={form.instagram} onChange={(e) => set("instagram", e.target.value)} placeholder="@mybusiness" /></div>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5"><Label htmlFor="profile-whatsapp">واتساپ</Label><Input id="profile-whatsapp" dir="ltr" value={form.whatsapp} onChange={(e) => set("whatsapp", e.target.value)} placeholder="+98912..." /></div>
               <div className="space-y-1.5">
                 <Label>زبان پیش‌فرض</Label>
                 <Select value={form.language} onValueChange={(v) => set("language", v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="profile-language" aria-label="زبان پیش‌فرض"><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="fa">فارسی (RTL)</SelectItem><SelectItem value="en">English (LTR)</SelectItem></SelectContent>
                 </Select>
               </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5"><Label>رنگ برند</Label><div className="flex items-center gap-2"><Input type="color" value={form.accentColor} onChange={(e) => set("accentColor", e.target.value)} className="w-14 h-9 p-1" /><code dir="ltr" className="text-xs">{form.accentColor}</code></div></div>
+              <div className="space-y-1.5"><Label htmlFor="profile-accent">رنگ برند</Label><div className="flex items-center gap-2"><Input id="profile-accent" type="color" value={form.accentColor} onChange={(e) => set("accentColor", e.target.value)} className="w-14 h-9 p-1" /><code dir="ltr" className="text-xs">{form.accentColor}</code></div></div>
+            </div>
+          </div>
+        </SectionCard>
+
+        <SectionCard title="نمایش عمومی و موتور جستجو" description="کنترل کنید صفحه عمومی کسب‌وکار چگونه در موتورهای جستجو و برای مشتریان نمایش داده شود">
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <Label htmlFor="profile-indexable" className="cursor-pointer">اجازه ثبت صفحه عمومی در موتورهای جستجو</Label>
+                <p className="text-[11px] text-muted-foreground leading-5 mt-1">در صورت فعال بودن، صفحه عمومی «{data.name}» در sitemap قرار می‌گیرد و برای گوگل و سایر موتورهای جستجو قابل ایندکس است.</p>
+              </div>
+              <Switch id="profile-indexable" checked={!!form.indexable} onCheckedChange={(v) => set("indexable", v)} />
+            </div>
+            <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <Label htmlFor="profile-public-faq" className="cursor-pointer">نمایش سوالات متداول پایگاه دانش در صفحه عمومی</Label>
+                <p className="text-[11px] text-muted-foreground leading-5 mt-1">سوالات متداول آماده (FAQ) به‌صورت بخش سوالات متداول در صفحه عمومی نمایش داده می‌شوند و در داده ساختاریافته صفحه قرار می‌گیرند.</p>
+              </div>
+              <Switch id="profile-public-faq" checked={!!form.publicFaqEnabled} onCheckedChange={(v) => set("publicFaqEnabled", v)} />
             </div>
           </div>
         </SectionCard>
@@ -126,7 +147,7 @@ export function ProfileTab({ tenantId }: { tenantId: string }) {
         </SectionCard>
         <SectionCard title="صفحه عمومی اختصاصی" description="با متادیتای SEO و OpenGraph">
           <div className="space-y-2 text-xs text-muted-foreground">
-            <code dir="ltr" className="block bg-muted rounded p-2 break-all">{typeof window !== "undefined" ? window.location.origin : ""}/{data.slug}</code>
+            <code dir="ltr" className="block bg-muted rounded p-2 break-all">{typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_SITE_URL || window.location.origin) : ""}/{data.slug}</code>
             <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { window.open(`/${data.slug}`, "_blank"); }}><Globe className="size-3.5" /> مشاهده صفحه عمومی</Button>
           </div>
         </SectionCard>
@@ -138,9 +159,9 @@ export function ProfileTab({ tenantId }: { tenantId: string }) {
 /* ─────────────── Bookings ─────────────── */
 const B_TYPE: Record<string, string> = { order: "سفارش", reservation: "رزرو", appointment: "نوبت", callback: "درخواست تماس" };
 const B_STATUS: Record<string, { label: string; cls: string }> = {
-  pending: { label: "در انتظار", cls: "bg-amber-500/15 text-amber-700 border-amber-500/30" },
-  confirmed: { label: "تأیید شده", cls: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30" },
-  cancelled: { label: "لغو شده", cls: "bg-rose-500/15 text-rose-700 border-rose-500/30" },
+  pending: { label: "در انتظار", cls: "bg-amber-500/15 text-amber-800 border-amber-500/30" },
+  confirmed: { label: "تأیید شده", cls: "bg-emerald-500/15 text-emerald-800 border-emerald-500/30" },
+  cancelled: { label: "لغو شده", cls: "bg-rose-500/15 text-rose-800 border-rose-500/30" },
 };
 
 export function BookingsTab({ tenantId }: { tenantId: string }) {
@@ -303,7 +324,7 @@ export function SecurityTab() {
     <div className="space-y-4">
       <SectionCard title="ورود دو مرحله‌ای (2FA)" description="با اپ Authenticator (Google Authenticator / Authy) کد ۶ رقمی تولید کنید">
         {recoveryCodes.length > 0 && (
-          <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
+          <div className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 space-y-2">
             <p className="text-xs font-medium">کدهای بازیابی یک‌بارمصرف — فقط همین یک‌بار نمایش داده می‌شوند. آن‌ها را در جای امن نگه دارید:</p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" dir="ltr">
               {recoveryCodes.map((c) => <code key={c} className="text-xs font-mono text-center rounded border bg-background py-1">{c}</code>)}
@@ -314,7 +335,7 @@ export function SecurityTab() {
         {status?.enabled ? (
           <div className="space-y-3">
             <div className="flex items-center gap-2 flex-wrap">
-              <Badge className="bg-emerald-500/15 text-emerald-700 border-emerald-500/30">2FA فعال است</Badge>
+              <Badge className="bg-emerald-500/15 text-emerald-800 border-emerald-500/30">2FA فعال است</Badge>
               <span className="text-[11px] text-muted-foreground">کدهای بازیابی باقی‌مانده: {toFa(status.recoveryCodesRemaining ?? 0)}</span>
             </div>
             <div className="grid sm:grid-cols-2 gap-3 max-w-md">

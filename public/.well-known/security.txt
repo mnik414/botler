@@ -1,0 +1,6 @@
+Contact: mailto:support@botler.help
+Contact: https://botler.help/contact
+Expires: 2027-12-31T23:59:59.000Z
+Preferred-Languages: fa, en
+Canonical: https://botler.help/.well-known/security.txt
+Policy: https://botler.help/privacy

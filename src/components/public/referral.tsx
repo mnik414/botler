@@ -106,9 +106,9 @@ export function ReferralPage() {
         {/* Benefits */}
         <div className="grid sm:grid-cols-3 gap-4 mb-8">
           {[
-            { icon: Gift, title: "اعتبار رایگان", desc: "با ثبت‌نام از این لینک، ۱۰۰٬۰۰۰ تومان اعتبار هدیه بگیرید", color: "bg-emerald-500/10 text-emerald-600" },
-            { icon: TrendingUp, title: "کمیسیون دائمی", desc: "برای هر مشتری جذب‌شده، ۱۰٪ کمیسیون دریافت کنید", color: "bg-amber-500/10 text-amber-600" },
-            { icon: Bot, title: "منشی هوشمند", desc: "پاسخگویی، فروش، رزرو و پشتیبانی ۲۴ ساعته با هوش مصنوعی", color: "bg-pink-500/10 text-pink-600" },
+            { icon: Gift, title: "اعتبار رایگان", desc: "با ثبت‌نام از این لینک، ۱۰۰٬۰۰۰ تومان اعتبار هدیه بگیرید", color: "bg-emerald-500/10 text-emerald-800" },
+            { icon: TrendingUp, title: "کمیسیون دائمی", desc: "برای هر مشتری جذب‌شده، ۱۰٪ کمیسیون دریافت کنید", color: "bg-amber-500/10 text-amber-800" },
+            { icon: Bot, title: "منشی هوشمند", desc: "پاسخگویی، فروش، رزرو و پشتیبانی ۲۴ ساعته با هوش مصنوعی", color: "bg-pink-500/10 text-pink-800" },
           ].map((b) => (
             <Card key={b.title} className="p-5 text-center">
               <div className={`grid place-items-center size-12 mx-auto rounded-xl ${b.color} mb-3`}>
@@ -128,7 +128,7 @@ export function ReferralPage() {
           </div>
           <p className="text-sm text-muted-foreground leading-6">
             با ثبت‌نام از طریق دعوت <span className="font-semibold">{info.tenant.name}</span>، مبلغ{" "}
-            <span className="font-bold text-emerald-600">{formatToman(info.rewardCredits)}</span> اعتبار رایگان دریافت می‌کنید.
+            <span className="font-bold text-emerald-700">{formatToman(info.rewardCredits)}</span> اعتبار رایگان دریافت می‌کنید.
           </p>
         </Card>
 

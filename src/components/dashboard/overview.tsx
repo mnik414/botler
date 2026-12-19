@@ -78,7 +78,7 @@ export function OverviewTab({ tenantId }: { tenantId: string }) {
           {usageWarnings.map((m) => {
             const p = pct(m.used, m.limit);
             return (
-              <div key={m.label} className={`flex items-center gap-2 rounded-lg border p-2.5 text-xs ${p >= 100 ? "border-rose-500/40 bg-rose-500/10 text-rose-700" : "border-amber-500/40 bg-amber-500/10 text-amber-800"}`}>
+              <div key={m.label} className={`flex items-center gap-2 rounded-lg border p-2.5 text-xs ${p >= 100 ? "border-rose-500/30 bg-rose-500/10 text-rose-800" : "border-amber-500/30 bg-amber-500/10 text-amber-800"}`}>
                 <Activity className="size-4 shrink-0" /> {p >= 100 ? `سقف ${m.label} به پایان رسیده است؛ برای ادامه سرویس، پلن را ارتقا دهید یا منتظر تمدید دوره بمانید.` : `مصرف ${m.label} به ${toFa(p)}٪ سقف پلن رسیده است.`}
                 <Button size="sm" variant="outline" className="h-6 text-[10px] mr-auto" onClick={() => setDashboardTab("billing")}>مشاهده پلن‌ها</Button>
               </div>
@@ -192,7 +192,7 @@ export function OverviewTab({ tenantId }: { tenantId: string }) {
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-sm truncate">{c.endUserName || "مهمان"}</span>
                         {c.leadCaptured && (
-                          <Badge variant="outline" className="text-[9px] gap-0.5 border-emerald-500/30 text-emerald-600 py-0">
+                          <Badge variant="outline" className="text-[9px] gap-0.5 border-emerald-500/30 text-emerald-700 py-0">
                             <UserPlus className="size-2.5" /> لید
                           </Badge>
                         )}
@@ -232,7 +232,7 @@ export function OverviewTab({ tenantId }: { tenantId: string }) {
                     onClick={() => setDashboardTab("leads")}
                     className="flex items-center gap-3 w-full p-2.5 rounded-lg hover:bg-accent transition text-right"
                   >
-                    <div className="grid place-items-center size-9 rounded-full bg-amber-500/15 text-amber-600 shrink-0">
+                    <div className="grid place-items-center size-9 rounded-full bg-amber-500/15 text-amber-800 shrink-0">
                       <Phone className="size-4" />
                     </div>
                     <div className="flex-1 min-w-0">

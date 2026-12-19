@@ -67,7 +67,7 @@ export function ConversationsTab({ tenantId }: { tenantId: string }) {
             </SelectContent>
           </Select>
         </div>
-        <div className="flex-1 overflow-y-auto scroll-area">
+        <div tabIndex={0} aria-label="فهرست گفتگوها" className="flex-1 overflow-y-auto scroll-area">
           {convos.length === 0 ? (
             <EmptyState icon={MessagesSquare} title="گفتگویی یافت نشد" description="فیلتر یا جستجوی خود را تغییر دهید." illustration="/illustrations/empty-conversations.svg" />
           ) : convos.map((c) => {
@@ -86,7 +86,7 @@ export function ConversationsTab({ tenantId }: { tenantId: string }) {
                     <Badge variant="outline" className={`text-[9px] px-1.5 py-0 ${st.color}`}>{st.label}</Badge>
                     <span className="text-[10px] text-muted-foreground">{c.channel}</span>
                     <span className="text-[10px] text-muted-foreground">· {toFa(c.messageCount)} پیام</span>
-                    {c.leadCaptured && <UserPlus className="size-3 text-emerald-600" />}
+                    {c.leadCaptured && <UserPlus className="size-3 text-emerald-700" />}
                   </div>
                 </div>
               </button>
@@ -184,14 +184,14 @@ function ConversationDetail({ conversation, onReply }: { conversation: Conversat
         </div>
       </div>
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto scroll-area p-4 space-y-3 bg-muted/20">
+      <div ref={scrollRef} tabIndex={0} aria-label="پیام‌های گفتگو" className="flex-1 overflow-y-auto scroll-area p-4 space-y-3 bg-muted/20">
         {loading ? <div className="space-y-3"><LoadingBlock lines={4} /></div> : error ? <ErrorBlock message={error} onRetry={reload} /> : (messages || []).length === 0 ? (
           <EmptyState icon={MessagesSquare} title="پیامی وجود ندارد" />
         ) : (messages || []).map((m) => (
           <div key={m.id} className="space-y-1">
             <MessageBubble m={m} />
             {m.role === "operator" && m.deliveryStatus === "failed" && (
-              <div className="flex items-center justify-end gap-2 text-[10px] text-rose-600">
+              <div className="flex items-center justify-end gap-2 text-[10px] text-rose-700">
                 <XCircle className="size-3" /> ارسال ناموفق: {m.deliveryError || "خطای کانال"}
                 <Button size="sm" variant="outline" className="h-6 text-[10px] gap-1" disabled={retrying === m.id} onClick={() => retry(m)}>
                   {retrying === m.id ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />} ارسال مجدد
@@ -223,19 +223,19 @@ function MessageBubble({ m }: { m: ExtendedMessage }) {
   const bgClass = isUser ? "bg-background border" : isOperator ? "bg-amber-500/10 border border-amber-500/30" : "bg-primary text-primary-foreground";
   return (
     <div className={`flex gap-2 ${isUser ? "flex-row-reverse" : "flex-row"}`}>
-      <Avatar className="size-7 shrink-0 mt-0.5"><AvatarFallback className={`text-[10px] ${isUser ? "bg-muted text-muted-foreground" : isOperator ? "bg-amber-500/20 text-amber-600" : "bg-primary/15 text-primary"}`}><Icon className="size-3.5" /></AvatarFallback></Avatar>
+      <Avatar className="size-7 shrink-0 mt-0.5"><AvatarFallback className={`text-[10px] ${isUser ? "bg-muted text-muted-foreground" : isOperator ? "bg-amber-500/20 text-amber-800" : "bg-primary/15 text-primary"}`}><Icon className="size-3.5" /></AvatarFallback></Avatar>
       <div className={`max-w-[78%] flex flex-col ${isUser ? "items-end" : "items-start"}`}>
         <div className={`px-3.5 py-2 rounded-2xl text-sm leading-6 ${bgClass} ${isUser ? "rounded-tr-sm" : "rounded-tl-sm"}`}>
           <p className="whitespace-pre-wrap break-words">{m.content}</p>
         </div>
         {isOperator && (
-          <div className={`text-[10px] mt-1 px-1 flex items-center gap-1 ${m.deliveryStatus === "delivered" ? "text-emerald-600" : "text-rose-600"}`}>
+          <div className={`text-[10px] mt-1 px-1 flex items-center gap-1 ${m.deliveryStatus === "delivered" ? "text-emerald-700" : "text-rose-700"}`}>
             {m.deliveryStatus === "delivered" ? <><CheckCircle2 className="size-3" /> تحویل‌شده به مشتری</> : <><XCircle className="size-3" /> تحویل ناموفق</>}
           </div>
         )}
         {isAssistant && ((m.confidence !== undefined && m.confidence > 0) || (m.sources && m.sources.length > 0)) && (
           <div className="flex flex-wrap items-center gap-1 mt-1 px-1">
-            {m.confidence !== undefined && m.confidence > 0 && <Badge variant="outline" className={`text-[10px] gap-0.5 ${m.confidence > 0.6 ? "border-emerald-500/30 text-emerald-600" : "border-amber-500/30 text-amber-600"}`}><ShieldCheck className="size-2.5" /> {toFa(Math.round(m.confidence * 100))}٪</Badge>}
+            {m.confidence !== undefined && m.confidence > 0 && <Badge variant="outline" className={`text-[10px] gap-0.5 ${m.confidence > 0.6 ? "border-emerald-500/30 text-emerald-700" : "border-amber-500/30 text-amber-700"}`}><ShieldCheck className="size-2.5" /> {toFa(Math.round(m.confidence * 100))}٪</Badge>}
             {(m.sources || []).slice(0, 2).map((s, j) => <Badge key={j} variant="outline" className="text-[10px] gap-0.5 border-primary/30 text-primary"><FileText className="size-2.5" /> {String(s.title || "منبع").slice(0, 20)}</Badge>)}
           </div>
         )}

@@ -46,12 +46,12 @@ const TYPE_LABELS: Record<string, string> = {
   zai: "پلتفرم پیش‌فرض", openai: "OpenAI", openrouter: "OpenRouter", anthropic: "Anthropic", gemini: "Google Gemini", custom: "سفارشی",
 };
 const TYPE_COLORS: Record<string, string> = {
-  zai: "bg-emerald-500/15 text-emerald-600 border-emerald-500/30",
-  openai: "bg-teal-500/15 text-teal-600 border-teal-500/30",
+  zai: "bg-emerald-500/15 text-emerald-800 border-emerald-500/30",
+  openai: "bg-teal-500/15 text-teal-800 border-teal-500/30",
   openrouter: "bg-orange-500/15 text-orange-600 border-orange-500/30",
-  anthropic: "bg-amber-500/15 text-amber-600 border-amber-500/30",
-  gemini: "bg-sky-500/15 text-sky-600 border-sky-500/30",
-  custom: "bg-violet-500/15 text-violet-600 border-violet-500/30",
+  anthropic: "bg-amber-500/15 text-amber-800 border-amber-500/30",
+  gemini: "bg-sky-500/15 text-sky-800 border-sky-500/30",
+  custom: "bg-violet-500/15 text-violet-800 border-violet-500/30",
 };
 
 // Local fallback so provider type list is always available (even in bulk mode where no tenant is selected)
@@ -250,7 +250,7 @@ export function AdminAiProviders() {
               <Card className="p-5">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div className="flex items-center gap-3">
-                    <div className={`grid place-items-center size-11 rounded-xl ${activeProviderId ? "bg-emerald-500/10 text-emerald-600" : "bg-muted text-muted-foreground"}`}>
+                    <div className={`grid place-items-center size-11 rounded-xl ${activeProviderId ? "bg-emerald-500/10 text-emerald-800" : "bg-muted text-muted-foreground"}`}>
                       <Cpu className="size-5" />
                     </div>
                     <div>
@@ -317,8 +317,8 @@ export function AdminAiProviders() {
                               <Badge variant="outline" className={`text-[10px] ${TYPE_COLORS[p.type]}`}>{TYPE_LABELS[p.type] || p.type}</Badge>
                               {p.isGlobal && <Badge variant="secondary" className="text-[10px] gap-0.5"><Globe className="size-2.5" /> سراسری</Badge>}
                               {isActive && <Badge className="text-[10px] gap-0.5"><CheckCircle2 className="size-2.5" /> فعال</Badge>}
-                              {p.lastTestOk === true && <Badge variant="outline" className="text-[10px] gap-0.5 border-emerald-500/30 text-emerald-600"><CheckCircle2 className="size-2.5" /> تست موفق</Badge>}
-                              {p.lastTestOk === false && <Badge variant="outline" className="text-[10px] gap-0.5 border-rose-500/30 text-rose-600"><XCircle className="size-2.5" /> تست ناموفق</Badge>}
+                              {p.lastTestOk === true && <Badge variant="outline" className="text-[10px] gap-0.5 border-emerald-500/30 text-emerald-700"><CheckCircle2 className="size-2.5" /> تست موفق</Badge>}
+                              {p.lastTestOk === false && <Badge variant="outline" className="text-[10px] gap-0.5 border-rose-500/30 text-rose-700"><XCircle className="size-2.5" /> تست ناموفق</Badge>}
                             </div>
                             <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-2 flex-wrap">
                               <span className="font-mono">{p.model}</span>
@@ -389,7 +389,7 @@ export function AdminAiProviders() {
           </div>
 
           {selectedTenants.size === 0 ? (
-            <div className="flex items-center gap-2 text-sm text-amber-600 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
+            <div className="flex items-center gap-2 text-sm text-amber-800 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
               <AlertCircle className="size-4 shrink-0" />
               ابتدا حداقل یک کسب‌وکار را از لیست بالا انتخاب کنید.
             </div>
@@ -464,7 +464,7 @@ function BulkActions({ tenantIds, tenants, providerTypes, onDone }: { tenantIds:
         {/* Deactivate all */}
         <Card className="p-4">
           <div className="flex items-center gap-2 mb-2">
-            <Power className="size-4 text-amber-600" />
+            <Power className="size-4 text-amber-700" />
             <h4 className="font-medium text-sm">غیرفعال‌سازی همه</h4>
           </div>
           <p className="text-xs text-muted-foreground mb-3 leading-5">
@@ -479,7 +479,7 @@ function BulkActions({ tenantIds, tenants, providerTypes, onDone }: { tenantIds:
         {/* Activate existing */}
         <Card className="p-4">
           <div className="flex items-center gap-2 mb-2">
-            <CheckCircle2 className="size-4 text-emerald-600" />
+            <CheckCircle2 className="size-4 text-emerald-700" />
             <h4 className="font-medium text-sm">فعال‌سازی ارائه‌دهنده موجود</h4>
           </div>
           <p className="text-xs text-muted-foreground mb-3 leading-5">
@@ -493,13 +493,13 @@ function BulkActions({ tenantIds, tenants, providerTypes, onDone }: { tenantIds:
         {/* Delete */}
         <Card className="p-4">
           <div className="flex items-center gap-2 mb-2">
-            <Trash2 className="size-4 text-rose-600" />
+            <Trash2 className="size-4 text-rose-700" />
             <h4 className="font-medium text-sm">حذف ارائه‌دهنده</h4>
           </div>
           <p className="text-xs text-muted-foreground mb-3 leading-5">
             یک ارائه‌دهنده (با نام و نوع مشخص) را از همه {toFa(tenantIds.length)} کسب‌وکار حذف کنید.
           </p>
-          <Button variant="outline" className="w-full gap-1.5 text-rose-600 hover:text-rose-700" onClick={() => setDeleteOpen(true)} disabled={!!busy}>
+          <Button variant="outline" className="w-full gap-1.5 text-rose-700 hover:text-rose-700" onClick={() => setDeleteOpen(true)} disabled={!!busy}>
             <Trash2 className="size-4" /> حذف دسته‌جمعی
           </Button>
         </Card>
@@ -783,7 +783,7 @@ function BulkCreateDialog({
 
         {/* Test result */}
         {testResult && (
-          <div className={`flex items-start gap-2 p-2.5 rounded-lg text-xs ${testResult.ok ? "bg-emerald-500/10 text-emerald-700 border border-emerald-500/30" : "bg-rose-500/10 text-rose-700 border border-rose-500/30"}`}>
+          <div className={`flex items-start gap-2 p-2.5 rounded-lg text-xs ${testResult.ok ? "bg-emerald-500/10 text-emerald-800 border border-emerald-500/30" : "bg-rose-500/10 text-rose-800 border border-rose-500/30"}`}>
             {testResult.ok ? <CheckCircle2 className="size-4 shrink-0" /> : <XCircle className="size-4 shrink-0" />}
             <div>
               <div className="font-medium">{testResult.ok ? "اتصال موفق" : "اتصال ناموفق"}</div>

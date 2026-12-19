@@ -8,10 +8,14 @@ import { cn } from "@/lib/utils"
 function Progress({
   className,
   value,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
   ...props
 }: React.ComponentProps<typeof ProgressPrimitive.Root>) {
   return (
     <ProgressPrimitive.Root
+      aria-label={ariaLabel || (ariaLabelledBy ? undefined : "میزان پیشرفت")}
+      aria-labelledby={ariaLabelledBy}
       data-slot="progress"
       className={cn(
         "bg-primary/20 relative h-2 w-full overflow-hidden rounded-full",

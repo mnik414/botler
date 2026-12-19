@@ -189,14 +189,14 @@ export function AdminTenants() {
                 <div className="rounded-lg border p-3">
                   <div className="font-semibold mb-1.5 flex items-center gap-1"><BookOpen className="size-3.5" /> منابع دانش</div>
                   {(detail.knowledge || []).slice(0, 8).map((k: any) => (
-                    <div key={k.id} className="flex justify-between gap-2 py-0.5 text-[11px]"><span className="truncate">{k.title}</span><span className={k.status === "failed" ? "text-rose-600" : "text-muted-foreground"}>{k.status}{k.status === "failed" && k.errorMessage ? `: ${k.errorMessage.slice(0, 40)}` : ""}</span></div>
+                    <div key={k.id} className="flex justify-between gap-2 py-0.5 text-[11px]"><span className="truncate">{k.title}</span><span className={k.status === "failed" ? "text-rose-700" : "text-muted-foreground"}>{k.status}{k.status === "failed" && k.errorMessage ? `: ${k.errorMessage.slice(0, 40)}` : ""}</span></div>
                   ))}
                   {(detail.knowledge || []).length === 0 && <div className="text-muted-foreground">منبعی ثبت نشده است.</div>}
                 </div>
                 <div className="rounded-lg border p-3">
                   <div className="font-semibold mb-1.5 flex items-center gap-1"><MessageSquare className="size-3.5" /> کانال‌ها و سلامت</div>
                   {(detail.channelConnections || []).map((c: any) => (
-                    <div key={c.id} className="flex justify-between gap-2 py-0.5 text-[11px]"><span>{c.platform} {c.handle}</span><span className={c.status === "connected" ? "text-emerald-600" : "text-rose-600"}>{c.status}{c.errorMessage ? `: ${c.errorMessage.slice(0, 40)}` : ""}</span></div>
+                    <div key={c.id} className="flex justify-between gap-2 py-0.5 text-[11px]"><span>{c.platform} {c.handle}</span><span className={c.status === "connected" ? "text-emerald-700" : "text-rose-700"}>{c.status}{c.errorMessage ? `: ${c.errorMessage.slice(0, 40)}` : ""}</span></div>
                   ))}
                   {(detail.channelConnections || []).length === 0 && <div className="text-muted-foreground">کانالی متصل نشده است.</div>}
                   {(detail.widgetInstalls || []).map((w: any) => (

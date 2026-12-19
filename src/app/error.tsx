@@ -10,7 +10,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
     console.error("Route error", error?.digest || error?.message);
   }, [error]);
   return (
-    <div dir="rtl" className="min-h-screen grid place-items-center bg-background p-6 text-center">
+    <div id="main-content" dir="rtl" className="min-h-screen grid place-items-center bg-background p-6 text-center">
       <title>خطای سرور | باتلر (Botler)</title>
       <div className="max-w-lg space-y-5">
         <img src="/illustrations/error-500.svg" alt="" width={320} height={220} className="mx-auto w-[260px] sm:w-[320px] h-auto" />

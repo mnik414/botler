@@ -93,7 +93,7 @@ export function PricingPage() {
                     {plan.originalPrice && plan.originalPrice > plan.priceMonthly && (
                       <div className="flex items-center gap-2 mt-1.5 text-[11px]">
                         <span className="line-through text-muted-foreground">{formatCurrencyAmount(plan.originalPrice, currency)}</span>
-                        {original > 0 && <Badge className="text-[10px] bg-rose-500/15 text-rose-700 border-rose-500/30">{toFa(original)}٪ تخفیف</Badge>}
+                        {original > 0 && <Badge className="text-[10px] bg-rose-500/15 text-rose-800 border-rose-500/30">{toFa(original)}٪ تخفیف</Badge>}
                       </div>
                     )}
                   </div>

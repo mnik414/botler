@@ -22,10 +22,13 @@ test("PDF upload and extraction works under next dev", { timeout: 120000 }, asyn
   await prisma.user.create({ data: { email: "dev@test.local", name: "Dev Owner", passwordHash: await bcrypt.hash("DevPass123!", 4), role: "business_owner", tenantId: tenant.id, emailVerifiedAt: new Date() } });
   const port = 3500 + Math.floor(Math.random() * 500);
   const base = `http://127.0.0.1:${port}`;
+  const devDistDir = ".next-devpdf";
+  const devDistAbs = path.resolve(process.cwd(), devDistDir);
+  fs.rmSync(devDistAbs, { recursive: true, force: true });
   const logs: string[] = [];
   const proc = spawn(path.resolve(process.cwd(), "node_modules/.bin/next"), ["dev", "-p", String(port), "-H", "127.0.0.1"], {
     cwd: process.cwd(),
-    env: { ...process.env, NODE_ENV: "development", DATABASE_URL: dbUrl, JWT_SECRET: "dev-pdf-test-secret-0123456789abcdef0123456789", SECRETS_ENCRYPTION_KEY: "dev-pdf-enc-key-0123456789abcdef01234567", NEXT_PUBLIC_BASE_URL: base, TRUSTED_PROXY_COUNT: "1" },
+    env: { ...process.env, NODE_ENV: "development", NEXT_DIST_DIR: devDistDir, DATABASE_URL: dbUrl, JWT_SECRET: "dev-pdf-test-secret-0123456789abcdef0123456789", SECRETS_ENCRYPTION_KEY: "dev-pdf-enc-key-0123456789abcdef01234567", NEXT_PUBLIC_BASE_URL: base, TRUSTED_PROXY_COUNT: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   proc.stdout?.on("data", (d) => logs.push(String(d)));
@@ -33,7 +36,7 @@ test("PDF upload and extraction works under next dev", { timeout: 120000 }, asyn
   try {
     await waitFor(async () => {
       try { return (await fetch(`${base}/api/health`)).ok; } catch { return false; }
-    }, 60000, 1000);
+    }, 90000, 1000);
     const client = new TestClient(base, "203.0.113.200");
     assert.equal((await client.login("dev@test.local", "DevPass123!")).status, 200);
     const up = await uploadFile(client, "", path.resolve(process.cwd(), "tests/fixtures/sample-en.pdf"), { tenantId: tenant.id, title: "Dev PDF", type: "pdf" });
@@ -52,5 +55,6 @@ test("PDF upload and extraction works under next dev", { timeout: 120000 }, asyn
     try { if (proc.exitCode === null) proc.kill("SIGKILL"); } catch {}
     await prisma.$disconnect().catch(() => {});
     fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(devDistAbs, { recursive: true, force: true });
   }
 });
