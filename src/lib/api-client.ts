@@ -33,7 +33,11 @@ export async function api<T = any>(path: string, opts?: RequestInit & { skipAuth
       window.dispatchEvent(new Event("auth:unauthorized"));
     }
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || "خطای سرور");
+    const error: any = new Error(err.error || "خطای سرور");
+    error.status = res.status;
+    error.code = err.code;
+    error.data = err;
+    throw error;
   }
   return res.json();
 }

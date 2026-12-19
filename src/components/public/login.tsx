@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { Sparkles, Mail, Lock, LogIn, ShieldCheck, KeyRound } from "lucide-react";
+import { Mail, Lock, LogIn, KeyRound } from "lucide-react";
 import { BotlerLogo } from "@/components/brand/botler-logo";
 
 export function LoginPage() {
@@ -19,11 +19,6 @@ export function LoginPage() {
   const [requires2fa, setRequires2fa] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // Super-admin mandatory 2FA enrollment
-  const [setup, setSetup] = useState<{ token: string; secret: string; otpauthUrl: string } | null>(null);
-  const [setupCode, setSetupCode] = useState("");
-  const [pendingSession, setPendingSession] = useState<Session | null>(null);
-  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [recoveryMode, setRecoveryMode] = useState(false);
 
   // Forgot password
@@ -46,44 +41,15 @@ export function LoginPage() {
       toast.success("ورود موفقیت‌آمیز بود");
       setSession(res);
     } catch (err: any) {
-      // Inspect the server code to drive the 2FA setup/enrollment flows.
-      let code = "";
-      let data: any = {};
-      try {
-        const r = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, ...(requires2fa ? { totp } : {}) }) });
-        data = await r.json();
-        code = data.code || "";
-        if (code === "2FA_SETUP_REQUIRED") {
-          setSetup({ token: data.setupToken, secret: data.secret, otpauthUrl: data.otpauthUrl });
-          toast.info("برای حساب مدیر، فعال‌سازی ورود دو مرحله‌ای الزامی است.");
-          return;
-        }
-        if (code === "TOTP_REQUIRED") { setRequires2fa(true); toast.info("کد ورود دو مرحله‌ای را وارد کنید"); return; }
-        if (code === "TOTP_INVALID") { setRequires2fa(true); toast.error("کد دو مرحله‌ای نامعتبر است"); return; }
-      } catch {}
+      // Inspect the server code to drive the 2FA challenge flow.
+      const data = err.data || {};
+      const code = err.code || data.code || "";
+      if (code === "TOTP_REQUIRED") { setRequires2fa(true); toast.info("کد ورود دو مرحله‌ای را وارد کنید"); return; }
+      if (code === "TOTP_INVALID") { setRequires2fa(true); toast.error("کد دو مرحله‌ای نامعتبر است"); return; }
       toast.error(data?.error || err.message || "ورود ناموفق بود");
     } finally {
       setLoading(false);
     }
-  };
-
-  const completeSetup = async () => {
-    if (!setup || setupCode.length !== 6) { toast.error("کد ۶ رقمی را وارد کنید"); return; }
-    setLoading(true);
-    try {
-      const res = await api<Session & { recoveryCodes?: string[] }>("/api/auth/2fa/setup", { method: "POST", body: JSON.stringify({ setupToken: setup.token, code: setupCode }), skipAuthEvent: true });
-      toast.success("ورود دو مرحله‌ای فعال شد");
-      setSetup(null);
-      setSetupCode("");
-      if (res.recoveryCodes?.length) {
-        setRecoveryCodes(res.recoveryCodes);
-        setPendingSession(res);
-      } else {
-        setSession(res);
-      }
-    } catch (e: any) {
-      toast.error(e.message || "کد نامعتبر است");
-    } finally { setLoading(false); }
   };
 
   const sendForgot = async () => {
@@ -177,51 +143,6 @@ export function LoginPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!setup} onOpenChange={(o) => { if (!o) setSetup(null); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>فعال‌سازی ورود دو مرحله‌ای (2FA) — الزامی برای مدیر پلتفرم</DialogTitle>
-            <DialogDescription>این کلید را در اپ Authenticator (Google Authenticator، Authy یا …) اضافه کنید و سپس کد ۶ رقمی را وارد نمایید. پس از فعال‌سازی، کدهای بازیابی یک‌بارمصرف نمایش داده می‌شوند.</DialogDescription>
-          </DialogHeader>
-          {setup && (
-            <div className="space-y-3">
-              <div className="p-3 rounded-lg bg-muted text-center space-y-1">
-                <div className="text-xs text-muted-foreground">کلید پشتیبان (Base32)</div>
-                <code className="text-sm font-mono break-all" dir="ltr">{setup.secret}</code>
-              </div>
-              <a href={setup.otpauthUrl} className="text-xs text-primary underline break-all" dir="ltr">{setup.otpauthUrl}</a>
-              <div className="space-y-2">
-                <Label htmlFor="setup-code">کد ۶ رقمی</Label>
-                <Input id="setup-code" dir="ltr" inputMode="numeric" maxLength={6} value={setupCode} onChange={(e) => setSetupCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="123456" className="text-left font-mono tracking-widest" />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button onClick={completeSetup} disabled={loading} className="gap-1.5"><ShieldCheck className="size-4" /> فعال‌سازی و ورود</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={recoveryCodes.length > 0} onOpenChange={() => {}}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>کدهای بازیابی ورود دو مرحله‌ای</DialogTitle>
-            <DialogDescription>
-              این کدها فقط همین یک‌بار نمایش داده می‌شوند. هر کد یک‌بار قابل استفاده است؛ آن‌ها را در جای امن نگه دارید. اگر اپ Authenticator را گم کردید، با هر کد می‌توانید وارد شوید.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-2 p-3 rounded-lg bg-muted" dir="ltr">
-            {recoveryCodes.map((c) => (
-              <code key={c} className="text-sm font-mono tracking-wider text-center py-1 bg-background rounded border">{c}</code>
-            ))}
-          </div>
-          <DialogFooter>
-            <Button onClick={() => { const s = pendingSession; setRecoveryCodes([]); setPendingSession(null); if (s) setSession(s); }}>
-              کدها را ذخیره کردم؛ ورود
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

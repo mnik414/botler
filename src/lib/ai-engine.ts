@@ -220,6 +220,7 @@ export async function runReceptionist(opts: {
   };
   history: ChatMessage[];
   userMessage: string;
+  conversationId?: string;
 }): Promise<ReceptionistResult> {
   const { tenantId, agent, businessName, businessType, history, userMessage } = opts;
   const settings = await getPlatformSettings();
@@ -373,6 +374,7 @@ export async function runReceptionist(opts: {
     temperature: agent.temperature,
     maxTokens: 600,
     timeoutMs: settings.chatTimeoutMs,
+    sessionId: opts.conversationId ? `ses_${opts.conversationId}` : undefined,
   });
 
   let reply = String(result.content || "").trim();

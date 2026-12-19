@@ -55,7 +55,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, recoveryCodes });
     }
     if (action === "disable") {
-      if (user.role === "super_admin") return NextResponse.json({ error: "غیرفعال‌سازی 2FA برای مدیر پلتفرم مجاز نیست" }, { status: 400 });
       const code = typeof body.code === "string" ? body.code.trim() : "";
       const password = typeof body.password === "string" ? body.password : "";
       if (!password || !user.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {

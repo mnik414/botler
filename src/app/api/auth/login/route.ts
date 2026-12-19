@@ -4,9 +4,7 @@ import bcrypt from "bcryptjs";
 import { clientIp, rateLimit, rateLimitDurable, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { issueSessionForUser, setAuthCookies } from "@/lib/session";
-import { signPurposeToken } from "@/lib/purpose-token";
-import { decryptSecret, encryptSecret, generateTotpSecret, otpauthUrl, verifyTotp } from "@/lib/crypto";
-import { getPlatformSettings } from "@/lib/config";
+import { decryptSecret, verifyTotp } from "@/lib/crypto";
 import { logger } from "@/lib/logger";
 import { writeAudit } from "@/lib/audit";
 
@@ -44,9 +42,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "ایمیل یا رمز عبور اشتباه است" }, { status: 401 });
     }
 
-    const settings = await getPlatformSettings();
-
-    // 2FA check
+    // 2FA check (optional for all roles, including super_admin)
     if (user.twoFactorEnabled && user.twoFactorSecret) {
       const code = typeof body.totp === "string" ? body.totp.trim() : "";
       if (!code) {
@@ -64,25 +60,6 @@ export async function POST(req: Request) {
       if (usedRecovery) {
         await writeAudit({ req, actor: { id: user.id, email: user.email, role: user.role }, action: "auth.2fa_recovery_used", targetType: "user", targetId: user.id });
       }
-    } else if (user.role === "super_admin") {
-      // Mandatory TOTP enrollment for super_admin accounts.
-      let secret = user.twoFactorSecret ? decryptSecret(user.twoFactorSecret) : "";
-      if (!secret) {
-        secret = generateTotpSecret();
-        await db.user.update({ where: { id: user.id }, data: { twoFactorSecret: encryptSecret(secret) } });
-      }
-      const setupToken = await signPurposeToken("2fa_setup", user.id, 10);
-      return NextResponse.json(
-        {
-          error: "برای حساب مدیر پلتفرم، فعال‌سازی ورود دو مرحله‌ای (2FA) الزامی است.",
-          code: "2FA_SETUP_REQUIRED",
-          requires2fa: true,
-          setupToken,
-          secret,
-          otpauthUrl: otpauthUrl(settings.platformName || "Botler", user.email, secret),
-        },
-        { status: 403 }
-      );
     }
 
     const { token, csrf } = await issueSessionForUser(user, req);

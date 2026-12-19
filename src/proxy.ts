@@ -19,6 +19,17 @@ function baseCsp(dev: boolean): string {
 }
 
 const CSRF_EXEMPT_PREFIXES = ["/api/channels/webhook/"];
+// Public auth/signup endpoints don't authenticate via the session cookie, so a
+// stale `token` cookie must not block them with a double-submit mismatch.
+// Origin/Referer validation still applies when an auth cookie is present.
+const CSRF_TOKEN_EXEMPT_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/forgot-password",
+  "/api/auth/reset-password",
+  "/api/auth/verify-email",
+  "/api/auth/resend-verification",
+  "/api/tenants",
+]);
 
 export default async function proxy(req: NextRequest) {
   const { pathname, searchParams } = req.nextUrl;
@@ -51,7 +62,7 @@ export default async function proxy(req: NextRequest) {
       return NextResponse.json({ error: "درخواست از مبدأ نامعتبر رد شد", code: "CSRF_ORIGIN_MISMATCH" }, { status: 403 });
     }
     const csrfCookie = readCookie(req, CSRF_COOKIE);
-    if (csrfCookie) {
+    if (csrfCookie && !CSRF_TOKEN_EXEMPT_PATHS.has(pathname)) {
       const provided = req.headers.get(CSRF_HEADER) || "";
       if (!provided || provided !== csrfCookie) {
         return NextResponse.json({ error: "توکن امنیتی درخواست نامعتبر است. صفحه را تازه‌سازی کنید.", code: "CSRF_TOKEN_INVALID" }, { status: 403 });

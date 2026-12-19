@@ -43,7 +43,7 @@ interface ProviderTypeMeta { code: string; label: string; desc: string; defaultM
 interface TenantRow { id: string; name: string; slug: string; businessType: string; }
 
 const TYPE_LABELS: Record<string, string> = {
-  zai: "پلتفرم پیش‌فرض", openai: "OpenAI", openrouter: "OpenRouter", anthropic: "Anthropic", gemini: "Google Gemini", custom: "سفارشی",
+  zai: "پلتفرم پیش‌فرض", openai: "OpenAI", openrouter: "OpenRouter", anthropic: "Anthropic", gemini: "Google Gemini", custom: "سفارشی", opencode: "OpenCode",
 };
 const TYPE_COLORS: Record<string, string> = {
   zai: "bg-emerald-500/15 text-emerald-800 border-emerald-500/30",
@@ -52,6 +52,7 @@ const TYPE_COLORS: Record<string, string> = {
   anthropic: "bg-amber-500/15 text-amber-800 border-amber-500/30",
   gemini: "bg-sky-500/15 text-sky-800 border-sky-500/30",
   custom: "bg-violet-500/15 text-violet-800 border-violet-500/30",
+  opencode: "bg-indigo-500/15 text-indigo-800 border-indigo-500/30",
 };
 
 // Local fallback so provider type list is always available (even in bulk mode where no tenant is selected)
@@ -62,6 +63,7 @@ const FALLBACK_PROVIDER_TYPES: ProviderTypeMeta[] = [
   { code: "gemini", label: "Google Gemini", desc: "Gemini 1.5 Pro / Flash", defaultModel: "gemini-1.5-flash", needsBaseUrl: false, needsKey: true },
   { code: "custom", label: "سازگار با OpenAI (سفارشی)", desc: "هر endpoint سازگار با OpenAI: Azure، OpenRouter، vLLM، Ollama، LM Studio", defaultModel: "llama3.1", needsBaseUrl: true, needsKey: true },
   { code: "zai", label: "پلتفرم پیش‌فرض (Z.ai)", desc: "استفاده از موتور پیش‌فرض پلتفرم بدون نیاز به کلید API", defaultModel: "glm-4.6", needsBaseUrl: false, needsKey: false },
+  { code: "opencode", label: "OpenCode (Go / Console)", desc: "OpenCode Console / Go با کلید oc_sk_... (سازگار با OpenAI)", defaultModel: "glm-5.3-flash", needsBaseUrl: false, needsKey: true },
 ];
 
 export function AdminAiProviders() {
@@ -674,6 +676,7 @@ function BulkCreateDialog({
     anthropic: "sk-ant-...",
     gemini: "AIza...",
     custom: "کلید API شما",
+    opencode: "oc_sk_...",
   };
 
   return (

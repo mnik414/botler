@@ -169,7 +169,7 @@ test("1. auth matrix: 18 authenticated endpoints reject anonymous (401), cross-t
   assert.equal(noCsrf.json.code, "CSRF_TOKEN_INVALID");
 });
 
-test("2. signup trial policy + email verification + forgot/reset + sessions + 2FA mandatory admin", async () => {
+test("2. signup trial policy + email verification + forgot/reset + sessions + optional 2FA for admin", async () => {
   const c = new TestClient(env.base, nextIp());
   const email = `signup-${Date.now()}@test.local`;
   const signup = await c.post("/api/tenants", {
@@ -235,13 +235,12 @@ test("2. signup trial policy + email verification + forgot/reset + sessions + 2F
   assert.equal((await new TestClient(env.base, nextIp()).login(email, "NewPass12345!")).status, 200);
   assert.equal((await new TestClient(env.base, nextIp()).post("/api/auth/reset-password", { token: decodeURIComponent(rtoken!), newPassword: "Another12345!" })).status, 400);
 
-  // Super admin mandatory 2FA flow (already enrolled by loginAdmin); verify a fresh admin login requires TOTP
+  // Super admin 2FA is optional: password-only login succeeds without enrollment
   const admin2 = new TestClient(env.base, nextIp());
-  const noTotp = await admin2.login("admin@test.local", "AdminPass123!");
-  assert.equal(noTotp.status, 401);
-  assert.equal(noTotp.json.code, "TOTP_REQUIRED");
+  const passwordOnly = await admin2.login("admin@test.local", "AdminPass123!");
+  assert.equal(passwordOnly.status, 200, passwordOnly.text);
   const secretRow = await env.prisma.user.findUniqueOrThrow({ where: { email: "admin@test.local" } });
-  assert.equal(secretRow.twoFactorEnabled, true);
+  assert.equal(secretRow.twoFactorEnabled, false);
 });
 
 test("3. login throttling ignores spoofed X-Real-IP; composite key avoids global account lockout; durable buckets persist", async () => {
@@ -1012,16 +1011,17 @@ test("15. admin provider edit/test bug fixed (providerId + tenantId) and owner p
 
 
 test("16. phase A: 2FA recovery codes + admin recovery CLI, webhook key redaction, SSE stream, legacy widget aliases", async () => {
-  // --- Mandatory admin 2FA enrollment issues single-use recovery codes ---
+  // --- Optional admin 2FA enrollment issues single-use recovery codes ---
   const email = `admin-recovery-${Date.now()}@test.local`;
   const password = "RecoveryPass123!";
   const passwordHash = await bcrypt.hash(password, 4);
   const created = await env.prisma.user.create({ data: { email, name: "Recovery Admin", passwordHash, role: "super_admin", emailVerifiedAt: new Date() } });
   const pc = new TestClient(env.base, nextIp());
   const first = await pc.login(email, password);
-  assert.equal(first.status, 403);
-  assert.equal(first.json.code, "2FA_SETUP_REQUIRED");
-  const setup = await pc.post("/api/auth/2fa/setup", { setupToken: first.json.setupToken, code: totpNow(first.json.secret) });
+  assert.equal(first.status, 200, first.text);
+  const begin = await pc.post("/api/auth/2fa", { action: "begin" });
+  assert.equal(begin.status, 200, begin.text);
+  const setup = await pc.post("/api/auth/2fa", { action: "enable", code: totpNow(begin.json.secret) });
   assert.equal(setup.status, 200, setup.text);
   assert.equal(setup.json.recoveryCodes.length, 8);
   const codes: string[] = setup.json.recoveryCodes;
@@ -1055,8 +1055,7 @@ test("16. phase A: 2FA recovery codes + admin recovery CLI, webhook key redactio
   assert.equal(await env.prisma.recoveryCode.count({ where: { userId: created.id } }), 0);
   assert.ok(await env.prisma.auditLog.findFirst({ where: { action: "admin.cli_disable_2fa", targetId: created.id } }));
   const relog = await new TestClient(env.base, nextIp()).login(email, password);
-  assert.equal(relog.status, 403);
-  assert.equal(relog.json.code, "2FA_SETUP_REQUIRED");
+  assert.equal(relog.status, 200, relog.text);
   const list = spawnSync(process.execPath, ["scripts/admin-recovery.mjs", "list"], {
     cwd: process.cwd(), env: { ...process.env, DATABASE_URL: env.dbUrl }, encoding: "utf8",
   });

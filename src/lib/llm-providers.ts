@@ -7,7 +7,15 @@ import { logger } from "@/lib/logger";
 
 export { validateBaseUrl, isPrivateHostname, isPrivateIp };
 
-export type ProviderType = "openai" | "anthropic" | "gemini" | "openrouter" | "custom" | "ollama" | "zai";
+export type ProviderType = "openai" | "anthropic" | "gemini" | "openrouter" | "custom" | "ollama" | "zai" | "opencode";
+
+export interface CallLLMOptions {
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
+  /** Stable session identifier for providers that require one (OpenCode Console/Go). */
+  sessionId?: string;
+}
 
 export interface AiProviderConfig {
   id: string;
@@ -52,7 +60,25 @@ export const DEFAULT_BASE_URLS: Record<ProviderType, string> = {
   custom: "",
   ollama: "http://127.0.0.1:11434/v1",
   zai: "https://api.z.ai/api/paas/v4",
+  // OpenCode Console / Go (OpenAI-compatible). Pay-as-you-go can override to
+  // https://opencode.ai/inference/openai/v1 with a custom base URL.
+  opencode: "https://opencode.ai/inference/go/openai/v1",
 };
+
+function isOpenCodeInferenceUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && (u.hostname === "opencode.ai" || u.hostname.endsWith(".opencode.ai")) && u.pathname.startsWith("/inference/");
+  } catch {
+    return false;
+  }
+}
+
+function openCodeSessionId(providerId?: string, explicit?: string): string {
+  if (explicit && explicit.trim()) return explicit.trim().slice(0, 200);
+  const safe = String(providerId || "default").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) || "default";
+  return `ses_botler_${safe}`;
+}
 
 export function defaultBaseUrl(type: string): string {
   return (DEFAULT_BASE_URLS as any)[type] || "";
@@ -104,7 +130,7 @@ async function providerRequest(url: string, init: { method: string; headers: Rec
   }
 }
 
-async function callOpenAICompatible(provider: AiProviderConfig, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number }): Promise<LLMResult> {
+async function callOpenAICompatible(provider: AiProviderConfig, messages: LLMMessage[], opts: CallLLMOptions): Promise<LLMResult> {
   const base = (provider.baseUrl || defaultBaseUrl(provider.type === "custom" ? "openai" : provider.type) || defaultBaseUrl("openai")).replace(/\/+$/, "");
   const url = `${base}/chat/completions`;
   const body = JSON.stringify({
@@ -113,9 +139,15 @@ async function callOpenAICompatible(provider: AiProviderConfig, messages: LLMMes
     temperature: opts.temperature ?? 0.4,
     max_tokens: opts.maxTokens ?? 700,
   });
+  const headers: Record<string, string> = { "Content-Type": "application/json", Authorization: `Bearer ${provider.apiKey}` };
+  if (isOpenCodeInferenceUrl(url)) {
+    // OpenCode Go requires a stable per-conversation session header.
+    headers["x-opencode-session"] = openCodeSessionId(provider.id, opts.sessionId);
+    headers["User-Agent"] = "botler/0.2.0";
+  }
   const res = await providerRequest(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.apiKey}` },
+    headers,
     body,
   }, opts.timeoutMs || timeoutMs(), provider.id);
   if (res.status < 200 || res.status >= 300) throw statusToError("OpenAI-compatible", res.status, res.text);
@@ -179,7 +211,7 @@ async function callGemini(provider: AiProviderConfig, messages: LLMMessage[], op
   return { content, tokens, model: provider.model, providerId: provider.id };
 }
 
-async function callProviderOnce(provider: AiProviderConfig, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {}): Promise<LLMResult> {
+async function callProviderOnce(provider: AiProviderConfig, messages: LLMMessage[], opts: CallLLMOptions = {}): Promise<LLMResult> {
   switch (provider.type) {
     case "anthropic":
       return callAnthropic(provider, messages, opts);
@@ -190,6 +222,7 @@ async function callProviderOnce(provider: AiProviderConfig, messages: LLMMessage
     case "custom":
     case "ollama":
     case "zai":
+    case "opencode":
     default:
       return callOpenAICompatible(provider, messages, opts);
   }
@@ -232,7 +265,7 @@ export function providerIsCircuitOpen(provider: AiProviderConfig & { circuitOpen
 }
 
 // Call a single provider with timeout/retry/backoff and health tracking.
-export async function callProvider(provider: AiProviderConfig, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number; retries?: number } = {}): Promise<LLMResult> {
+export async function callProvider(provider: AiProviderConfig, messages: LLMMessage[], opts: CallLLMOptions & { retries?: number } = {}): Promise<LLMResult> {
   const maxRetries = opts.retries ?? MAX_RETRIES;
   let lastErr: LLMError | null = null;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -254,7 +287,7 @@ export async function callProvider(provider: AiProviderConfig, messages: LLMMess
 }
 
 // Legacy-compatible entry point: call a single provider (or throw AI_NOT_CONFIGURED).
-export async function callLLM(provider: AiProviderConfig | null, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {}): Promise<LLMResult> {
+export async function callLLM(provider: AiProviderConfig | null, messages: LLMMessage[], opts: CallLLMOptions = {}): Promise<LLMResult> {
   if (!provider) throw new LLMError("ارائه‌دهنده هوش مصنوعی پیکربندی نشده است", "AI_NOT_CONFIGURED", { retryable: false });
   return callProvider(provider, messages, opts);
 }
@@ -263,7 +296,7 @@ export async function callLLM(provider: AiProviderConfig | null, messages: LLMMe
 export async function callLLMWithFallback(
   chain: Array<AiProviderConfig & { name?: string; circuitOpenUntil?: Date | null }>,
   messages: LLMMessage[],
-  opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {}
+  opts: CallLLMOptions = {}
 ): Promise<LLMResult> {
   if (!chain.length) throw new LLMError("ارائه‌دهنده هوش مصنوعی پیکربندی نشده است", "AI_NOT_CONFIGURED", { retryable: false });
   const errors: string[] = [];
@@ -326,7 +359,8 @@ export async function testProvider(provider: AiProviderConfig): Promise<{ ok: bo
       { role: "system", content: "You are a connection test. Reply with exactly: OK" },
       { role: "user", content: "ping" },
     ];
-    const result = await callProvider(provider, messages, { temperature: 0, maxTokens: 16, retries: 0 });
+    // 96 tokens leaves room for reasoning models that emit reasoning_content before the answer.
+    const result = await callProvider(provider, messages, { temperature: 0, maxTokens: 96, retries: 0 });
     return { ok: !!result.content, reply: result.content.slice(0, 200) };
   } catch (e: any) {
     return { ok: false, reply: "", error: e?.message || String(e) };
@@ -341,4 +375,5 @@ export const PROVIDER_TYPES: { code: ProviderType; label: string; desc: string; 
   { code: "ollama", label: "Ollama (محلی / سازگار)", desc: "مدل‌های محلی Ollama یا endpoint سازگار", defaultModel: "llama3.1", needsBaseUrl: true, needsKey: false, supportsEmbeddings: true },
   { code: "custom", label: "سازگار با OpenAI (سفارشی)", desc: "هر endpoint سازگار با OpenAI", defaultModel: "gpt-4o-mini", needsBaseUrl: true, needsKey: true, supportsEmbeddings: true },
   { code: "zai", label: "Z.ai (کلید API)", desc: "ارائه‌دهنده Z.ai با کلید واقعی", defaultModel: "glm-4.6", needsBaseUrl: false, needsKey: true },
+  { code: "opencode", label: "OpenCode (Go / Console)", desc: "OpenCode Console / Go (کلید oc_sk_...) — برای Pay-as-you-go آدرس پایه را به https://opencode.ai/inference/openai/v1 تغییر دهید", defaultModel: "glm-5.3-flash", needsBaseUrl: false, needsKey: true, supportsEmbeddings: true },
 ];

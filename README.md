@@ -84,6 +84,8 @@ If no provider is configured the API returns `503 {code:"AI_NOT_CONFIGURED"}` an
 
 Admins configure global providers and defaults in **پنل مدیریت → موتور هوش مصنوعی / تنظیمات پلتفرم**. Business owners can add/select/test their own encrypted provider in **تنظیم منشی → ارائه‌دهنده هوش مصنوعی** (never global, keys never returned).
 
+OpenCode Console/Go is supported as provider type `opencode` (`oc_sk_...`): default base URL is `https://opencode.ai/inference/go/openai/v1` (Go) with the required per-conversation `x-opencode-session` header sent automatically; override the base URL to `https://opencode.ai/inference/openai/v1` for pay-as-you-go. Free-tier models are rejected outside OpenCode; use Go or paid models.
+
 ## RAG / ingestion
 
 - Hybrid retrieval: Persian-normalized BM25 + per-tenant embeddings (`KnowledgeEmbedding` table) fused with reciprocal-rank fusion + calibrated threshold. Without an embedding provider it falls back to improved lexical retrieval; the active mode is shown to owners. Vector DB can replace the embedding store behind `src/lib/rag.ts`.
@@ -96,7 +98,7 @@ Admins configure global providers and defaults in **پنل مدیریت → مو
 ## Auth & security
 
 - JWT cookie sessions stored in `AuthSession` (revocable), bcrypt cost 12, CSRF double-submit cookie + Origin checks in `src/proxy.ts`.
-- E-mail verification, one-time expiring password reset/verification tokens, TOTP 2FA (mandatory for super_admin; optional for owners), session list/revoke, admin-initiated password reset.
+- E-mail verification, one-time expiring password reset/verification tokens, optional TOTP 2FA for all roles (including super_admin), session list/revoke, admin-initiated password reset.
 - New signups start on a 14-day Starter-size trial until e-mail verification; verification upgrades to the normal 30-day trial plan (`trial_plan` admin setting, default Starter).
 - Rate limiting: trusted-proxy IP derivation, store interface (memory default / Redis via `REDIS_URL`), DB-durable buckets for login & signup, per-IP+account composite login throttle (no global account lockout).
 - Global CSP `frame-ancestors 'none'` + `X-Frame-Options: DENY` except the widget embed route, which computes `frame-ancestors` from the tenant's allowed domains (or `*` in legacy unrestricted mode).
@@ -117,7 +119,7 @@ Connect flow validates credentials and sets the webhook before marking `connecte
 - **No USDT/Tether**: rate endpoint/UI/conversion logic removed; legacy `usdtRate`/`usdtAmount` columns stay deprecated and old invoices remain readable/confirmable.
 - **Card-to-card checkout**: owner picks a plan → invoice (`pending_payment`, expiry default 48h) → checkout page shows plan summary, exact amount/copy, primary bank card/copy (Luhn-validated, optional IBAN validated), payment instructions and countdown → owner uploads a receipt photo (JPEG/PNG/WebP only, magic-byte + decode validation, max size/dimensions, re-encoded with sharp to WebP stripping EXIF, random filename under `data/receipts/` outside `public/`, SHA-256 duplicate detection across invoices) → status `receipt_submitted` → admin reviews in **پرداخت‌ها** (queue badge, filters/search, detail with receipt zoom/rotate/download, duplicate warning, timeline, audit) → approve (idempotent; concurrent approvals activate/extend once), reject with mandatory reason (owner can re-upload), request new receipt, expire. Unpaid invoices auto-expire through the worker tick. Approval sends in-app notification + outbox/email, resets/updates quotas and provides a printable invoice/receipt.
 - **Payment card settings**: admin **اطلاعات کارت و پرداخت** manages cards, primary card, instructions, expiry hours and receipt max size with masked audit entries. CVV2/expiry/PIN/OTP fields do not exist and are rejected by the API. Backups/restores include the receipts archive.
-- **Recovery & safety**: admin 2FA issues single-use hashed recovery codes; `node scripts/admin-recovery.mjs` can unlock/disable 2FA/reset password for a super_admin with confirmation + audit. Webhook query keys are redacted from structured logs/error sinks.
+- **Recovery & safety**: optional 2FA issues single-use hashed recovery codes; `node scripts/admin-recovery.mjs` can unlock/disable 2FA/reset password for a super_admin with confirmation + audit. Webhook query keys are redacted from structured logs/error sinks.
 - **Legacy aliases**: old widget snippets/global `AIReceptionist`, old hashed loader URLs (`/widget.js`, `/widget-<oldhash>.js`) keep working; brand is Botler/باتلر at `https://botler.help`.
 
 ## Admin & owner features

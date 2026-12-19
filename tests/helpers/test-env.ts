@@ -287,12 +287,7 @@ export class TestClient {
     return this.post("/api/auth/login", { email, password, ...(totp ? { totp } : {}) });
   }
   async loginAdmin(email: string, password: string) {
-    let r = await this.login(email, password);
-    if (r.status === 403 && r.json?.code === "2FA_SETUP_REQUIRED") {
-      const secret = r.json.secret;
-      const code = totpNow(secret);
-      r = await this.post("/api/auth/2fa/setup", { setupToken: r.json.setupToken, code });
-    }
+    const r = await this.login(email, password);
     if (r.status !== 200) throw new Error(`admin login failed: ${r.status} ${r.text}`);
     return r;
   }

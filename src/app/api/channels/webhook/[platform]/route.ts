@@ -219,6 +219,7 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
         businessProfile: { phone: tenant.phone, address: tenant.address, hours: tenant.hours, website: tenant.website, instagram: tenant.instagram, whatsapp: tenant.whatsapp },
         history,
         userMessage: String(parsed.text).slice(0, 4000),
+        conversationId: existingConv?.id,
       });
     } catch (e: any) {
       const code = e instanceof LLMError ? e.code : "AI_UNAVAILABLE";

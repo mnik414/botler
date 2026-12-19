@@ -223,6 +223,7 @@ export async function POST(req: Request) {
         },
         history,
         userMessage: message,
+        conversationId: convo?.id,
       });
     } catch (e: any) {
       const code = e instanceof LLMError ? e.code : "AI_UNAVAILABLE";
