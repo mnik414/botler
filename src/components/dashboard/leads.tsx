@@ -215,7 +215,7 @@ export function LeadsTab({ tenantId }: { tenantId: string }) {
           </div>
 
           {filtered.length === 0 ? (
-            <EmptyState icon={UserPlus} title="لیدی یافت نشد" description="فیلتر یا جستجوی خود را تغییر دهید." />
+            <EmptyState icon={UserPlus} title="لیدی یافت نشد" description="فیلتر یا جستجوی خود را تغییر دهید." illustration="/illustrations/empty-leads.svg" />
           ) : (
             <div className="max-h-[60vh] overflow-y-auto scroll-area -mx-2">
               <Table>

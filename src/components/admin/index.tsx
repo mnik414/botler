@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { api } from "@/lib/api-client";
+import { BotlerLogo } from "@/components/brand/botler-logo";
 
 const NAV = [
   { key: "overview", label: "نمای کلی", icon: LayoutDashboard, title: "نمای کلی پلتفرم" },
@@ -123,12 +124,9 @@ export function AdminView() {
           onClick={() => useApp.getState().setView("landing")}
           className="flex items-center gap-2 w-full"
         >
-          <div className="grid place-items-center size-9 rounded-xl bg-primary text-primary-foreground shadow-sm shrink-0">
-            <Sparkles className="size-5" />
-          </div>
+          <BotlerLogo />
           <div className="text-right leading-tight">
-            <div className="font-bold text-sm">منشی هوشمند</div>
-            <div className="text-[10px] text-muted-foreground">پنل مدیریت سیستم</div>
+            <div className="text-[10px] text-muted-foreground">پنل مدیریت پلتفرم</div>
           </div>
         </button>
       </div>

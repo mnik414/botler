@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * CLI seed script for the AI Receptionist Platform.
+ * CLI seed script for the Botler (باتلر) platform.
  * Usage: npm run db:seed
  * 
  * Seeds the database with demo plans, tenants, users, and sample data.

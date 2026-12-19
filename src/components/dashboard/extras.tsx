@@ -164,7 +164,7 @@ export function BookingsTab({ tenantId }: { tenantId: string }) {
         <Select value={type} onValueChange={setType}><SelectTrigger className="w-36 h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">همه انواع</SelectItem>{Object.entries(B_TYPE).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>
       </div>
       {loading ? <LoadingBlock lines={4} /> : error ? <ErrorBlock message={error} onRetry={reload} /> : !data || data.length === 0 ? (
-        <EmptyState icon={CalendarCheck} title="هنوز رزروی ثبت نشده" description="درخواست‌های رزرو، سفارش و نوبت مشتریان اینجا نمایش داده می‌شود." />
+        <EmptyState icon={CalendarCheck} title="هنوز رزروی ثبت نشده" description="درخواست‌های رزرو، سفارش و نوبت مشتریان اینجا نمایش داده می‌شود." illustration="/illustrations/empty-leads.svg" />
       ) : (
         <Table>
           <TableHeader><TableRow><TableHead>نوع</TableHead><TableHead>مشتری</TableHead><TableHead>جزئیات</TableHead><TableHead>وضعیت</TableHead><TableHead className="hidden sm:table-cell">تاریخ</TableHead><TableHead></TableHead></TableRow></TableHeader>

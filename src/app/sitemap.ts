@@ -1,10 +1,11 @@
 import type { MetadataRoute } from "next";
 import { db } from "@/lib/db";
+import { getSiteUrl } from "@/lib/branding";
 
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const base = (process.env.NEXT_PUBLIC_BASE_URL || "https://botler.help").replace(/\/$/, "");
+  const base = getSiteUrl();
   const entries: MetadataRoute.Sitemap = [
     { url: `${base}/`, lastModified: new Date(), changeFrequency: "weekly", priority: 1 },
     { url: `${base}/?view=marketplace`, lastModified: new Date(), changeFrequency: "daily", priority: 0.8 },

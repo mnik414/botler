@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Sparkles, Mail, Lock, LogIn, ShieldCheck, KeyRound } from "lucide-react";
+import { BotlerLogo } from "@/components/brand/botler-logo";
 
 export function LoginPage() {
   const { setView, setSession } = useApp();
@@ -102,9 +103,8 @@ export function LoginPage() {
     <div className="container mx-auto px-4 py-10 md:py-16 min-h-[80vh] flex items-center justify-center">
       <div className="grid lg:grid-cols-2 gap-8 w-full max-w-4xl items-center">
         <div className="hidden lg:block">
-          <button onClick={() => setView("landing")} className="flex items-center gap-2 mb-6">
-            <div className="grid place-items-center size-10 rounded-xl bg-primary text-primary-foreground shadow"><Sparkles className="size-5" /></div>
-            <div className="text-right"><div className="font-bold">باتلر</div><div className="text-[10px] text-muted-foreground">منشی هوشمند کسب‌وکارها</div></div>
+          <button onClick={() => setView("landing")} className="flex items-center gap-2 mb-6" aria-label="باتلر (Botler)">
+            <BotlerLogo showTagline />
           </button>
           <h1 className="text-3xl font-black leading-tight mb-3">دوباره خوش آمدید 👋</h1>
           <p className="text-muted-foreground leading-7">وارد پنل مدیریت شوید تا منشی‌ها، گفتگوها، لیدها و تنظیمات کسب‌وکار خود را مدیریت کنید.</p>
@@ -112,9 +112,8 @@ export function LoginPage() {
 
         <Card className="w-full">
           <CardHeader className="gap-2">
-            <button onClick={() => setView("landing")} className="lg:hidden flex items-center gap-2 mb-2">
-              <div className="grid place-items-center size-9 rounded-xl bg-primary text-primary-foreground"><Sparkles className="size-4" /></div>
-              <span className="font-bold">باتلر</span>
+            <button onClick={() => setView("landing")} className="lg:hidden flex items-center gap-2 mb-2" aria-label="باتلر (Botler)">
+              <BotlerLogo />
             </button>
             <CardTitle className="text-2xl">ورود به حساب</CardTitle>
             <CardDescription>برای دسترسی به پنل مدیریت وارد شوید.</CardDescription>

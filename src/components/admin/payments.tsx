@@ -250,7 +250,7 @@ export function AdminPayments() {
               })}
               {filtered.length === 0 && (
                 <TableRow><TableCell colSpan={7} className="text-center py-10">
-                  <div className="mx-auto size-11 rounded-xl bg-muted grid place-items-center mb-2"><Receipt className="size-5 text-muted-foreground" /></div>
+                  <img src="/illustrations/empty-payments.svg" alt="" width={170} height={128} loading="lazy" className="mx-auto w-[160px] h-auto mb-1" />
                   <div className="text-sm text-muted-foreground">فاکتوری با این فیلترها یافت نشد.</div>
                 </TableCell></TableRow>
               )}

@@ -14,6 +14,7 @@ import { ROLE_LABELS } from "@/lib/format";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { PLATFORM_NAME, SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_ADDRESS } from "@/lib/branding";
 import { api } from "@/lib/api-client";
+import { BotlerLogo } from "@/components/brand/botler-logo";
 
 const NAV = [
   { key: "landing", label: "خانه" },
@@ -44,14 +45,8 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
       {/* Header */}
       <header className="sticky top-0 z-40 w-full border-b bg-background/80 backdrop-blur-md">
         <div className="container mx-auto flex h-16 items-center justify-between px-4">
-          <button onClick={() => setView("landing")} className="flex items-center gap-2">
-            <div className="grid place-items-center size-9 rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <Sparkles className="size-5" />
-            </div>
-            <div className="text-right leading-tight">
-              <div className="font-bold text-base">باتلر</div>
-              <div className="text-[10px] text-muted-foreground">AI Receptionist Platform</div>
-            </div>
+          <button onClick={() => setView("landing")} className="flex items-center gap-2" aria-label="باتلر (Botler) — صفحه اصلی">
+            <BotlerLogo showTagline />
           </button>
 
           <nav className="hidden md:flex items-center gap-1">
@@ -144,10 +139,7 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
       <footer className="mt-auto border-t bg-muted/30">
         <div className="container mx-auto px-4 py-10 grid gap-8 md:grid-cols-4">
           <div className="md:col-span-1">
-            <div className="flex items-center gap-2 mb-3">
-              <div className="grid place-items-center size-8 rounded-lg bg-primary text-primary-foreground"><Sparkles className="size-4" /></div>
-              <span className="font-bold">باتلر</span>
-            </div>
+            <div className="mb-3"><BotlerLogo showTagline /></div>
             <p className="text-sm text-muted-foreground leading-6">پلتفرم ساخت منشی هوش مصنوعی اختصاصی برای کسب‌وکارها. پاسخگویی ۲۴ ساعته، فروش، رزرو و پشتیبانی.</p>
           </div>
           <div>

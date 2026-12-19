@@ -113,7 +113,7 @@ async function extractPdf(buffer: Buffer): Promise<string> {
 
 function runOcrHook(buffer: Buffer): Promise<string> {
   return new Promise((resolve, reject) => {
-    const tmpFile = path.join(process.env.TMPDIR || "/tmp", `butler-ocr-${Date.now()}-${Math.random().toString(16).slice(2)}.pdf`);
+    const tmpFile = path.join(process.env.TMPDIR || "/tmp", `botler-ocr-${Date.now()}-${Math.random().toString(16).slice(2)}.pdf`);
     fs.writeFileSync(tmpFile, buffer);
     const cmd = (process.env.OCR_COMMAND || "").replace(/\{file\}/g, tmpFile);
     execFile("sh", ["-c", cmd], { timeout: 25000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {

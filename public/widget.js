@@ -68,7 +68,7 @@
     launcher.style.setProperty("--b-accent", state.accentColor);
     var logoSrc = state.logoUrl && /^(https:\/\/|data:image\/)/.test(state.logoUrl) ? state.logoUrl : "";
     launcher.innerHTML =
-      (logoSrc ? '<img class="logo" alt="" src="' + logoSrc.replace(/"/g, "&quot;") + '">' : '<span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>') +
+      (logoSrc ? '<img class="logo" alt="" src="' + logoSrc.replace(/"/g, "&quot;") + '">' : '<span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 4v16" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M7 4.5h4.5a3.25 3.25 0 0 1 0 6.5H7" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 11h5a3.25 3.25 0 0 1 0 6.5H7" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19.3" cy="4.5" r="1.9" fill="#fbbf24"/></svg></span>') +
       '<span class="txt"></span>';
     launcher.querySelector(".txt").textContent = state.bubbleText || "گفتگو با منشی";
     launcher.addEventListener("click", function () { toggle(); });

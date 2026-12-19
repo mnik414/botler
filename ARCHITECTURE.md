@@ -1,4 +1,4 @@
-# Architecture Overview — Butler (باتلر)
+# Architecture Overview — Botler (باتلر)
 
 ## Runtime
 - **Next.js 16 App Router** standalone build (`output: "standalone"`). One client SPA page (`/`) with views (landing/marketplace/pricing/login/signup/dashboard/admin/operator/…), plus a server-rendered SEO business page `/[slug]`, `sitemap.ts`, `robots.ts`, and `src/proxy.ts` (Node runtime proxy for headers/CSRF/logging).

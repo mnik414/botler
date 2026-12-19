@@ -1,4 +1,4 @@
-# Butler (باتلر) — AI Receptionist Platform
+# Botler (باتلر) — AI Receptionist Platform
 
 A multi-tenant AI receptionist SaaS for businesses: embeddable chat widget, Messenger channels (Telegram, Bale, Instagram, WhatsApp, TikTok), hybrid RAG knowledge base (PDF/DOCX/XLSX/CSV/TXT/URL crawling), lead & booking capture, human handoff with real delivery, manual invoice billing with admin confirmation, and full admin/owner/operator dashboards.
 
@@ -125,7 +125,7 @@ Self-serve checkout creates a pending invoice (tax/cycles in `src/lib/plans.ts`)
 ```bash
 # create consistent WAL-safe backup (optional encryption + retention + offsite hook)
 BACKUP_DIR=backups BACKUP_ENCRYPTION_KEY="..." BACKUP_RETENTION_DAYS=14 \
-  BACKUP_UPLOAD_CMD='rclone copy "$1" remote:butler-backups/' sh scripts/backup-db.sh
+  BACKUP_UPLOAD_CMD='rclone copy "$1" remote:botler-backups/' sh scripts/backup-db.sh
 
 # restore to a target path (creates pre-restore backup if target exists)
 BACKUP_ENCRYPTION_KEY="..." sh scripts/restore-db.sh backups/db-....sqlite.gz.enc /path/to/target.db

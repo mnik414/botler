@@ -113,9 +113,13 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
                 {/* Header */}
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <div className="grid place-items-center size-10 rounded-xl" style={{ background: ch.color + "15", color: ch.color }}>
-                      <Icon className="size-5" />
-                    </div>
+                    {["instagram","whatsapp","telegram","bale","tiktok","airbnb","widget","voice","website"].includes(ch.platform) ? (
+                      <img src={`/channels/${ch.platform}.svg`} alt="" width={40} height={40} loading="lazy" className="size-10 rounded-xl shrink-0" />
+                    ) : (
+                      <div className="grid place-items-center size-10 rounded-xl" style={{ background: ch.color + "15", color: ch.color }}>
+                        <Icon className="size-5" />
+                      </div>
+                    )}
                     <div>
                       <div className="font-bold text-sm">{ch.name}</div>
                       <div className="text-[10px] text-muted-foreground">
@@ -397,12 +401,12 @@ function ChannelConfigDialog({ channel, tenantId, onClose, onSaved }: {
               <div className="space-y-1.5">
                 <Label className="text-xs">کد امبد</Label>
                 <pre className="bg-muted rounded-lg p-3 text-[10px] overflow-x-auto scroll-area font-mono" dir="ltr">
-{buildWidgetSnippet({ origin: typeof window !== "undefined" ? window.location.origin : "", tenantId })}
+{buildWidgetSnippet({ origin: typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_SITE_URL || window.location.origin) : "", tenantId })}
                 </pre>
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { const origin = typeof window !== "undefined" ? window.location.origin : ""; navigator.clipboard.writeText(buildWidgetSnippet({ origin, tenantId })); toast.success("کد کپی شد"); }}>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { const origin = typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_SITE_URL || window.location.origin) : ""; navigator.clipboard.writeText(buildWidgetSnippet({ origin, tenantId })); toast.success("کد کپی شد"); }}>
                   <Copy className="size-3.5" /> کپی کد
                 </Button>
                 <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { window.open("/?view=widget-demo&tenantId=" + encodeURIComponent(tenantId), "_blank"); }}>

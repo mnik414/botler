@@ -46,7 +46,7 @@ export async function raiseAlert(opts: {
     if (opts.notifyAdmins !== false) {
       const settings = await getPlatformSettings().catch(() => null);
       const admins = await db.user.findMany({ where: { role: "super_admin", deletedAt: null }, select: { email: true }, take: 5 });
-      const subject = `[${settings?.platformName || "Butler"}] ${severity === "critical" ? "هشدار بحرانی" : "هشدار"}: ${opts.title}`;
+      const subject = `[${settings?.platformName || "Botler"}] ${severity === "critical" ? "هشدار بحرانی" : "هشدار"}: ${opts.title}`;
       for (const a of admins) {
         sendMail(a.email, subject, `${opts.title}\n\n${opts.message || ""}\n\nنوع: ${opts.type}`).catch(() => {});
       }

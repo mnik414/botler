@@ -151,7 +151,7 @@ export async function safeRequest(url: string, opts: SafeRequestOptions = {}): P
         path: `${parsed.pathname}${parsed.search}`,
         method: opts.method || "GET",
         headers: {
-          "user-agent": "Butler/1.0",
+          "user-agent": "Botler/1.0",
           ...(opts.headers || {}),
         },
         ...(pinned

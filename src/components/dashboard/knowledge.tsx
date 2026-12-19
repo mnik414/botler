@@ -229,7 +229,7 @@ export function KnowledgeTab({ tenantId }: { tenantId: string }) {
         }
       >
         {items.length === 0 ? (
-          <EmptyState icon={BookOpen} title="هنوز دانشی ثبت نشده" description="برای پاسخ‌گویی دقیق منشی، دانش کسب‌وکار خود را اضافه کنید." />
+          <EmptyState icon={BookOpen} title="هنوز دانشی ثبت نشده" description="برای پاسخ‌گویی دقیق منشی، دانش کسب‌وکار خود را اضافه کنید." illustration="/illustrations/empty-knowledge.svg" />
         ) : (
           <Table>
             <TableHeader>

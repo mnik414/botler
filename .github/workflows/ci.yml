@@ -33,7 +33,7 @@ jobs:
       - name: Validate Prisma schema (SQLite + PostgreSQL variant)
         run: |
           npx prisma validate
-          DATABASE_URL="postgresql://user:pass@localhost:5432/butler" npx prisma validate --schema prisma/schema.postgresql.prisma
+          DATABASE_URL="postgresql://user:pass@localhost:5432/botler" npx prisma validate --schema prisma/schema.postgresql.prisma
 
       - name: Apply migrations
         run: npx prisma migrate deploy

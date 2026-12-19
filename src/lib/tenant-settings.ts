@@ -118,7 +118,7 @@ export function originHostFromRequest(req: Request): string | null {
 }
 
 export function platformHost(req: Request): string {
-  const configured = process.env.NEXT_PUBLIC_BASE_URL || "";
+  const configured = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL || "https://botler.help";
   try {
     if (configured) return new URL(configured.includes("://") ? configured : `https://${configured}`).hostname.toLowerCase();
   } catch {}

@@ -11,7 +11,7 @@ The default runtime uses SQLite for single-instance deployments. For horizontal 
    ```bash
    npx prisma generate --schema prisma/schema.postgresql.prisma
    ```
-   In deployment, swap `prisma/schema.prisma`'s datasource provider to `postgresql` (or point your build at the postgresql schema) and set `DATABASE_URL=postgresql://user:pass@host:5432/butler`.
+   In deployment, swap `prisma/schema.prisma`'s datasource provider to `postgresql` (or point your build at the postgresql schema) and set `DATABASE_URL=postgresql://user:pass@host:5432/botler`.
 4. Migrate existing SQLite data (run on a maintenance window with a backup):
    - Export tables in dependency order (`Plan`, `Tenant`, `User`, `AiProvider`, `Agent`, `KnowledgeItem`, `KnowledgeEmbedding`, `Conversation`, `Message`, `Lead`, `Booking`, `Subscription`, `Invoice`, `TokenUsageLog`, `ProcessedEvent`, `Referral`, `InternalLead`, `PlatformConfig`, `ChannelConnection`, `AuthSession`, `VerificationToken`, `OutboxEmail`, `RateLimitBucket`, `IngestionJob`, `AuditLog`, `Alert`, `Notification`, `UnansweredQuestion`, `SupportTicket`, `Announcement`, `WidgetInstall`) with a small export/import script using Prisma clients for both URLs.
    - Timestamps are stored as `DateTime` in both; booleans/JSON strings map 1:1.

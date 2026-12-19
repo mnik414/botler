@@ -14,8 +14,8 @@ export function validateEnv(): void {
     if (jwt.length < 32) {
       problems.push("JWT_SECRET must be set to at least 32 characters in production");
     }
-    if (!process.env.NEXT_PUBLIC_BASE_URL) {
-      problems.push("NEXT_PUBLIC_BASE_URL is required in production (webhook URLs / public links)");
+    if (!process.env.NEXT_PUBLIC_SITE_URL && !process.env.NEXT_PUBLIC_BASE_URL) {
+      console.warn("[env] NEXT_PUBLIC_SITE_URL is not set — defaulting to https://botler.help for public links/webhooks.");
     }
     if (!process.env.SECRETS_ENCRYPTION_KEY && jwt.length >= 32) {
       console.warn(

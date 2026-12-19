@@ -1,4 +1,4 @@
-// Shared types for the AI Receptionist Platform
+// Shared types for the Botler (باتلر) platform
 
 export type BusinessType =
   | "store"

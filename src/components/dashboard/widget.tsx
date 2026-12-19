@@ -50,7 +50,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   if (loading) return <LoadingBlock lines={4} />;
   if (error || !tenant) return <ErrorBlock message={error || undefined} onRetry={reload} />;
 
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const origin = (typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_SITE_URL || window.location.origin) : "").replace(/\/$/, "");
   const safeAccent = /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : "#10b981";
   const embedCode = buildWidgetSnippet({
     origin,

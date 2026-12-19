@@ -78,7 +78,7 @@ async function pinnedFetch(rawUrl: string, opts: { timeoutMs: number; maxBytes: 
         port: url.port || (isHttps ? 443 : 80),
         path: `${url.pathname}${url.search}`,
         method: "GET",
-        headers: { "user-agent": "ButlerCrawler/1.0 (+https://botler.help)", accept: opts.accept || "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1" },
+        headers: { "user-agent": "BotlerCrawler/1.0 (+https://botler.help)", accept: opts.accept || "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1" },
         lookup: (_h: string, o: any, cb: any) => {
           if (typeof o === "object" && o && o.all) return cb(null, [{ address: pinned.address, family: pinned.family }]);
           return cb(null, pinned.address, pinned.family);
@@ -129,7 +129,7 @@ function parseRobots(text: string): string[] {
     const key = (keyRaw || "").trim().toLowerCase();
     const val = rest.join(":").trim();
     if (key === "user-agent") {
-      applies = val === "*" || /butler/i.test(val);
+      applies = val === "*" || /botler/i.test(val);
     } else if (key === "disallow" && applies && val) {
       disallow.push(val);
     }

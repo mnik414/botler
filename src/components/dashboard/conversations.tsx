@@ -69,7 +69,7 @@ export function ConversationsTab({ tenantId }: { tenantId: string }) {
         </div>
         <div className="flex-1 overflow-y-auto scroll-area">
           {convos.length === 0 ? (
-            <EmptyState icon={MessagesSquare} title="گفتگویی یافت نشد" description="فیلتر یا جستجوی خود را تغییر دهید." />
+            <EmptyState icon={MessagesSquare} title="گفتگویی یافت نشد" description="فیلتر یا جستجوی خود را تغییر دهید." illustration="/illustrations/empty-conversations.svg" />
           ) : convos.map((c) => {
             const st = CONVO_STATUS[c.status] || CONVO_STATUS.ai;
             const active = selectedId === c.id;

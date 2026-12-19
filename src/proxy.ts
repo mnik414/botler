@@ -10,7 +10,7 @@ function baseCsp(dev: boolean): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
-    "connect-src 'self'",
+    "connect-src 'self' https://botler.help",
     "media-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

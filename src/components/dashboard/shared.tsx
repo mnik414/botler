@@ -127,14 +127,16 @@ export function ErrorBlock({ message, onRetry }: { message?: string; onRetry?: (
 }
 
 /* ───────────────────────────── Empty ───────────────────────────── */
-export function EmptyState({ icon: Icon, title, description, action }: { icon?: LucideIcon; title: string; description?: string; action?: React.ReactNode }) {
+export function EmptyState({ icon: Icon, title, description, action, illustration }: { icon?: LucideIcon; title: string; description?: string; action?: React.ReactNode; illustration?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-12 px-4">
-      {Icon && (
+    <div className="flex flex-col items-center justify-center text-center py-10 px-4">
+      {illustration ? (
+        <img src={illustration} alt="" width={210} height={158} loading="lazy" className="w-[180px] sm:w-[210px] h-auto mb-2 select-none" />
+      ) : Icon ? (
         <div className="grid place-items-center size-12 rounded-2xl bg-muted text-muted-foreground mb-3">
           <Icon className="size-6" />
         </div>
-      )}
+      ) : null}
       <div className="font-medium">{title}</div>
       {description && <p className="text-sm text-muted-foreground mt-1 max-w-sm">{description}</p>}
       {action && <div className="mt-4">{action}</div>}

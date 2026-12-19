@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { getBusinessType } from "@/lib/business-types";
 import { FloatingWidget } from "@/components/widget/chat-widget";
-import { PLATFORM_NAME, SUPPORT_EMAIL } from "@/lib/branding";
+import { PLATFORM_NAME, SUPPORT_EMAIL, getSiteUrl, LOGO_PATH, OG_IMAGE_PATH } from "@/lib/branding";
 import { MapPin, Phone, Clock, Instagram, Globe, MessageSquare, Sparkles, ShieldCheck, Store } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -27,9 +27,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const bt = getBusinessType(tenant.businessType);
   const description = (tenant.description || `${tenant.name} — ${bt.label} با پاسخ‌گویی هوشمند ${PLATFORM_NAME}`).slice(0, 160);
   const inactive = tenant.status === "suspended" || tenant.status === "deleted" || !!tenant.deletedAt;
-  const base = (process.env.NEXT_PUBLIC_BASE_URL || "").replace(/\/$/, "");
+  const base = getSiteUrl();
   const url = base ? `${base}/${tenant.slug}` : `/${tenant.slug}`;
-  const image = tenant.logoUrl && /^https?:\/\//.test(tenant.logoUrl) ? tenant.logoUrl : `${base || ""}/logo.svg`;
+  const image = tenant.logoUrl && /^https?:\/\//.test(tenant.logoUrl) ? tenant.logoUrl : `${base}/api/og?kind=tenant&title=${encodeURIComponent(tenant.name)}&subtitle=${encodeURIComponent(description)}&eyebrow=${encodeURIComponent(bt.label)}`;
   return {
     title: `${tenant.name} | ${bt.label}`,
     description,
@@ -83,7 +83,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ slug:
     telephone: tenant.phone || undefined,
     address: tenant.address || undefined,
     image: tenant.logoUrl || undefined,
-    url: process.env.NEXT_PUBLIC_BASE_URL ? `${process.env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, "")}/${tenant.slug}` : undefined,
+    url: `${getSiteUrl()}/${tenant.slug}`,
     openingHours: tenant.hours || undefined,
   });
 

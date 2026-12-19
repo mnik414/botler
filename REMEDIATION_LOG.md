@@ -1,4 +1,4 @@
-# Remediation Log — Butler Audit (78 findings)
+# Remediation Log — Botler Audit (78 findings)
 
 Branch: `fix/audit-remediation` · Baseline: 2026-12-18 · Statuses: `FIXED` / `MITIGATED` (code done; residual/external step documented in OWNER_ACTIONS.md)
 

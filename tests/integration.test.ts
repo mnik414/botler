@@ -1094,7 +1094,7 @@ test("16. phase A: 2FA recovery codes + admin recovery CLI, webhook key redactio
   assert.ok(sse.indexOf("event: delta") < sse.indexOf("event: done"));
 
   // --- Legacy installed widget URLs and global alias keep loading ---
-  for (const file of ["widget.js", "widget-517d840926.js", "widget-1d46821a73.js"]) {
+  for (const file of ["widget.js", "widget-517d840926.js", "widget-1d46821a73.js", "widget-cb02be1ab3.js"]) {
     const res = await fetch(`${env.base}/${file}`);
     assert.equal(res.status, 200, file);
     assert.ok((res.headers.get("content-type") || "").includes("javascript"), file);

@@ -1,4 +1,4 @@
-# Butler (باتلر) — Audit Remediation Report
+# Botler (باتلر) — Audit Remediation Report
 
 Date: 2026-12-18 · Branch: `fix/audit-remediation` · Baseline commit: `3a642ac` (audit) · Remediation commits:
 - `4c83437` — additive Prisma schema/migration (models + columns + unique constraints, data-preserving)

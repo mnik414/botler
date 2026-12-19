@@ -194,8 +194,8 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
       {/* Invoices */}
       <SectionCard title="صورتحساب‌ها و رسیدها" description={`${toFa(invoices.length)} فاکتور — برای هر فاکتور در انتظار پرداخت یا ردشده، رسید بارگذاری کنید`}>
         {invoices.length === 0 ? (
-          <div className="rounded-xl border border-dashed p-8 text-center">
-            <div className="mx-auto size-11 rounded-xl bg-muted grid place-items-center mb-2"><Coins className="size-5 text-muted-foreground" /></div>
+          <div className="rounded-xl border border-dashed p-6 text-center">
+            <img src="/illustrations/empty-payments.svg" alt="" width={200} height={150} loading="lazy" className="mx-auto w-[180px] h-auto mb-2" />
             <p className="text-sm text-muted-foreground">هنوز فاکتوری صادر نشده است. یک پلن انتخاب کنید تا فاکتور و شماره کارت نمایش داده شود.</p>
           </div>
         ) : (
