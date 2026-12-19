@@ -1,0 +1,2666 @@
+[
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "about",
+    "file": "dark/1440x900/about.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-ai-providers",
+    "file": "dark/1440x900/admin-ai-providers.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-audit",
+    "file": "dark/1440x900/admin-audit.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-card-editor",
+    "file": "dark/1440x900/admin-card-editor.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-conversations",
+    "file": "dark/1440x900/admin-conversations.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-health",
+    "file": "dark/1440x900/admin-health.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-leads",
+    "file": "dark/1440x900/admin-leads.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-overview",
+    "file": "dark/1440x900/admin-overview.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-payment-detail",
+    "file": "dark/1440x900/admin-payment-detail.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-payment-settings",
+    "file": "dark/1440x900/admin-payment-settings.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-payments",
+    "file": "dark/1440x900/admin-payments.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-plan-editor",
+    "file": "dark/1440x900/admin-plan-editor.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-plans",
+    "file": "dark/1440x900/admin-plans.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-revenue",
+    "file": "dark/1440x900/admin-revenue.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-security",
+    "file": "dark/1440x900/admin-security.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-settings",
+    "file": "dark/1440x900/admin-settings.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-support",
+    "file": "dark/1440x900/admin-support.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-tenants",
+    "file": "dark/1440x900/admin-tenants.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-tokens",
+    "file": "dark/1440x900/admin-tokens.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "admin-users",
+    "file": "dark/1440x900/admin-users.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "channels",
+    "file": "dark/1440x900/channels.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "checkout-paid",
+    "file": "dark/1440x900/checkout-paid.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "checkout-pending",
+    "file": "dark/1440x900/checkout-pending.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "checkout-rejected",
+    "file": "dark/1440x900/checkout-rejected.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "checkout-submitted",
+    "file": "dark/1440x900/checkout-submitted.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "checkout-unauth",
+    "file": "dark/1440x900/checkout-unauth.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "checkout-wrong-tenant",
+    "file": "dark/1440x900/checkout-wrong-tenant.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "contact",
+    "file": "dark/1440x900/contact.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "email-0",
+    "file": "dark/1440x900/email-0.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "email-1",
+    "file": "dark/1440x900/email-1.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "email-2",
+    "file": "dark/1440x900/email-2.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "faq",
+    "file": "dark/1440x900/faq.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "features",
+    "file": "dark/1440x900/features.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "guide-article",
+    "file": "dark/1440x900/guide-article.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "guides",
+    "file": "dark/1440x900/guides.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "home",
+    "file": "dark/1440x900/home.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "how-it-works",
+    "file": "dark/1440x900/how-it-works.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "login",
+    "file": "dark/1440x900/login.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "login-2fa",
+    "file": "dark/1440x900/login-2fa.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "login-forgot",
+    "file": "dark/1440x900/login-forgot.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "marketplace",
+    "file": "dark/1440x900/marketplace.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "not-found",
+    "file": "dark/1440x900/not-found.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "operator-dashboard",
+    "file": "dark/1440x900/operator-dashboard.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-agent",
+    "file": "dark/1440x900/owner-agent.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-analytics",
+    "file": "dark/1440x900/owner-analytics.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-billing",
+    "file": "dark/1440x900/owner-billing.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-bookings",
+    "file": "dark/1440x900/owner-bookings.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-channels",
+    "file": "dark/1440x900/owner-channels.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-conversations",
+    "file": "dark/1440x900/owner-conversations.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-empty-billing",
+    "file": "dark/1440x900/owner-empty-billing.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-empty-knowledge",
+    "file": "dark/1440x900/owner-empty-knowledge.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-empty-leads",
+    "file": "dark/1440x900/owner-empty-leads.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-empty-overview",
+    "file": "dark/1440x900/owner-empty-overview.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-empty-profile",
+    "file": "dark/1440x900/owner-empty-profile.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-knowledge",
+    "file": "dark/1440x900/owner-knowledge.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-leads",
+    "file": "dark/1440x900/owner-leads.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-notifications",
+    "file": "dark/1440x900/owner-notifications.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-operators",
+    "file": "dark/1440x900/owner-operators.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-overview",
+    "file": "dark/1440x900/owner-overview.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-profile",
+    "file": "dark/1440x900/owner-profile.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-referral",
+    "file": "dark/1440x900/owner-referral.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-security",
+    "file": "dark/1440x900/owner-security.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-unanswered",
+    "file": "dark/1440x900/owner-unanswered.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "owner-widget",
+    "file": "dark/1440x900/owner-widget.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "pricing",
+    "file": "dark/1440x900/pricing.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "privacy",
+    "file": "dark/1440x900/privacy.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "signup-plan",
+    "file": "dark/1440x900/signup-plan.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "signup-step1",
+    "file": "dark/1440x900/signup-step1.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "suspended-tenant-404",
+    "file": "dark/1440x900/suspended-tenant-404.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "tenant-cafe",
+    "file": "dark/1440x900/tenant-cafe.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "tenant-clinic",
+    "file": "dark/1440x900/tenant-clinic.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "tenant-empty-longname",
+    "file": "dark/1440x900/tenant-empty-longname.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "terms",
+    "file": "dark/1440x900/terms.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "use-cases",
+    "file": "dark/1440x900/use-cases.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "widget-demo",
+    "file": "dark/1440x900/widget-demo.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "1440x900",
+    "name": "widget-legacy-embed",
+    "file": "dark/1440x900/widget-legacy-embed.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "about",
+    "file": "dark/375x667/about.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-ai-providers",
+    "file": "dark/375x667/admin-ai-providers.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-audit",
+    "file": "dark/375x667/admin-audit.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-card-editor",
+    "file": "dark/375x667/admin-card-editor.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-conversations",
+    "file": "dark/375x667/admin-conversations.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-health",
+    "file": "dark/375x667/admin-health.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-leads",
+    "file": "dark/375x667/admin-leads.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-overview",
+    "file": "dark/375x667/admin-overview.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-payment-detail",
+    "file": "dark/375x667/admin-payment-detail.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-payment-settings",
+    "file": "dark/375x667/admin-payment-settings.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-payments",
+    "file": "dark/375x667/admin-payments.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-plan-editor",
+    "file": "dark/375x667/admin-plan-editor.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-plans",
+    "file": "dark/375x667/admin-plans.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-revenue",
+    "file": "dark/375x667/admin-revenue.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-security",
+    "file": "dark/375x667/admin-security.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-settings",
+    "file": "dark/375x667/admin-settings.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-support",
+    "file": "dark/375x667/admin-support.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-tenants",
+    "file": "dark/375x667/admin-tenants.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-tokens",
+    "file": "dark/375x667/admin-tokens.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "admin-users",
+    "file": "dark/375x667/admin-users.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "channels",
+    "file": "dark/375x667/channels.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "checkout-paid",
+    "file": "dark/375x667/checkout-paid.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "checkout-pending",
+    "file": "dark/375x667/checkout-pending.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "checkout-rejected",
+    "file": "dark/375x667/checkout-rejected.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "checkout-submitted",
+    "file": "dark/375x667/checkout-submitted.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "checkout-unauth",
+    "file": "dark/375x667/checkout-unauth.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "checkout-wrong-tenant",
+    "file": "dark/375x667/checkout-wrong-tenant.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "contact",
+    "file": "dark/375x667/contact.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "faq",
+    "file": "dark/375x667/faq.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "features",
+    "file": "dark/375x667/features.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "guide-article",
+    "file": "dark/375x667/guide-article.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "guides",
+    "file": "dark/375x667/guides.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "home",
+    "file": "dark/375x667/home.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "how-it-works",
+    "file": "dark/375x667/how-it-works.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "login",
+    "file": "dark/375x667/login.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "login-2fa",
+    "file": "dark/375x667/login-2fa.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "login-forgot",
+    "file": "dark/375x667/login-forgot.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "marketplace",
+    "file": "dark/375x667/marketplace.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "not-found",
+    "file": "dark/375x667/not-found.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "operator-dashboard",
+    "file": "dark/375x667/operator-dashboard.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-agent",
+    "file": "dark/375x667/owner-agent.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-analytics",
+    "file": "dark/375x667/owner-analytics.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-billing",
+    "file": "dark/375x667/owner-billing.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-bookings",
+    "file": "dark/375x667/owner-bookings.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-channels",
+    "file": "dark/375x667/owner-channels.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-conversations",
+    "file": "dark/375x667/owner-conversations.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-empty-billing",
+    "file": "dark/375x667/owner-empty-billing.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-empty-knowledge",
+    "file": "dark/375x667/owner-empty-knowledge.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-empty-leads",
+    "file": "dark/375x667/owner-empty-leads.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-empty-overview",
+    "file": "dark/375x667/owner-empty-overview.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-empty-profile",
+    "file": "dark/375x667/owner-empty-profile.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-knowledge",
+    "file": "dark/375x667/owner-knowledge.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-leads",
+    "file": "dark/375x667/owner-leads.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-notifications",
+    "file": "dark/375x667/owner-notifications.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-operators",
+    "file": "dark/375x667/owner-operators.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-overview",
+    "file": "dark/375x667/owner-overview.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-profile",
+    "file": "dark/375x667/owner-profile.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-referral",
+    "file": "dark/375x667/owner-referral.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-security",
+    "file": "dark/375x667/owner-security.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-unanswered",
+    "file": "dark/375x667/owner-unanswered.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "owner-widget",
+    "file": "dark/375x667/owner-widget.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "pricing",
+    "file": "dark/375x667/pricing.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "privacy",
+    "file": "dark/375x667/privacy.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "signup-plan",
+    "file": "dark/375x667/signup-plan.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "signup-step1",
+    "file": "dark/375x667/signup-step1.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "suspended-tenant-404",
+    "file": "dark/375x667/suspended-tenant-404.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "tenant-cafe",
+    "file": "dark/375x667/tenant-cafe.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "tenant-clinic",
+    "file": "dark/375x667/tenant-clinic.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "tenant-empty-longname",
+    "file": "dark/375x667/tenant-empty-longname.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "terms",
+    "file": "dark/375x667/terms.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "use-cases",
+    "file": "dark/375x667/use-cases.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "widget-demo",
+    "file": "dark/375x667/widget-demo.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "375x667",
+    "name": "widget-legacy-embed",
+    "file": "dark/375x667/widget-legacy-embed.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "about",
+    "file": "dark/768x1024/about.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-ai-providers",
+    "file": "dark/768x1024/admin-ai-providers.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-audit",
+    "file": "dark/768x1024/admin-audit.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-card-editor",
+    "file": "dark/768x1024/admin-card-editor.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-conversations",
+    "file": "dark/768x1024/admin-conversations.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-health",
+    "file": "dark/768x1024/admin-health.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-leads",
+    "file": "dark/768x1024/admin-leads.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-overview",
+    "file": "dark/768x1024/admin-overview.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-payment-detail",
+    "file": "dark/768x1024/admin-payment-detail.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-payment-settings",
+    "file": "dark/768x1024/admin-payment-settings.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-payments",
+    "file": "dark/768x1024/admin-payments.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-plan-editor",
+    "file": "dark/768x1024/admin-plan-editor.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-plans",
+    "file": "dark/768x1024/admin-plans.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-revenue",
+    "file": "dark/768x1024/admin-revenue.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-security",
+    "file": "dark/768x1024/admin-security.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-settings",
+    "file": "dark/768x1024/admin-settings.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-support",
+    "file": "dark/768x1024/admin-support.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-tenants",
+    "file": "dark/768x1024/admin-tenants.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-tokens",
+    "file": "dark/768x1024/admin-tokens.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "admin-users",
+    "file": "dark/768x1024/admin-users.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "channels",
+    "file": "dark/768x1024/channels.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "checkout-paid",
+    "file": "dark/768x1024/checkout-paid.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "checkout-pending",
+    "file": "dark/768x1024/checkout-pending.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "checkout-rejected",
+    "file": "dark/768x1024/checkout-rejected.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "checkout-submitted",
+    "file": "dark/768x1024/checkout-submitted.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "checkout-unauth",
+    "file": "dark/768x1024/checkout-unauth.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "checkout-wrong-tenant",
+    "file": "dark/768x1024/checkout-wrong-tenant.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "contact",
+    "file": "dark/768x1024/contact.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "faq",
+    "file": "dark/768x1024/faq.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "features",
+    "file": "dark/768x1024/features.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "guide-article",
+    "file": "dark/768x1024/guide-article.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "guides",
+    "file": "dark/768x1024/guides.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "home",
+    "file": "dark/768x1024/home.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "how-it-works",
+    "file": "dark/768x1024/how-it-works.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "login",
+    "file": "dark/768x1024/login.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "login-2fa",
+    "file": "dark/768x1024/login-2fa.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "login-forgot",
+    "file": "dark/768x1024/login-forgot.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "marketplace",
+    "file": "dark/768x1024/marketplace.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "not-found",
+    "file": "dark/768x1024/not-found.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "operator-dashboard",
+    "file": "dark/768x1024/operator-dashboard.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-agent",
+    "file": "dark/768x1024/owner-agent.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-analytics",
+    "file": "dark/768x1024/owner-analytics.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-billing",
+    "file": "dark/768x1024/owner-billing.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-bookings",
+    "file": "dark/768x1024/owner-bookings.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-channels",
+    "file": "dark/768x1024/owner-channels.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-conversations",
+    "file": "dark/768x1024/owner-conversations.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-empty-billing",
+    "file": "dark/768x1024/owner-empty-billing.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-empty-knowledge",
+    "file": "dark/768x1024/owner-empty-knowledge.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-empty-leads",
+    "file": "dark/768x1024/owner-empty-leads.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-empty-overview",
+    "file": "dark/768x1024/owner-empty-overview.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-empty-profile",
+    "file": "dark/768x1024/owner-empty-profile.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-knowledge",
+    "file": "dark/768x1024/owner-knowledge.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-leads",
+    "file": "dark/768x1024/owner-leads.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-notifications",
+    "file": "dark/768x1024/owner-notifications.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-operators",
+    "file": "dark/768x1024/owner-operators.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-overview",
+    "file": "dark/768x1024/owner-overview.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-profile",
+    "file": "dark/768x1024/owner-profile.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-referral",
+    "file": "dark/768x1024/owner-referral.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-security",
+    "file": "dark/768x1024/owner-security.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-unanswered",
+    "file": "dark/768x1024/owner-unanswered.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "owner-widget",
+    "file": "dark/768x1024/owner-widget.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "pricing",
+    "file": "dark/768x1024/pricing.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "privacy",
+    "file": "dark/768x1024/privacy.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "signup-plan",
+    "file": "dark/768x1024/signup-plan.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "signup-step1",
+    "file": "dark/768x1024/signup-step1.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "suspended-tenant-404",
+    "file": "dark/768x1024/suspended-tenant-404.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "tenant-cafe",
+    "file": "dark/768x1024/tenant-cafe.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "tenant-clinic",
+    "file": "dark/768x1024/tenant-clinic.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "tenant-empty-longname",
+    "file": "dark/768x1024/tenant-empty-longname.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "terms",
+    "file": "dark/768x1024/terms.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "use-cases",
+    "file": "dark/768x1024/use-cases.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "widget-demo",
+    "file": "dark/768x1024/widget-demo.jpg"
+  },
+  {
+    "theme": "dark",
+    "viewport": "768x1024",
+    "name": "widget-legacy-embed",
+    "file": "dark/768x1024/widget-legacy-embed.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "about",
+    "file": "light/1440x900/about.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-ai-providers",
+    "file": "light/1440x900/admin-ai-providers.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-audit",
+    "file": "light/1440x900/admin-audit.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-card-editor",
+    "file": "light/1440x900/admin-card-editor.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-conversations",
+    "file": "light/1440x900/admin-conversations.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-health",
+    "file": "light/1440x900/admin-health.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-leads",
+    "file": "light/1440x900/admin-leads.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-overview",
+    "file": "light/1440x900/admin-overview.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-payment-detail",
+    "file": "light/1440x900/admin-payment-detail.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-payment-settings",
+    "file": "light/1440x900/admin-payment-settings.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-payments",
+    "file": "light/1440x900/admin-payments.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-plan-editor",
+    "file": "light/1440x900/admin-plan-editor.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-plans",
+    "file": "light/1440x900/admin-plans.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-revenue",
+    "file": "light/1440x900/admin-revenue.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-security",
+    "file": "light/1440x900/admin-security.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-settings",
+    "file": "light/1440x900/admin-settings.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-support",
+    "file": "light/1440x900/admin-support.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-tenants",
+    "file": "light/1440x900/admin-tenants.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-tokens",
+    "file": "light/1440x900/admin-tokens.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "admin-users",
+    "file": "light/1440x900/admin-users.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "channels",
+    "file": "light/1440x900/channels.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "checkout-paid",
+    "file": "light/1440x900/checkout-paid.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "checkout-pending",
+    "file": "light/1440x900/checkout-pending.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "checkout-rejected",
+    "file": "light/1440x900/checkout-rejected.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "checkout-submitted",
+    "file": "light/1440x900/checkout-submitted.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "checkout-unauth",
+    "file": "light/1440x900/checkout-unauth.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "checkout-wrong-tenant",
+    "file": "light/1440x900/checkout-wrong-tenant.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "contact",
+    "file": "light/1440x900/contact.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "email-0",
+    "file": "light/1440x900/email-0.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "email-1",
+    "file": "light/1440x900/email-1.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "email-2",
+    "file": "light/1440x900/email-2.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "faq",
+    "file": "light/1440x900/faq.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "features",
+    "file": "light/1440x900/features.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "guide-article",
+    "file": "light/1440x900/guide-article.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "guides",
+    "file": "light/1440x900/guides.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "home",
+    "file": "light/1440x900/home.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "how-it-works",
+    "file": "light/1440x900/how-it-works.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "login",
+    "file": "light/1440x900/login.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "login-2fa",
+    "file": "light/1440x900/login-2fa.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "login-forgot",
+    "file": "light/1440x900/login-forgot.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "marketplace",
+    "file": "light/1440x900/marketplace.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "not-found",
+    "file": "light/1440x900/not-found.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "operator-dashboard",
+    "file": "light/1440x900/operator-dashboard.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-agent",
+    "file": "light/1440x900/owner-agent.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-analytics",
+    "file": "light/1440x900/owner-analytics.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-billing",
+    "file": "light/1440x900/owner-billing.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-bookings",
+    "file": "light/1440x900/owner-bookings.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-channels",
+    "file": "light/1440x900/owner-channels.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-conversations",
+    "file": "light/1440x900/owner-conversations.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-empty-billing",
+    "file": "light/1440x900/owner-empty-billing.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-empty-knowledge",
+    "file": "light/1440x900/owner-empty-knowledge.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-empty-leads",
+    "file": "light/1440x900/owner-empty-leads.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-empty-overview",
+    "file": "light/1440x900/owner-empty-overview.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-empty-profile",
+    "file": "light/1440x900/owner-empty-profile.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-knowledge",
+    "file": "light/1440x900/owner-knowledge.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-leads",
+    "file": "light/1440x900/owner-leads.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-notifications",
+    "file": "light/1440x900/owner-notifications.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-operators",
+    "file": "light/1440x900/owner-operators.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-overview",
+    "file": "light/1440x900/owner-overview.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-profile",
+    "file": "light/1440x900/owner-profile.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-referral",
+    "file": "light/1440x900/owner-referral.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-security",
+    "file": "light/1440x900/owner-security.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-unanswered",
+    "file": "light/1440x900/owner-unanswered.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "owner-widget",
+    "file": "light/1440x900/owner-widget.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "pricing",
+    "file": "light/1440x900/pricing.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "privacy",
+    "file": "light/1440x900/privacy.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "signup-plan",
+    "file": "light/1440x900/signup-plan.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "signup-step1",
+    "file": "light/1440x900/signup-step1.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "suspended-tenant-404",
+    "file": "light/1440x900/suspended-tenant-404.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "tenant-cafe",
+    "file": "light/1440x900/tenant-cafe.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "tenant-clinic",
+    "file": "light/1440x900/tenant-clinic.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "tenant-empty-longname",
+    "file": "light/1440x900/tenant-empty-longname.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "terms",
+    "file": "light/1440x900/terms.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "use-cases",
+    "file": "light/1440x900/use-cases.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "widget-demo",
+    "file": "light/1440x900/widget-demo.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "1440x900",
+    "name": "widget-legacy-embed",
+    "file": "light/1440x900/widget-legacy-embed.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "about",
+    "file": "light/375x667/about.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-ai-providers",
+    "file": "light/375x667/admin-ai-providers.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-audit",
+    "file": "light/375x667/admin-audit.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-card-editor",
+    "file": "light/375x667/admin-card-editor.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-conversations",
+    "file": "light/375x667/admin-conversations.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-health",
+    "file": "light/375x667/admin-health.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-leads",
+    "file": "light/375x667/admin-leads.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-overview",
+    "file": "light/375x667/admin-overview.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-payment-detail",
+    "file": "light/375x667/admin-payment-detail.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-payment-settings",
+    "file": "light/375x667/admin-payment-settings.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-payments",
+    "file": "light/375x667/admin-payments.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-plan-editor",
+    "file": "light/375x667/admin-plan-editor.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-plans",
+    "file": "light/375x667/admin-plans.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-revenue",
+    "file": "light/375x667/admin-revenue.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-security",
+    "file": "light/375x667/admin-security.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-settings",
+    "file": "light/375x667/admin-settings.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-support",
+    "file": "light/375x667/admin-support.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-tenants",
+    "file": "light/375x667/admin-tenants.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-tokens",
+    "file": "light/375x667/admin-tokens.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "admin-users",
+    "file": "light/375x667/admin-users.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "channels",
+    "file": "light/375x667/channels.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "checkout-paid",
+    "file": "light/375x667/checkout-paid.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "checkout-pending",
+    "file": "light/375x667/checkout-pending.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "checkout-rejected",
+    "file": "light/375x667/checkout-rejected.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "checkout-submitted",
+    "file": "light/375x667/checkout-submitted.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "checkout-unauth",
+    "file": "light/375x667/checkout-unauth.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "checkout-wrong-tenant",
+    "file": "light/375x667/checkout-wrong-tenant.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "contact",
+    "file": "light/375x667/contact.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "faq",
+    "file": "light/375x667/faq.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "features",
+    "file": "light/375x667/features.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "guide-article",
+    "file": "light/375x667/guide-article.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "guides",
+    "file": "light/375x667/guides.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "home",
+    "file": "light/375x667/home.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "how-it-works",
+    "file": "light/375x667/how-it-works.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "login",
+    "file": "light/375x667/login.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "login-2fa",
+    "file": "light/375x667/login-2fa.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "login-forgot",
+    "file": "light/375x667/login-forgot.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "marketplace",
+    "file": "light/375x667/marketplace.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "not-found",
+    "file": "light/375x667/not-found.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "operator-dashboard",
+    "file": "light/375x667/operator-dashboard.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-agent",
+    "file": "light/375x667/owner-agent.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-analytics",
+    "file": "light/375x667/owner-analytics.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-billing",
+    "file": "light/375x667/owner-billing.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-bookings",
+    "file": "light/375x667/owner-bookings.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-channels",
+    "file": "light/375x667/owner-channels.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-conversations",
+    "file": "light/375x667/owner-conversations.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-empty-billing",
+    "file": "light/375x667/owner-empty-billing.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-empty-knowledge",
+    "file": "light/375x667/owner-empty-knowledge.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-empty-leads",
+    "file": "light/375x667/owner-empty-leads.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-empty-overview",
+    "file": "light/375x667/owner-empty-overview.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-empty-profile",
+    "file": "light/375x667/owner-empty-profile.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-knowledge",
+    "file": "light/375x667/owner-knowledge.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-leads",
+    "file": "light/375x667/owner-leads.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-notifications",
+    "file": "light/375x667/owner-notifications.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-operators",
+    "file": "light/375x667/owner-operators.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-overview",
+    "file": "light/375x667/owner-overview.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-profile",
+    "file": "light/375x667/owner-profile.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-referral",
+    "file": "light/375x667/owner-referral.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-security",
+    "file": "light/375x667/owner-security.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-unanswered",
+    "file": "light/375x667/owner-unanswered.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "owner-widget",
+    "file": "light/375x667/owner-widget.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "pricing",
+    "file": "light/375x667/pricing.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "privacy",
+    "file": "light/375x667/privacy.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "signup-plan",
+    "file": "light/375x667/signup-plan.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "signup-step1",
+    "file": "light/375x667/signup-step1.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "suspended-tenant-404",
+    "file": "light/375x667/suspended-tenant-404.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "tenant-cafe",
+    "file": "light/375x667/tenant-cafe.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "tenant-clinic",
+    "file": "light/375x667/tenant-clinic.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "tenant-empty-longname",
+    "file": "light/375x667/tenant-empty-longname.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "terms",
+    "file": "light/375x667/terms.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "use-cases",
+    "file": "light/375x667/use-cases.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "widget-demo",
+    "file": "light/375x667/widget-demo.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "375x667",
+    "name": "widget-legacy-embed",
+    "file": "light/375x667/widget-legacy-embed.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "about",
+    "file": "light/768x1024/about.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-ai-providers",
+    "file": "light/768x1024/admin-ai-providers.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-audit",
+    "file": "light/768x1024/admin-audit.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-card-editor",
+    "file": "light/768x1024/admin-card-editor.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-conversations",
+    "file": "light/768x1024/admin-conversations.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-health",
+    "file": "light/768x1024/admin-health.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-leads",
+    "file": "light/768x1024/admin-leads.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-overview",
+    "file": "light/768x1024/admin-overview.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-payment-detail",
+    "file": "light/768x1024/admin-payment-detail.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-payment-settings",
+    "file": "light/768x1024/admin-payment-settings.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-payments",
+    "file": "light/768x1024/admin-payments.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-plan-editor",
+    "file": "light/768x1024/admin-plan-editor.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-plans",
+    "file": "light/768x1024/admin-plans.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-revenue",
+    "file": "light/768x1024/admin-revenue.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-security",
+    "file": "light/768x1024/admin-security.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-settings",
+    "file": "light/768x1024/admin-settings.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-support",
+    "file": "light/768x1024/admin-support.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-tenants",
+    "file": "light/768x1024/admin-tenants.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-tokens",
+    "file": "light/768x1024/admin-tokens.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "admin-users",
+    "file": "light/768x1024/admin-users.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "channels",
+    "file": "light/768x1024/channels.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "checkout-paid",
+    "file": "light/768x1024/checkout-paid.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "checkout-pending",
+    "file": "light/768x1024/checkout-pending.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "checkout-rejected",
+    "file": "light/768x1024/checkout-rejected.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "checkout-submitted",
+    "file": "light/768x1024/checkout-submitted.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "checkout-unauth",
+    "file": "light/768x1024/checkout-unauth.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "checkout-wrong-tenant",
+    "file": "light/768x1024/checkout-wrong-tenant.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "contact",
+    "file": "light/768x1024/contact.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "faq",
+    "file": "light/768x1024/faq.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "features",
+    "file": "light/768x1024/features.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "guide-article",
+    "file": "light/768x1024/guide-article.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "guides",
+    "file": "light/768x1024/guides.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "home",
+    "file": "light/768x1024/home.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "how-it-works",
+    "file": "light/768x1024/how-it-works.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "login",
+    "file": "light/768x1024/login.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "login-2fa",
+    "file": "light/768x1024/login-2fa.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "login-forgot",
+    "file": "light/768x1024/login-forgot.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "marketplace",
+    "file": "light/768x1024/marketplace.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "not-found",
+    "file": "light/768x1024/not-found.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "operator-dashboard",
+    "file": "light/768x1024/operator-dashboard.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-agent",
+    "file": "light/768x1024/owner-agent.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-analytics",
+    "file": "light/768x1024/owner-analytics.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-billing",
+    "file": "light/768x1024/owner-billing.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-bookings",
+    "file": "light/768x1024/owner-bookings.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-channels",
+    "file": "light/768x1024/owner-channels.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-conversations",
+    "file": "light/768x1024/owner-conversations.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-empty-billing",
+    "file": "light/768x1024/owner-empty-billing.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-empty-knowledge",
+    "file": "light/768x1024/owner-empty-knowledge.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-empty-leads",
+    "file": "light/768x1024/owner-empty-leads.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-empty-overview",
+    "file": "light/768x1024/owner-empty-overview.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-empty-profile",
+    "file": "light/768x1024/owner-empty-profile.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-knowledge",
+    "file": "light/768x1024/owner-knowledge.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-leads",
+    "file": "light/768x1024/owner-leads.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-notifications",
+    "file": "light/768x1024/owner-notifications.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-operators",
+    "file": "light/768x1024/owner-operators.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-overview",
+    "file": "light/768x1024/owner-overview.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-profile",
+    "file": "light/768x1024/owner-profile.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-referral",
+    "file": "light/768x1024/owner-referral.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-security",
+    "file": "light/768x1024/owner-security.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-unanswered",
+    "file": "light/768x1024/owner-unanswered.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "owner-widget",
+    "file": "light/768x1024/owner-widget.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "pricing",
+    "file": "light/768x1024/pricing.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "privacy",
+    "file": "light/768x1024/privacy.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "signup-plan",
+    "file": "light/768x1024/signup-plan.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "signup-step1",
+    "file": "light/768x1024/signup-step1.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "suspended-tenant-404",
+    "file": "light/768x1024/suspended-tenant-404.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "tenant-cafe",
+    "file": "light/768x1024/tenant-cafe.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "tenant-clinic",
+    "file": "light/768x1024/tenant-clinic.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "tenant-empty-longname",
+    "file": "light/768x1024/tenant-empty-longname.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "terms",
+    "file": "light/768x1024/terms.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "use-cases",
+    "file": "light/768x1024/use-cases.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "widget-demo",
+    "file": "light/768x1024/widget-demo.jpg"
+  },
+  {
+    "theme": "light",
+    "viewport": "768x1024",
+    "name": "widget-legacy-embed",
+    "file": "light/768x1024/widget-legacy-embed.jpg"
+  }
+]

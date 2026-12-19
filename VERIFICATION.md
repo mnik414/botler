@@ -27,7 +27,7 @@ Environment: Node v22.23.0, npm 10.9.8, `DATABASE_URL=file:./prisma/ci.db`, stro
 
 After Phase A fixes (`0b44b07`): typecheck PASS, lint PASS (0 errors), unit PASS 31/31 (new redaction + recovery-code tests), build PASS, integration PASS 17/17 (new Phase A test), E2E PASS 9/9 (new legacy-snippet test).
 
-## 2. Targeted finding re-verification (32 findings; all Critical/High + sampled Medium/Low)
+## 2. Targeted finding re-verification (44 findings; all Critical/High + sampled Medium/Low)
 
 Method: read the implementation source AND execute a targeted automated check (unit, integration, E2E, or script output). "Test N" refers to `tests/integration.test.ts` story number.
 
@@ -92,4 +92,34 @@ Method: read the implementation source AND execute a targeted automated check (u
 
 - Lint has 124 pre-existing warnings (unused imports in tests/components), 0 errors.
 - Real external network integrations (live Bale/Telegram/Meta, real LLM, SMTP, Search Console) remain owner-verified steps in `OWNER_ACTIONS.md`.
-- Documentation still uses the old "Butler" spelling in places; addressed in Phase C brand pass.
+- Documentation still used the old "Butler" spelling in places; addressed in Phase C brand pass (remaining occurrences are legacy fixture text/globals noted below).
+
+
+## 5. Final Phase A–E re-verification snapshot (2026-12-19, after Phases B–E)
+
+Re-run on the final `feat/plans-payments-ux-seo` tree (build includes migrations 0001–0007 and all Phase B–E changes):
+
+| Gate | Final result |
+|---|---|
+| `npm run typecheck` | PASS (exit 0) |
+| `npm run lint` | PASS (0 errors, warnings only) |
+| `npm run build` | PASS (standalone production build) |
+| `npm run test` | PASS 34/34 |
+| `npm run test:integration` | PASS 20/20 |
+| `npm run test:redteam` | PASS 5/5 |
+| `npm run test:dev-pdf` | PASS 1/1 (isolated `.next-devpdf` dist dir; works even with a developer `next dev` running) |
+| `npm run test:e2e` | PASS 10/10 |
+| `npm run test:load` | PASS 1/1 |
+| `npm run test:seo` | PASS 4/4 |
+| `npm run test:visual` | PASS 1/1 (light+dark, mobile+desktop, axe serious/critical = 0) |
+| `npm run test:lighthouse` | PASS 9/9 pages within targets (`docs/seo/lighthouse-summary.json`) |
+| `npm run verify:duplication` | PASS |
+| `npm run verify:secrets` | PASS (after staging all files, including new assets/docs) |
+| `npm run audit:deps` | PASS (offline npm audit skipped; local banned-package checks OK) |
+| Fresh temp DB `prisma migrate deploy` + `prisma migrate diff --exit-code` | PASS (0 drift; PostgreSQL schema validates) |
+| Screenshot capture evidence | `docs/ui-review/after/` 444 screenshots, 0 overflow/broken/console/exception after recaptures |
+
+Notes:
+- Legacy identifiers intentionally kept: widget global `window.AIReceptionist`, loader `/widget.js` + old hashed files, Bale webhook URL format, deprecated `Invoice.usdtRate`/`usdtAmount` columns, and the legacy fixture string `Hello Butler PDF 123` used by PDF extraction tests.
+- The local developer SQLite DB used by a pre-existing `next dev -p 3000` process was not migrated during this work; run `npx prisma migrate deploy` against your local `DATABASE_URL` before using `npm run dev` (all migrations were verified on fresh DBs and on copies, never on the original dev DB).
+- Live external integrations (real bank transfer, SMTP, Bale/Telegram/Meta, real LLM, Search Console) require owner credentials and are documented in `OWNER_ACTIONS.md`.

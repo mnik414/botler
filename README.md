@@ -1,4 +1,4 @@
-# Botler (باتلر) — AI Receptionist Platform
+# Botler (باتلر) — منشی هوشمند هوش مصنوعی کسب‌وکارها
 
 A multi-tenant AI receptionist SaaS for businesses: embeddable chat widget, Messenger channels (Telegram, Bale, Instagram, WhatsApp, TikTok), hybrid RAG knowledge base (PDF/DOCX/XLSX/CSV/TXT/URL crawling), lead & booking capture, human handoff with real delivery, manual invoice billing with admin confirmation, and full admin/owner/operator dashboards.
 
@@ -10,7 +10,7 @@ A multi-tenant AI receptionist SaaS for businesses: embeddable chat widget, Mess
 
 ```bash
 cp .env.example .env
-# Set DATABASE_URL, JWT_SECRET (>=32 chars), SECRETS_ENCRYPTION_KEY, NEXT_PUBLIC_BASE_URL
+# Set DATABASE_URL, JWT_SECRET (>=32 chars), SECRETS_ENCRYPTION_KEY, NEXT_PUBLIC_SITE_URL=https://botler.help
 npm install
 npx prisma generate
 npx prisma migrate deploy
@@ -54,7 +54,7 @@ npm run test:load               # concurrent public requests smoke
 | `JWT_SECRET` | yes (prod) | >= 32 chars. Signs session tokens; boot validation fails fast in production. |
 | `SECRETS_ENCRYPTION_KEY` | recommended | AES-256-GCM key for provider API keys / channel credentials / 2FA secrets. Falls back to `JWT_SECRET` (set separately so JWT rotation doesn't lock secrets). |
 | `WIDGET_SIGNING_KEY` | recommended | HMAC key for widget session tokens & PoW challenges. Falls back to `SECRETS_ENCRYPTION_KEY`/`JWT_SECRET`. |
-| `NEXT_PUBLIC_BASE_URL` | yes (prod) | Public origin used for webhooks, e-mail links, canonical metadata. |
+| `NEXT_PUBLIC_SITE_URL` | yes (prod) | Canonical public origin (`https://botler.help`) used for widget snippet host, webhooks, e-mail links, metadata/canonical/OG, sitemap and robots. `NEXT_PUBLIC_BASE_URL` is kept as a legacy alias. |
 | `TRUSTED_PROXY_COUNT` | yes behind proxy | Number of trusted reverse proxies appending to `X-Forwarded-For` (production default 0 → ignores spoofable headers; set 1 behind Caddy/Traefik). `TRUSTED_REAL_IP_HEADER=1` optionally trusts `X-Real-IP` from a trusted proxy. |
 | `REDIS_URL` | optional | Shared rate-limit store for multi-instance deployments (dependency-free RESP client). Memory store used otherwise; critical login/signup limits are DB-durable. |
 | `SMTP_URL` | optional | `smtps://user:pass@smtp.example:465` or `smtp://...:587`. Without it, e-mails go to the `OutboxEmail` table + logs (dev fallback). |
@@ -110,15 +110,22 @@ Single snippet generator: `src/lib/widget-snippet.ts` (used by Dashboard → ن�
 
 Connect flow validates credentials and sets the webhook before marking `connected`; failures stay `needs_action`/`error` with messages visible in UI. Telegram/Bale/Bale docs implementation: Bale `setWebhook` sends only documented `url`; inbound authenticated via an unguessable per-tenant `key` query param plus optional secret header (`BALE_WEBHOOK_SECRET_HEADER=1`). Outbound replies chunk long messages and retry 429/5xx with backoff; failed deliveries retry up to 3 attempts then dead-letter with admin alert. Webhook idempotency is tenant-scoped; retries resend stored reply without re-running the LLM. Periodic channel health checks (also manual in admin Health).
 
-## Billing
+## Plans & billing (DB-driven, card-to-card)
 
-Self-serve checkout creates a pending invoice (tax/cycles in `src/lib/plans.ts`). Payment is manual: admin **پرداخت‌ها** confirms paid/failed/pending with `paymentRef` + `note`, invoice detail/print, audit log, and atomic plan activation (subscription active, renewsAt extended, usage reset only on plan change/new period). Export CSV from owner billing/admin payments. Payment provider field is stored and ready for a future gateway adapter.
+- **Single source of truth**: the `Plan` table. Admin **تعرفه‌ها و پلن‌ها** creates/edits/duplicates/reorders/archives plans with Persian/English names, slug, price in Toman (global display currency Toman/Rial), original price/discount badge, billing period (monthly/quarterly/yearly/custom days), trial flag, visibility/active/self-serve flags, sort order, CTA text, enforced quotas (messages, conversations, voice minutes, tokens, knowledge sources/storage, channels, operators, widget domains, upload size) and capability flags (human handoff, bookings, lead capture, export, custom branding, API access, priority support). Everything (landing, pricing, signup, checkout, dashboard, enforcement, emails) reads the DB; `npm run verify:duplication` fails CI on hard-coded plan data.
+- **Immutable snapshots**: invoice creation stores `planSnapshotJson` (price, period, limits, feature flags). Subscriptions keep their own snapshot until renewal; same-plan renewal extends from current renewal date, upgrades start immediately with a new period/reset usage, downgrades are scheduled for renewal. Admin has an explicit confirmed action to apply a plan's current limits to existing subscribers (audited).
+- **No USDT/Tether**: rate endpoint/UI/conversion logic removed; legacy `usdtRate`/`usdtAmount` columns stay deprecated and old invoices remain readable/confirmable.
+- **Card-to-card checkout**: owner picks a plan → invoice (`pending_payment`, expiry default 48h) → checkout page shows plan summary, exact amount/copy, primary bank card/copy (Luhn-validated, optional IBAN validated), payment instructions and countdown → owner uploads a receipt photo (JPEG/PNG/WebP only, magic-byte + decode validation, max size/dimensions, re-encoded with sharp to WebP stripping EXIF, random filename under `data/receipts/` outside `public/`, SHA-256 duplicate detection across invoices) → status `receipt_submitted` → admin reviews in **پرداخت‌ها** (queue badge, filters/search, detail with receipt zoom/rotate/download, duplicate warning, timeline, audit) → approve (idempotent; concurrent approvals activate/extend once), reject with mandatory reason (owner can re-upload), request new receipt, expire. Unpaid invoices auto-expire through the worker tick. Approval sends in-app notification + outbox/email, resets/updates quotas and provides a printable invoice/receipt.
+- **Payment card settings**: admin **اطلاعات کارت و پرداخت** manages cards, primary card, instructions, expiry hours and receipt max size with masked audit entries. CVV2/expiry/PIN/OTP fields do not exist and are rejected by the API. Backups/restores include the receipts archive.
+- **Recovery & safety**: admin 2FA issues single-use hashed recovery codes; `node scripts/admin-recovery.mjs` can unlock/disable 2FA/reset password for a super_admin with confirmation + audit. Webhook query keys are redacted from structured logs/error sinks.
+- **Legacy aliases**: old widget snippets/global `AIReceptionist`, old hashed loader URLs (`/widget.js`, `/widget-<oldhash>.js`) keep working; brand is Botler/باتلر at `https://botler.help`.
 
 ## Admin & owner features
 
-- Admin: users (create/suspend/restore/role/password reset), businesses with drill-down (knowledge, channels, providers, usage, invoices, jobs, widget installs, alerts), plan change/trial extension/soft-delete/restore, safe 15-min audited impersonation with banner, payments, plans, revenue, tokens, AI providers, global settings (default/embedding provider, trial plan, limits, flags, payment instructions, USDT override, prompts), system health (DB/queue/providers/channels/disk/alerts + manual check), audit log, conversations moderation, support tickets & announcements.
-- Owner: dashboard with live overview/usage warnings, profile edit + logo upload + hours/social, knowledge edit/reindex, bookings UI with status, unanswered questions → FAQ conversion, satisfaction ratings, analytics with accurate trends/channels/date windows, notifications, team/operators with password reset, channels, agent/provider/model/lead settings, billing/invoices export, referral, widget install + install health, security (2FA + sessions).
-- Dedicated public business page at `/<slug>` is server-rendered with per-tenant metadata/OpenGraph/canonical, sitemap/robots, friendly not-found/suspended states.
+- Admin: users (create/suspend/restore/role/password reset), businesses with drill-down (knowledge, channels, providers, usage, invoices, jobs, widget installs, alerts), plan change/trial extension/soft-delete/restore, safe 15-min audited impersonation with banner, **payments review queue** (receipt detail/zoom/duplicate warning/approve/reject/expire/request-receipt), **plans CRUD** with live preview/reorder/archive/duplicate/apply-to-subscribers, **payment card settings**, revenue, tokens, AI providers, global settings (default/embedding provider, trial plan, limits, flags, prompts), system health (DB/queue/providers/channels/disk/alerts + manual check), audit log, conversations moderation, support tickets & announcements.
+- Owner: dashboard with live overview/usage warnings, profile edit + logo upload + hours/social + public-page index/FAQ opt-in toggles, knowledge edit/reindex, bookings UI with status, unanswered questions → FAQ conversion, satisfaction ratings, analytics with accurate trends/channels/date windows, notifications, team/operators with password reset, channels, agent/provider/model/lead settings, billing/plans/checkout/receipts, referral, widget install + install health, security (2FA + recovery codes + sessions).
+- Dedicated public business page at `/<slug>` is server-rendered with per-tenant metadata/OpenGraph/canonical, owner-controlled indexability (default indexable, opt-out), optional FAQ highlights, LocalBusiness/FAQ/Breadcrumb JSON-LD, sitemap/robots and 404 for suspended/deleted tenants.
+- **Marketing/SEO**: server-rendered Persian pages (`/features`, `/how-it-works`, `/pricing` DB-driven, `/channels`, `/use-cases`, `/faq`, `/about`, `/contact`, `/privacy`, `/terms`, `/guides`, `/guides/[slug]`, `/marketplace`), structured data validated by `npm run test:seo`, dynamic OG images (`/api/og` rendered with resvg + Vazirmatn for correct Persian shaping), sitemap/robots, `llms.txt`, `.well-known/security.txt`, brand assets/manifest/favicons, noindex private routes and verified Lighthouse targets. Screenshot-driven UI review evidence lives in `UI_REVIEW.md` and `docs/ui-review/`.
 
 ## Backups & restore
 
@@ -127,14 +134,29 @@ Self-serve checkout creates a pending invoice (tax/cycles in `src/lib/plans.ts`)
 BACKUP_DIR=backups BACKUP_ENCRYPTION_KEY="..." BACKUP_RETENTION_DAYS=14 \
   BACKUP_UPLOAD_CMD='rclone copy "$1" remote:botler-backups/' sh scripts/backup-db.sh
 
-# restore to a target path (creates pre-restore backup if target exists)
-BACKUP_ENCRYPTION_KEY="..." sh scripts/restore-db.sh backups/db-....sqlite.gz.enc /path/to/target.db
+# restore to a target path (creates pre-restore backup if target exists; restores matching receipts archive into [receipts-target-dir])
+BACKUP_ENCRYPTION_KEY="..." sh scripts/restore-db.sh backups/db-....sqlite.gz.enc /path/to/target.db /path/to/receipts
 ```
+Backups include a `receipts-<stamp>.tar.gz` archive of the private receipt image directory (`RECEIPTS_DIR`, default `data/receipts`), optionally encrypted with the same key.
 Restore drill is documented in OWNER_ACTIONS.md (run against a scratch copy and verify `/api/health`).
 
 ## PostgreSQL (optional multi-instance)
 
 See `prisma/postgres/README.md` and `prisma/schema.postgresql.prisma` + `prisma/postgres/0001_init.sql`. For multi-instance: set `REDIS_URL`, run the ingestion worker on at least one instance, and configure `TRUSTED_PROXY_COUNT`.
+
+## Tests & quality gates
+
+```bash
+npm run typecheck && npm run lint && npm run test && npm run build
+npx prisma validate && npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
+npm run verify:duplication && npm run verify:secrets && npm run audit:deps
+npm run test:integration && npm run test:redteam && npm run test:dev-pdf
+npm run test:e2e            # widget hosts + browser checkout/admin approval payment flow
+npm run test:visual         # screenshot/a11y smoke (mobile/desktop, light/dark, axe serious/critical = 0)
+npm run test:seo            # production SEO crawl: metadata/canonical/robots/sitemap/JSON-LD/OG
+npm run test:load
+# optional: npm run test:lighthouse  (requires google-chrome; writes docs/seo/lighthouse-summary.json)
+```
 
 ## Project structure
 
@@ -144,8 +166,8 @@ See `prisma/postgres/README.md` and `prisma/schema.postgresql.prisma` + `prisma/
 | `src/lib/**` | Auth/session, quota, rate-limit store, providers, RAG, crawler, ingestion worker, mailer, logger, alerts, single-source constants (`plans`, `branding`, `widget-snippet`, `tenant-settings`) |
 | `src/proxy.ts` | Security headers, CSP/frame-ancestors, CSRF/Origin checks, request IDs/logging |
 | `src/components/**` | Public site, widget, owner/operator/admin dashboards (Persian RTL, dark mode) |
-| `prisma/**` | SQLite schema/migrations (0001–0005), seed, PostgreSQL schema + init SQL |
-| `tests/**` | Unit/security, integration, red-team, dev-PDF, browser E2E (`tests/e2e/hosts`), load smoke, fixtures |
-| `scripts/**` | backup/restore, secret scan, duplication guard, dependency audit, history-cleaning instructions |
+| `prisma/**` | SQLite schema/migrations (0001–0007), seed catalogue (`seed-data.ts`), PostgreSQL schema + init SQL |
+| `tests/**` | Unit/security, integration, red-team, dev-PDF, browser E2E (`tests/e2e/hosts`), payment browser E2E, visual/a11y, SEO, load smoke, fixtures |
+| `scripts/**` | backup/restore, secret scan, duplication guard, dependency audit, admin-recovery CLI, brand asset generator, UI review capture, Lighthouse audit, history-cleaning instructions |
 
-See `ARCHITECTURE.md`, `DECISIONS.md`, `OWNER_ACTIONS.md`, `REMEDIATION_LOG.md`, and `REMEDIATION_REPORT.md`.
+See `ARCHITECTURE.md`, `DECISIONS.md`, `OWNER_ACTIONS.md`, `VERIFICATION.md`, `UI_REVIEW.md`, `SEO_REPORT.md`, `FINAL_REPORT_2.md`, `REMEDIATION_LOG.md`, and `REMEDIATION_REPORT.md`.

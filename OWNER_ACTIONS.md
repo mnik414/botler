@@ -90,3 +90,69 @@ git push --force --tags <new-empty-remote-url>
 - Default database remains single-instance SQLite; Postgres path provided but not run live in this environment.
 - Online npm audit / OSV scan could not run offline; CI runs offline-tolerant `npm run audit:deps` plus GitHub network `npm audit`.
 - Real third-party network behavior (Bale/Meta/Telegram/TikTok, real LLMs, SMTP) verified only via mocks here.
+
+---
+
+## 3. Actions required after Plans/Payments/Brand/UX/SEO update
+
+Everything below is implemented and verified with tests/mocks; these are the production-side steps only the owner can complete.
+
+### 3.1 Domain, environment and proxy canonicalization (https://botler.help)
+1. Set `NEXT_PUBLIC_SITE_URL=https://botler.help` in production `.env` (primary canonical origin; `NEXT_PUBLIC_BASE_URL` remains only as a legacy alias). Rebuild the app after changing `NEXT_PUBLIC_*` values.
+2. Point DNS for `botler.help` (and optionally `www.botler.help`) to your server/CDN.
+3. Reverse proxy (Caddy/Traefik/nginx) must:
+   - Redirect `http://` → `https://` permanently.
+   - Redirect `www.botler.help` → `https://botler.help` permanently (app-level 308 also handles `www.botler.help`).
+   - Keep `X-Forwarded-For` with the real client as the right-most hop (app also sets `TRUSTED_PROXY_COUNT=1`; do not expose the app port directly).
+   - **Redact webhook query keys from proxy access logs**: the Bale webhook URL contains `?tenantId=...&key=<secret>`; the app redacts this from structured logs/errors, but your proxy must also avoid logging query strings for `/api/channels/webhook/`. Caddy example:
+     ```caddyfile
+     log {
+       output stdout
+       format filter {
+         wrap json
+         fields {
+           request>uri query {
+             delete key
+             delete token
+             delete secret
+           }
+         }
+       }
+     }
+     ```
+     For nginx: use `log_format` with `$uri` (not `$request_uri`) or `map` to strip query strings for webhook paths.
+4. Trailing slashes and uppercase paths are canonicalized by the app (308); no extra proxy rule needed. Optionally cache static assets aggressively at the CDN (all `/brand/*`, `/illustrations/*`, `/channels/*`, `/og/*`, `/fonts/*`, `/_next/static/*`, widget loaders are immutable).
+
+### 3.2 Admin: plans, payment card, SMTP and payments
+1. Sign in as super admin at `https://botler.help/admin` (2FA mandatory on first login).
+2. **Admin → تعرفه‌ها و پلن‌ها**: review the seeded plans and create/edit your real plans manually (price in Toman, billing period monthly/quarterly/yearly/custom days, limits, feature toggles, CTA, ordering, highlighted plan). Prices are not fetched from any exchange rate. Archive (not delete) plans that have subscribers. Use «اعمال روی مشترکان» only when you intentionally want current subscribers to immediately receive new limits (otherwise they keep their purchase snapshot until renewal).
+3. **Admin → اطلاعات کارت و پرداخت**: add at least one active bank card (16-digit card number validated with Luhn, holder name, optional bank/IBAN), mark exactly one as the primary card shown at checkout, enter the payment instructions text, currency label (Toman/Rial display), invoice expiry hours (default 48) and max receipt size (default 5 MB). Never enter CVV2, expiry date, PIN or OTP; the form and API reject those fields.
+4. **Receipt storage**: ensure `RECEIPTS_DIR` (default `data/receipts`) is on persistent storage outside `public/` and included in your backup/restore routine. `scripts/backup-db.sh` now creates `receipts-<stamp>.tar.gz`; `scripts/restore-db.sh <db-backup> <target-db> [receipts-dir]` restores the matching archive.
+5. **Admin → پرداخت‌ها**: review the receipt queue (red badge in the admin nav), open a receipt, approve/reject (mandatory reason)/request new receipt/expire. Approvals are idempotent even if the button is double-clicked. Owners receive in-app notification and email.
+6. **SMTP**: set `SMTP_URL` so approval/rejection and verification/password-reset emails leave the server (otherwise they stay in `OutboxEmail`). Verify by approving a test invoice and receiving the email.
+7. Seed default plans for a fresh database with `npm run db:seed` (uses `prisma/seed-data.ts` only as the initial catalogue; afterwards the DB is the source of truth).
+
+### 3.3 Admin 2FA recovery and lockout recovery
+- When a super admin enrolls 2FA (first login or security tab), 8 single-use recovery codes are shown once; store them offline. Each code can be used once in place of the authenticator code at login.
+- If the authenticator and recovery codes are both lost, run on the server (with a DB backup first):
+  ```bash
+  node scripts/admin-recovery.mjs list
+  node scripts/admin-recovery.mjs unlock admin@example.com
+  node scripts/admin-recovery.mjs disable-2fa admin@example.com --confirm
+  NEW_PASSWORD='<new strong password>' node scripts/admin-recovery.mjs reset-password admin@example.com --confirm
+  ```
+  The CLI writes an AuditLog entry and never prints secrets. After `disable-2fa` the admin can log in and re-enroll a new authenticator (new recovery codes are issued). In an emergency, alternative login is possible by running the CLI directly on the server.
+
+### 3.4 Search Console, analytics and SEO
+1. Deploy with `NEXT_PUBLIC_SITE_URL=https://botler.help`, then verify the property in Google Search Console (and optionally Bing/Yandex). Put the issued verification codes in `GOOGLE_SITE_VERIFICATION`, `BING_SITE_VERIFICATION`, `YANDEX_VERIFICATION` and rebuild.
+2. Submit `https://botler.help/sitemap.xml` in Search Console/Bing; confirm `https://botler.help/robots.txt`, `/llms.txt`, `/.well-known/security.txt` resolve and private routes (`/login`, `/signup`, `/checkout/*`, `/?view=dashboard|admin|operator`, `/api/*`) return `X-Robots-Tag: noindex, nofollow`.
+3. In owner dashboard → پروفایل کسب‌وکار, decide for each tenant whether «اجازه ثبت صفحه عمومی در موتورهای جستجو» is enabled (default enabled) and whether FAQ highlights are shown publicly. Suspended/deleted tenants return 404 and are excluded from the sitemap.
+4. Optional privacy-respecting analytics is OFF by default. Only if desired, set `NEXT_PUBLIC_ANALYTICS_SRC` (e.g. a self-hosted Plausible script URL) and optionally `NEXT_PUBLIC_ANALYTICS_DOMAIN`; no tracking script is loaded when unset.
+5. Real Lighthouse/OG checks after custom domain deployment: you can run `npm run test:lighthouse` locally (requires Chrome) and inspect `docs/seo/lighthouse-summary.json`. Social previews use `/api/og` (dynamic, Persian-shaped with Vazirmatn) and `/og/og-default.png` as static fallback.
+
+### 3.5 Remaining manual verification checklist
+- Real bank transfer flow: create invoice in owner dashboard → pay to the real card → upload a receipt photo → approve as admin → verify plan/quota/email/printable receipt; also test rejection and re-upload.
+- Verify `/api/og` and a tenant page link preview in Telegram/WhatsApp/X (real crawlers).
+- Test the widget snippet on a real WordPress/Wix/Shopify site and confirm the legacy `/widget.js` alias for old installs still loads.
+- Run backup + restore drill including receipts directory on a scratch copy; confirm `/api/health` and admin login.
+- Re-run `npm run test:seo`, `npm run test:visual`, `npm run test:integration`, `npm run test:e2e` after any content/plan changes in production CI.

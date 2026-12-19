@@ -1,0 +1,15 @@
+# Capture logs (production build, demo fixtures)
+## Full pass (after initial fixes; 444 screenshots)
+OVERFLOW tenant-empty-longname light 375x667: +380px
+OVERFLOW tenant-empty-longname dark 375x667: +380px
+OVERFLOW tenant-empty-longname light 768x1024: +2px
+OVERFLOW tenant-empty-longname dark 768x1024: +2px
+capture complete: /tmp/opencode/ui-review/after-full 444 screenshots
+CAPTURE_EXIT=0
+
+## Re-capture: tenant-empty-longname after width/grid fix
+done target tenant-empty-longname
+capture complete: /tmp/opencode/ui-review/after-fix 10 screenshots
+
+## Re-capture: marketing pages after mobile header/hero/FAB fix
+capture complete: /tmp/opencode/ui-review/after-fix-marketing 96 screenshots

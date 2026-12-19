@@ -1,0 +1,183 @@
+[
+  {
+    "name": "home-mobile",
+    "path": "/",
+    "url": "http://127.0.0.1:4493/",
+    "performance": 91,
+    "accessibility": 100,
+    "bestPractices": 100,
+    "seo": 100,
+    "lcpMs": 3311,
+    "cls": 0,
+    "tbtMs": 116,
+    "speedIndexMs": 1330,
+    "failedAudits": [
+      "largest-contentful-paint",
+      "total-blocking-time",
+      "max-potential-fid",
+      "interactive",
+      "valid-source-maps",
+      "bf-cache",
+      "forced-reflow-insight",
+      "lcp-discovery-insight",
+      "network-dependency-tree-insight"
+    ]
+  },
+  {
+    "name": "home-desktop",
+    "path": "/",
+    "url": "http://127.0.0.1:4493/",
+    "performance": 100,
+    "accessibility": 100,
+    "bestPractices": 100,
+    "seo": 100,
+    "lcpMs": 718,
+    "cls": 0,
+    "tbtMs": 0,
+    "speedIndexMs": 256,
+    "failedAudits": [
+      "largest-contentful-paint",
+      "valid-source-maps",
+      "bf-cache",
+      "forced-reflow-insight",
+      "lcp-discovery-insight",
+      "network-dependency-tree-insight"
+    ]
+  },
+  {
+    "name": "pricing-mobile",
+    "path": "/pricing",
+    "url": "http://127.0.0.1:4493/pricing",
+    "performance": 92,
+    "accessibility": 100,
+    "bestPractices": 100,
+    "seo": 100,
+    "lcpMs": 3326,
+    "cls": 0,
+    "tbtMs": 54,
+    "speedIndexMs": 1167,
+    "failedAudits": [
+      "largest-contentful-paint",
+      "max-potential-fid",
+      "interactive",
+      "bf-cache",
+      "network-dependency-tree-insight"
+    ]
+  },
+  {
+    "name": "pricing-desktop",
+    "path": "/pricing",
+    "url": "http://127.0.0.1:4493/pricing",
+    "performance": 100,
+    "accessibility": 100,
+    "bestPractices": 100,
+    "seo": 100,
+    "lcpMs": 731,
+    "cls": 0,
+    "tbtMs": 3,
+    "speedIndexMs": 290,
+    "failedAudits": [
+      "largest-contentful-paint",
+      "bf-cache",
+      "network-dependency-tree-insight"
+    ]
+  },
+  {
+    "name": "features-mobile",
+    "path": "/features",
+    "url": "http://127.0.0.1:4493/features",
+    "performance": 97,
+    "accessibility": 100,
+    "bestPractices": 100,
+    "seo": 100,
+    "lcpMs": 2559,
+    "cls": 0,
+    "tbtMs": 43,
+    "speedIndexMs": 1055,
+    "failedAudits": [
+      "largest-contentful-paint",
+      "max-potential-fid",
+      "interactive",
+      "bf-cache",
+      "network-dependency-tree-insight"
+    ]
+  },
+  {
+    "name": "features-desktop",
+    "path": "/features",
+    "url": "http://127.0.0.1:4493/features",
+    "performance": 100,
+    "accessibility": 100,
+    "bestPractices": 100,
+    "seo": 100,
+    "lcpMs": 677,
+    "cls": 0,
+    "tbtMs": 0,
+    "speedIndexMs": 251,
+    "failedAudits": [
+      "largest-contentful-paint",
+      "bf-cache",
+      "network-dependency-tree-insight"
+    ]
+  },
+  {
+    "name": "faq-mobile",
+    "path": "/faq",
+    "url": "http://127.0.0.1:4493/faq",
+    "performance": 94,
+    "accessibility": 100,
+    "bestPractices": 100,
+    "seo": 100,
+    "lcpMs": 3159,
+    "cls": 0,
+    "tbtMs": 48,
+    "speedIndexMs": 1050,
+    "failedAudits": [
+      "largest-contentful-paint",
+      "max-potential-fid",
+      "interactive",
+      "bf-cache",
+      "network-dependency-tree-insight"
+    ]
+  },
+  {
+    "name": "guide-mobile",
+    "path": "/guides/add-ai-chatbot-to-website",
+    "url": "http://127.0.0.1:4493/guides/add-ai-chatbot-to-website",
+    "performance": 94,
+    "accessibility": 100,
+    "bestPractices": 100,
+    "seo": 100,
+    "lcpMs": 3136,
+    "cls": 0,
+    "tbtMs": 51,
+    "speedIndexMs": 1112,
+    "failedAudits": [
+      "largest-contentful-paint",
+      "max-potential-fid",
+      "interactive",
+      "bf-cache",
+      "network-dependency-tree-insight"
+    ]
+  },
+  {
+    "name": "tenant-mobile",
+    "path": "/demo-cafe",
+    "url": "http://127.0.0.1:4493/demo-cafe",
+    "performance": 93,
+    "accessibility": 100,
+    "bestPractices": 100,
+    "seo": 100,
+    "lcpMs": 3230,
+    "cls": 0,
+    "tbtMs": 46,
+    "speedIndexMs": 1040,
+    "failedAudits": [
+      "largest-contentful-paint",
+      "max-potential-fid",
+      "interactive",
+      "bf-cache",
+      "network-dependency-tree-insight"
+    ]
+  }
+]
