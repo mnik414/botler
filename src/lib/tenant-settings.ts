@@ -128,14 +128,16 @@ export function platformHost(req: Request): string {
 }
 
 export function frameAncestorsForDomains(domains: string[]): string {
-  if (!domains.length) return "*";
+  // `*` only matches network schemes (http/https/ws/wss); local test pages opened
+  // via file:// need an explicit file: source or Chrome blocks the iframe.
+  if (!domains.length) return "* file:";
   const list: string[] = ["'self'"];
   for (const d of domains) {
     if (d.startsWith("*.")) {
       const base = d.slice(2);
-      list.push(`https://${base}`, `https://*.${base}`);
+      list.push(`https://${base}`, `https://*.${base}`, `http://${base}`, `http://*.${base}`);
     } else {
-      list.push(`https://${d}`, `https://www.${d}`);
+      list.push(`https://${d}`, `https://www.${d}`, `http://${d}`, `http://www.${d}`);
     }
   }
   return list.join(" ");

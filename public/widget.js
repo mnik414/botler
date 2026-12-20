@@ -1,11 +1,11 @@
-/*! Botler Widget Loader v2.1.0 — tiny launcher, lazy iframe, Shadow DOM isolation */
+/*! Botler Widget Loader v2.1.1 — tiny launcher, lazy iframe, Shadow DOM isolation */
 (function (w, d) {
   "use strict";
-  var VERSION = "2.1.0";
+  var VERSION = "2.1.1";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
-  var state = { tenantId: null, accentColor: "#10b981", position: "left", bubbleText: "", logoUrl: "", loaded: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null, base: "" };
+  var state = { tenantId: null, accentColor: "#10b981", position: "left", bubbleText: "", logoUrl: "", loaded: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null, base: "", waitingForBody: false, pendingOpen: false };
 
   function detectBase() {
     var scripts = d.getElementsByTagName("script");
@@ -25,6 +25,17 @@
 
   function build() {
     if (!state.tenantId || state.loaded) return;
+    // Snippets placed in <head> can run before <body> exists (async/defer, GTM,
+    // WPCode header mode). Defer building until the DOM is ready.
+    if (!d.body) {
+      if (!state.waitingForBody) {
+        state.waitingForBody = true;
+        var retry = function () { state.waitingForBody = false; build(); };
+        if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", retry, { once: true });
+        else setTimeout(retry, 0);
+      }
+      return;
+    }
     state.loaded = true;
     state.base = detectBase();
     var host = d.createElement("div");
@@ -75,6 +86,7 @@
     shadow.appendChild(launcher);
     state.launcher = launcher;
     d.body.appendChild(host);
+    if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
 
     // Record install health (best effort, non-blocking).
     try {
@@ -102,6 +114,7 @@
   }
 
   function setOpen(open) {
+    if (!state.host) { state.pendingOpen = open; return; }
     if (open) ensurePanel();
     state.open = open;
     if (state.panel) state.panel.classList.toggle("open", open);
@@ -117,8 +130,8 @@
 
   function applyConfig(opts) {
     if (!opts || typeof opts !== "object") return;
-    if (opts.__open) { if (state.loaded) setOpen(true); return; }
-    if (opts.__close) { if (state.loaded) setOpen(false); return; }
+    if (opts.__open) { if (state.loaded) setOpen(true); else state.pendingOpen = true; return; }
+    if (opts.__close) { state.pendingOpen = false; if (state.loaded) setOpen(false); return; }
     if (opts.tenantId) state.tenantId = String(opts.tenantId);
     if (opts.accentColor) state.accentColor = safeColor(opts.accentColor);
     if (opts.position === "left" || opts.position === "right") state.position = opts.position;

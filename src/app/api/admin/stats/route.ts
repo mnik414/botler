@@ -10,13 +10,14 @@ export async function GET(req: Request) {
     const auth = await requireRole(req, ["super_admin"]);
     if (isResponse(auth)) return auth;
     const since30 = new Date(Date.now() - 30 * 86400000);
-    const [tenants, plans, users, conversations, leads, tokensByTenant, tokenAgg, invoices, revenueAgg, internalLeads, recentConversations, unanswered] = await Promise.all([
+    const [tenants, plans, users, conversations, leads, tokensByTenant, tokensByModel, tokenAgg, invoices, revenueAgg, internalLeads, recentConversations, unanswered] = await Promise.all([
       db.tenant.findMany({ include: { plan: true, subscription: true } }),
       db.plan.findMany(),
       db.user.count({ where: { deletedAt: null } }),
       db.conversation.count(),
       db.lead.count(),
       db.tokenUsageLog.groupBy({ by: ["tenantId"], _sum: { tokens: true } }),
+      db.tokenUsageLog.groupBy({ by: ["model"], _sum: { tokens: true }, _count: { _all: true } }),
       db.tokenUsageLog.aggregate({ _sum: { tokens: true } }),
       db.invoice.findMany({ where: { status: "paid", createdAt: { gte: since30 } }, select: { amount: true, createdAt: true } }),
       db.invoice.aggregate({ where: { status: "paid" }, _sum: { amount: true } }),
@@ -82,10 +83,28 @@ export async function GET(req: Request) {
       plans: byPlan,
       topTenants,
       revenueTrend: last30,
-      tokenUsageByTenant: liveTenants
-        .map((t) => ({ id: t.id, name: t.name, tokens: tokensMap.get(t.id) || 0 }))
+      // Token usage includes every non-deleted tenant (including the platform's
+      // own assistant) so the breakdown is consistent with kpis.totalTokens.
+      tokenUsageByTenant: enriched
+        .filter((t) => t.effectiveStatus !== "deleted")
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          slug: t.slug,
+          plan: t.plan?.name || null,
+          isPlatform: t.slug === BOTLER_TENANT_SLUG,
+          tokens: tokensMap.get(t.id) || 0,
+        }))
         .sort((a, b) => b.tokens - a.tokens)
         .slice(0, 10),
+      tokenUsageByModel: tokensByModel
+        .map((m) => ({
+          model: m.model || "unknown",
+          tokens: m._sum.tokens || 0,
+          requests: m._count?._all || 0,
+        }))
+        .sort((a, b) => b.tokens - a.tokens)
+        .slice(0, 8),
     });
   } catch (e) {
     return handleRouteError(e, "admin/stats");

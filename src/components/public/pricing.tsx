@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "@/store/app-store";
 import { api, type Plan } from "@/lib/api-client";
 import { toFa, formatNumber } from "@/lib/format";
-import { formatCurrencyAmount, BILLING_PERIOD_LABELS, FEATURE_FLAG_LABELS } from "@/lib/plans";
+import { formatCurrencyAmount, formatPlanLimit, planLimitKind, BILLING_PERIOD_LABELS, FEATURE_FLAG_LABELS } from "@/lib/plans";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -101,11 +101,17 @@ export function PricingPage() {
                     {starting === plan.id ? "در حال صدور فاکتور…" : !plan.selfServe ? "تماس با فروش" : (plan.ctaText || "انتخاب پلن")}
                   </Button>
                   <div className="grid grid-cols-2 gap-1.5">
-                    <div className="flex flex-col items-center justify-center gap-0.5 bg-muted/60 rounded-md py-2 px-1 text-center"><MessageSquare className="size-3.5 text-primary" /><div className="text-[11px] font-semibold">{plan.messageLimit <= 0 ? "نامحدود" : formatNumber(plan.messageLimit)}</div><div className="text-[9px] text-muted-foreground">پیام/ماه</div></div>
-                    <div className="flex flex-col items-center justify-center gap-0.5 bg-muted/60 rounded-md py-2 px-1 text-center"><Bot className="size-3.5 text-primary" /><div className="text-[11px] font-semibold">{plan.conversationLimit <= 0 ? "نامحدود" : formatNumber(plan.conversationLimit)}</div><div className="text-[9px] text-muted-foreground">گفتگو/ماه</div></div>
-                    <div className="flex flex-col items-center justify-center gap-0.5 bg-muted/60 rounded-md py-2 px-1 text-center"><Database className="size-3.5 text-primary" /><div className="text-[11px] font-semibold">{plan.knowledgeItemsLimit === -1 ? "نامحدود" : formatNumber(plan.knowledgeItemsLimit ?? -1)}</div><div className="text-[9px] text-muted-foreground">منبع دانش</div></div>
-                    <div className="flex flex-col items-center justify-center gap-0.5 bg-muted/60 rounded-md py-2 px-1 text-center"><Cpu className="size-3.5 text-primary" /><div className="text-[11px] font-semibold">{plan.tokenLimit <= 0 ? "نامحدود" : formatNumber(plan.tokenLimit)}</div><div className="text-[9px] text-muted-foreground">توکن/ماه</div></div>
-                    {plan.voiceMinutes > 0 && <div className="flex flex-col items-center justify-center gap-0.5 bg-muted/60 rounded-md py-2 px-1 text-center col-span-2"><div className="text-[11px] font-semibold">{formatNumber(plan.voiceMinutes)} دقیقه صوتی</div></div>}
+                    <div className="flex flex-col items-center justify-center gap-0.5 bg-muted/60 rounded-md py-2 px-1 text-center"><MessageSquare className="size-3.5 text-primary" /><div className="text-[11px] font-semibold">{formatPlanLimit(plan.messageLimit)}</div><div className="text-[9px] text-muted-foreground">پیام/ماه</div></div>
+                    <div className="flex flex-col items-center justify-center gap-0.5 bg-muted/60 rounded-md py-2 px-1 text-center"><Bot className="size-3.5 text-primary" /><div className="text-[11px] font-semibold">{formatPlanLimit(plan.conversationLimit)}</div><div className="text-[9px] text-muted-foreground">گفتگو/ماه</div></div>
+                    <div className="flex flex-col items-center justify-center gap-0.5 bg-muted/60 rounded-md py-2 px-1 text-center"><Database className="size-3.5 text-primary" /><div className="text-[11px] font-semibold">{formatPlanLimit(plan.knowledgeItemsLimit)}</div><div className="text-[9px] text-muted-foreground">منبع دانش</div></div>
+                    <div className="flex flex-col items-center justify-center gap-0.5 bg-muted/60 rounded-md py-2 px-1 text-center"><Cpu className="size-3.5 text-primary" /><div className="text-[11px] font-semibold">{formatPlanLimit(plan.tokenLimit)}</div><div className="text-[9px] text-muted-foreground">توکن/ماه</div></div>
+                    {planLimitKind(plan.voiceMinutes) !== "disabled" && planLimitKind(plan.voiceMinutes) !== "missing" && (
+                      <div className="flex flex-col items-center justify-center gap-0.5 bg-muted/60 rounded-md py-2 px-1 text-center col-span-2">
+                        <div className="text-[11px] font-semibold">
+                          {planLimitKind(plan.voiceMinutes) === "unlimited" ? "دقیقه صوتی نامحدود" : `${formatNumber(plan.voiceMinutes)} دقیقه صوتی`}
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="border-t pt-3 mt-1">
                     <div className="text-xs font-semibold text-muted-foreground mb-2">امکانات</div>

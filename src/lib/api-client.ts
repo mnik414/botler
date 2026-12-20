@@ -204,7 +204,8 @@ export interface AdminStats {
   plans: { plan: string; code: string; count: number; revenue: number }[];
   topTenants: { id: string; name: string; slug: string; plan: string; status: string; createdAt: string; mrr: number; tokens: number }[];
   revenueTrend: { date: string; revenue: number; conversations: number }[];
-  tokenUsageByTenant: { id: string; name: string; tokens: number }[];
+  tokenUsageByTenant: { id: string; name: string; slug?: string; plan?: string | null; isPlatform?: boolean; tokens: number }[];
+  tokenUsageByModel?: { model: string; tokens: number; requests: number }[];
 }
 
 export interface ChatResponse {

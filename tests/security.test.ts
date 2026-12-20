@@ -14,7 +14,8 @@ import { chunkText } from "../src/lib/channel-adapters";
 import { extractXlsx } from "../src/lib/xlsx-reader";
 import { validateZipPackage } from "../src/lib/zip";
 import { parseJsonLimited, readBodyLimited, HttpError } from "../src/lib/http";
-import { TAX_RATE, parsePlanSnapshot, planToSnapshot, computePeriod, addPeriod, formatCurrencyAmount, parseFeatureFlagsRaw } from "../src/lib/plans";
+import { TAX_RATE, parsePlanSnapshot, planToSnapshot, computePeriod, addPeriod, formatCurrencyAmount, parseFeatureFlagsRaw, planLimitKind, formatPlanLimit } from "../src/lib/plans";
+import { normalizePlanInput } from "../src/lib/plan-admin";
 import { luhnValid, ibanValid, findForbiddenCardKeys, maskCardNumber, formatCardNumberFa, normalizeCardNumber, formatIbanFa } from "../src/lib/payment-cards";
 import { processReceiptImage, ReceiptError, detectImageMime } from "../src/lib/receipts";
 import sharp from "sharp";
@@ -112,7 +113,8 @@ test("domain allow-list normalization and matching", () => {
   assert.equal(hostAllowed("evil-myshop.com", ["*.myshop.com"]), false);
   assert.equal(hostAllowed("anything.com", []), true, "unrestricted legacy mode");
   assert.ok(frameAncestorsForDomains(["example.com"]).includes("https://example.com"));
-  assert.equal(frameAncestorsForDomains([]), "*");
+  assert.ok(frameAncestorsForDomains(["example.com"]).includes("http://example.com"));
+  assert.equal(frameAncestorsForDomains([]), "* file:");
 });
 
 test("proof-of-work challenge verifies only with valid nonce", () => {
@@ -288,6 +290,20 @@ test("plans: snapshot round-trip, credentials parsing, period math and currency 
   assert.equal(addPeriod(new Date("2026-01-15T00:00:00.000Z"), "monthly").toISOString().slice(0, 10), "2026-02-15");
   assert.equal(formatCurrencyAmount(1234000, "toman"), "۱٬۲۳۴٬۰۰۰ تومان");
   assert.equal(formatCurrencyAmount(1234000, "rial"), "۱۲٬۳۴۰٬۰۰۰ ریال");
+  // Unified limit semantics: -1 = unlimited, 0 = disabled, positive = cap
+  assert.equal(planLimitKind(-1), "unlimited");
+  assert.equal(planLimitKind(0), "disabled");
+  assert.equal(planLimitKind(50), "limited");
+  assert.equal(formatPlanLimit(-1), "نامحدود");
+  assert.equal(formatPlanLimit(0), "غیرفعال");
+  assert.match(formatPlanLimit(1200), /۱٬۲۰۰/);
+  // Explicit false feature flags and zero limits survive normalization
+  const norm = normalizePlanInput({ featureFlags: { leadCapture: false, humanHandoff: true }, voiceMinutes: 0, messageLimit: -1 }, true);
+  assert.ok(norm.data);
+  assert.equal(JSON.parse(norm.data!.featureFlagsJson!).leadCapture, false);
+  assert.equal(JSON.parse(norm.data!.featureFlagsJson!).humanHandoff, true);
+  assert.equal(norm.data!.voiceMinutes, 0);
+  assert.equal(norm.data!.messageLimit, -1);
 });
 
 test("receipt image processing: accepts PNG/JPEG/WebP, re-encodes clean WebP, rejects SVG/HTML/PDF/oversize/corrupt", async () => {

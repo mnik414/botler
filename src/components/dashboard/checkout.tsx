@@ -2,7 +2,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { api, csrfHeader } from "@/lib/api-client";
-import { formatCurrencyAmount } from "@/lib/plans";
+import { formatCurrencyAmount, formatPlanLimit } from "@/lib/plans";
 import { formatCardNumberFa, formatIbanFa } from "@/lib/payment-cards";
 import { formatDate, toFa, toEn } from "@/lib/format";
 import { BotlerLogo } from "@/components/brand/botler-logo";
@@ -305,9 +305,9 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
                 </div>
                 {snap && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
-                    <div className="rounded-lg bg-muted/50 p-2 text-center"><div className="font-semibold">{toFa(snap.messageLimit) === "۰" ? "نامحدود" : toFa(snap.messageLimit)}</div><div className="text-muted-foreground">پیام / ماه</div></div>
-                    <div className="rounded-lg bg-muted/50 p-2 text-center"><div className="font-semibold">{toFa(snap.conversationLimit) === "۰" ? "نامحدود" : toFa(snap.conversationLimit)}</div><div className="text-muted-foreground">گفتگو / ماه</div></div>
-                    <div className="rounded-lg bg-muted/50 p-2 text-center"><div className="font-semibold">{snap.knowledgeItemsLimit === -1 ? "نامحدود" : toFa(snap.knowledgeItemsLimit)}</div><div className="text-muted-foreground">منبع دانش</div></div>
+                    <div className="rounded-lg bg-muted/50 p-2 text-center"><div className="font-semibold">{formatPlanLimit(snap.messageLimit)}</div><div className="text-muted-foreground">پیام / ماه</div></div>
+                    <div className="rounded-lg bg-muted/50 p-2 text-center"><div className="font-semibold">{formatPlanLimit(snap.conversationLimit)}</div><div className="text-muted-foreground">گفتگو / ماه</div></div>
+                    <div className="rounded-lg bg-muted/50 p-2 text-center"><div className="font-semibold">{formatPlanLimit(snap.knowledgeItemsLimit)}</div><div className="text-muted-foreground">منبع دانش</div></div>
                   </div>
                 )}
               </CardContent>

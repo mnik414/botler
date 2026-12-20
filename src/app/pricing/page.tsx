@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getPlatformSettings } from "@/lib/config";
-import { planToSnapshot, formatCurrencyAmount, BILLING_PERIOD_LABELS, FEATURE_FLAG_LABELS, type PlanSnapshot } from "@/lib/plans";
+import { planToSnapshot, formatCurrencyAmount, formatPlanLimit, BILLING_PERIOD_LABELS, FEATURE_FLAG_LABELS, type PlanSnapshot } from "@/lib/plans";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { PageHero, CtaBand } from "@/components/marketing/cta-band";
 import { JsonLd } from "@/components/marketing/json-ld";
@@ -115,10 +115,10 @@ export default async function PricingPage() {
                     </Link>
                   )}
                   <div className="grid grid-cols-2 gap-1.5">
-                    <div className="rounded-lg bg-muted/60 p-2 text-center"><MessageSquare className="size-4 text-primary mx-auto mb-1" /><div className="text-xs font-semibold">{plan.messageLimit <= 0 ? "نامحدود" : plan.messageLimit.toLocaleString("fa-IR")}</div><div className="text-[10px] text-muted-foreground">پیام در ماه</div></div>
-                    <div className="rounded-lg bg-muted/60 p-2 text-center"><Bot className="size-4 text-primary mx-auto mb-1" /><div className="text-xs font-semibold">{plan.conversationLimit <= 0 ? "نامحدود" : plan.conversationLimit.toLocaleString("fa-IR")}</div><div className="text-[10px] text-muted-foreground">گفتگو در ماه</div></div>
-                    <div className="rounded-lg bg-muted/60 p-2 text-center"><Database className="size-3.5 text-primary mx-auto mb-1" /><div className="text-xs font-semibold">{plan.knowledgeItemsLimit === -1 ? "نامحدود" : plan.knowledgeItemsLimit.toLocaleString("fa-IR")}</div><div className="text-[10px] text-muted-foreground">منبع دانش</div></div>
-                    <div className="rounded-lg bg-muted/60 p-2 text-center"><Cpu className="size-4 text-primary mx-auto mb-1" /><div className="text-xs font-semibold">{plan.tokenLimit <= 0 ? "نامحدود" : plan.tokenLimit.toLocaleString("fa-IR")}</div><div className="text-[10px] text-muted-foreground">توکن ماهانه</div></div>
+                    <div className="rounded-lg bg-muted/60 p-2 text-center"><MessageSquare className="size-4 text-primary mx-auto mb-1" /><div className="text-xs font-semibold">{formatPlanLimit(plan.messageLimit)}</div><div className="text-[10px] text-muted-foreground">پیام در ماه</div></div>
+                    <div className="rounded-lg bg-muted/60 p-2 text-center"><Bot className="size-4 text-primary mx-auto mb-1" /><div className="text-xs font-semibold">{formatPlanLimit(plan.conversationLimit)}</div><div className="text-[10px] text-muted-foreground">گفتگو در ماه</div></div>
+                    <div className="rounded-lg bg-muted/60 p-2 text-center"><Database className="size-3.5 text-primary mx-auto mb-1" /><div className="text-xs font-semibold">{formatPlanLimit(plan.knowledgeItemsLimit)}</div><div className="text-[10px] text-muted-foreground">منبع دانش</div></div>
+                    <div className="rounded-lg bg-muted/60 p-2 text-center"><Cpu className="size-4 text-primary mx-auto mb-1" /><div className="text-xs font-semibold">{formatPlanLimit(plan.tokenLimit)}</div><div className="text-[10px] text-muted-foreground">توکن ماهانه</div></div>
                   </div>
                   <div className="border-t pt-3 mt-1 flex-1">
                     <div className="text-xs font-semibold text-muted-foreground mb-2">امکانات این پلن</div>

@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { api, type Plan } from "@/lib/api-client";
 import { toFa, formatNumber, formatDate } from "@/lib/format";
-import { formatCurrencyAmount, FEATURE_FLAG_LABELS, BILLING_PERIOD_LABELS } from "@/lib/plans";
+import { formatCurrencyAmount, formatPlanLimit, planLimitKind, FEATURE_FLAG_LABELS, BILLING_PERIOD_LABELS } from "@/lib/plans";
 import { toast } from "sonner";
 import { SectionCard, LoadingBlock, ErrorBlock, useAsync, KpiCard, pct } from "./shared";
 
@@ -49,11 +49,12 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
   const currentPlanId = subscription?.planId || tenant.planId;
 
   const usage = subscription ? [
-    { label: "پیام", used: subscription.messageUsage, limit: entitlements?.messageLimit || 0 },
-    { label: "گفتگو", used: subscription.conversationUsage, limit: entitlements?.conversationLimit || 0 },
-    { label: "دقیقه صوتی", used: subscription.voiceUsage, limit: entitlements?.voiceMinutes || 0 },
-    { label: "توکن", used: subscription.tokenUsage, limit: entitlements?.tokenLimit || 0 },
+    { label: "پیام", used: subscription.messageUsage, limit: entitlements?.messageLimit ?? 0 },
+    { label: "گفتگو", used: subscription.conversationUsage, limit: entitlements?.conversationLimit ?? 0 },
+    { label: "دقیقه صوتی", used: subscription.voiceUsage, limit: entitlements?.voiceMinutes ?? 0 },
+    { label: "توکن", used: subscription.tokenUsage, limit: entitlements?.tokenLimit ?? 0 },
   ] : [];
+  const tokenLimitKind = planLimitKind(entitlements?.tokenLimit);
 
   const overWarnings = usage.filter((u) => u.limit > 0 && pct(u.used, u.limit) >= 80);
 
@@ -117,16 +118,20 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
         <SectionCard title="مصرف این دوره" description="نسبت به سقف پلن (بر اساس snapshot زمان خرید)" className="lg:col-span-2">
           <div className="grid sm:grid-cols-2 gap-4">
             {usage.map((u) => {
-              const p = u.limit > 0 ? pct(u.used, u.limit) : 0;
-              const unlimited = u.limit <= 0;
+              const kind = planLimitKind(u.limit);
+              const unlimited = kind === "unlimited";
+              const disabled = kind === "disabled";
+              const p = kind === "limited" ? pct(u.used, u.limit) : 0;
               return (
-                <div key={u.label}>
+                <div key={u.label} className={disabled ? "opacity-70" : ""}>
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <span className="text-muted-foreground">{u.label}</span>
-                    <span className="tabular-nums font-medium">{formatNumber(u.used)} / {unlimited ? "نامحدود" : formatNumber(u.limit)}</span>
+                    <span className="tabular-nums font-medium">{formatNumber(u.used)} / {unlimited ? "نامحدود" : disabled ? "غیرفعال" : formatNumber(u.limit)}</span>
                   </div>
-                  <Progress value={unlimited ? 0 : p} className="h-2" />
-                  <div className="text-[10px] text-muted-foreground mt-0.5">{unlimited ? "بدون سقف" : `${toFa(p)}٪ استفاده`}</div>
+                  <Progress value={kind === "limited" ? p : 0} className="h-2" />
+                  <div className="text-[10px] text-muted-foreground mt-0.5">
+                    {disabled ? "در پلن فعلی فعال نیست" : unlimited ? "بدون سقف" : `${toFa(p)}٪ استفاده`}
+                  </div>
                 </div>
               );
             })}
@@ -136,7 +141,7 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <KpiCard icon={Coins} label="توکن دوره جاری" value={formatNumber(subscription?.tokenUsage || 0)} hint={`از سقف ${(entitlements?.tokenLimit || 0) <= 0 ? "نامحدود" : formatNumber(entitlements?.tokenLimit || 0)}`} />
+        <KpiCard icon={Coins} label="توکن دوره جاری" value={formatNumber(subscription?.tokenUsage || 0)} hint={tokenLimitKind === "unlimited" ? "بدون سقف (نامحدود)" : tokenLimitKind === "disabled" ? "در پلن فعلی غیرفعال است" : `از سقف ${formatNumber(entitlements?.tokenLimit)}`} />
         <KpiCard icon={Zap} label="تعداد فاکتورها" value={formatNumber(invoices.length)} hint={`${toFa(invoices.filter((i) => i.status === "pending_payment" || i.status === "pending").length)} در انتظار پرداخت`} accent="#f59e0b" />
         <KpiCard icon={Calendar} label="روزهای باقی‌مانده" value={subscription?.renewsAt ? toFa(Math.max(0, Math.ceil((new Date(subscription.renewsAt).getTime() - Date.now()) / 86400000))) : "—"} hint="تا تمدید دوره" accent="#06b6d4" />
       </div>
@@ -166,9 +171,9 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
                     </div>
                   </div>
                   <div className="space-y-1 text-[11px] text-muted-foreground min-h-[74px]">
-                    <div className="flex items-center gap-1.5"><Check className="size-3 text-emerald-500 shrink-0" /> {(p.messageLimit || 0) <= 0 ? "پیام نامحدود" : `${formatNumber(p.messageLimit)} پیام`}</div>
-                    <div className="flex items-center gap-1.5"><Check className="size-3 text-emerald-500 shrink-0" /> {(p.conversationLimit || 0) <= 0 ? "گفتگوی نامحدود" : `${formatNumber(p.conversationLimit)} گفتگو`}</div>
-                    <div className="flex items-center gap-1.5"><Check className="size-3 text-emerald-500 shrink-0" /> {p.knowledgeItemsLimit === -1 ? "منابع دانش نامحدود" : `${formatNumber(p.knowledgeItemsLimit ?? -1)} منبع دانش`}</div>
+                    <div className="flex items-center gap-1.5"><Check className="size-3 text-emerald-500 shrink-0" /> {planLimitKind(p.messageLimit) === "limited" ? `${formatNumber(p.messageLimit)} پیام` : `پیام: ${formatPlanLimit(p.messageLimit)}`}</div>
+                    <div className="flex items-center gap-1.5"><Check className="size-3 text-emerald-500 shrink-0" /> {planLimitKind(p.conversationLimit) === "limited" ? `${formatNumber(p.conversationLimit)} گفتگو` : `گفتگو: ${formatPlanLimit(p.conversationLimit)}`}</div>
+                    <div className="flex items-center gap-1.5"><Check className="size-3 text-emerald-500 shrink-0" /> {planLimitKind(p.knowledgeItemsLimit) === "limited" ? `${formatPlanLimit(p.knowledgeItemsLimit)} منبع دانش` : `منابع دانش: ${formatPlanLimit(p.knowledgeItemsLimit)}`}</div>
                     {p.features.slice(0, 2).map((f, idx) => <div key={idx} className="flex items-start gap-1.5"><Check className="size-3 text-emerald-500 shrink-0 mt-0.5" /> <span>{f}</span></div>)}
                   </div>
                   <div className="flex flex-wrap gap-1">

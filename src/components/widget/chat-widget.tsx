@@ -558,7 +558,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     </div>
   );
 
-  if (variant === "panel") return <div className="h-full" style={{ height: "100dvh" }}>{panel}</div>;
+  if (variant === "panel") return <div className="h-full w-full min-h-0">{panel}</div>;
 
   return (
     <>

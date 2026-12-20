@@ -87,20 +87,39 @@ export async function checkQuota(tenantId: string): Promise<QuotaResult> {
   return checkLimits(snap, sub);
 }
 
+function checkLimit(
+  limit: number,
+  used: number,
+  opts: { zeroReason: string; exceededReason: string; code: string }
+): QuotaResult | null {
+  if (limit < 0) return null; // -1 = unlimited
+  if (limit === 0) return { ok: false, reason: opts.zeroReason, code: opts.code };
+  if (used >= limit) return { ok: false, reason: opts.exceededReason, code: opts.code };
+  return null;
+}
+
 function checkLimits(plan: PlanSnapshot | null, sub: any): QuotaResult {
   if (!plan) return { ok: true };
-  if (plan.messageLimit > 0 && sub.messageUsage >= plan.messageLimit) {
-    return { ok: false, reason: "سهمیه پیام ماهانه پلن شما به پایان رسیده است", code: "QUOTA_MESSAGES" };
-  }
-  if (plan.tokenLimit > 0 && sub.tokenUsage >= plan.tokenLimit) {
-    return { ok: false, reason: "سهمیه توکن ماهانه پلن شما به پایان رسیده است", code: "QUOTA_TOKENS" };
-  }
-  if (plan.conversationLimit > 0 && sub.conversationUsage >= plan.conversationLimit) {
-    return { ok: false, reason: "سهمیه گفتگوی ماهانه پلن شما به پایان رسیده است", code: "QUOTA_CONVERSATIONS" };
-  }
-  if (plan.voiceMinutes > 0 && sub.voiceUsage >= plan.voiceMinutes) {
-    return { ok: false, reason: "سهمیه دقیقه صوتی ماهانه پلن شما به پایان رسیده است", code: "QUOTA_VOICE" };
-  }
+  const messageErr = checkLimit(plan.messageLimit, sub.messageUsage, {
+    zeroReason: "سهمیه پیام ماهانه پلن شما ۰ است؛ ارسال پیام در این پلن فعال نیست.",
+    exceededReason: "سهمیه پیام ماهانه پلن شما به پایان رسیده است",
+    code: "QUOTA_MESSAGES",
+  });
+  if (messageErr) return messageErr;
+  const tokenErr = checkLimit(plan.tokenLimit, sub.tokenUsage, {
+    zeroReason: "سهمیه توکن ماهانه پلن شما ۰ است؛ پاسخ‌گویی هوشمند در این پلن فعال نیست.",
+    exceededReason: "سهمیه توکن ماهانه پلن شما به پایان رسیده است",
+    code: "QUOTA_TOKENS",
+  });
+  if (tokenErr) return tokenErr;
+  const convErr = checkLimit(plan.conversationLimit, sub.conversationUsage, {
+    zeroReason: "سهمیه گفتگوی ماهانه پلن شما ۰ است؛ شروع گفتگو در این پلن فعال نیست.",
+    exceededReason: "سهمیه گفتگوی ماهانه پلن شما به پایان رسیده است",
+    code: "QUOTA_CONVERSATIONS",
+  });
+  if (convErr) return convErr;
+  // Voice minutes are enforced by voice-specific flows, not text chat. A plan
+  // with voiceMinutes=0 has voice disabled while text chat keeps working.
   return { ok: true };
 }
 
@@ -118,7 +137,8 @@ export async function reserveMessages(tenantId: string, count = 1): Promise<Quot
   if (count <= 0) return { ok: true };
   const { hasSub, limit } = await subscriptionLimit(tenantId, (s) => s.messageLimit);
   if (!hasSub) return { ok: true };
-  if (limit <= 0) {
+  if (limit === 0) return { ok: false, reason: "سهمیه پیام ماهانه پلن شما ۰ است؛ ارسال پیام در این پلن فعال نیست.", code: "QUOTA_MESSAGES" };
+  if (limit < 0) {
     await db.subscription.update({ where: { tenantId }, data: { messageUsage: { increment: count } } });
     return { ok: true };
   }
@@ -134,7 +154,8 @@ export async function reserveConversations(tenantId: string, count = 1): Promise
   if (count <= 0) return { ok: true };
   const { hasSub, limit } = await subscriptionLimit(tenantId, (s) => s.conversationLimit);
   if (!hasSub) return { ok: true };
-  if (limit <= 0) {
+  if (limit === 0) return { ok: false, reason: "سهمیه گفتگوی ماهانه پلن شما ۰ است؛ شروع گفتگو در این پلن فعال نیست.", code: "QUOTA_CONVERSATIONS" };
+  if (limit < 0) {
     await db.subscription.update({ where: { tenantId }, data: { conversationUsage: { increment: count } } });
     return { ok: true };
   }

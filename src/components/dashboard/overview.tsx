@@ -14,6 +14,7 @@ import {
 import { api, type Analytics, type Conversation, type Lead } from "@/lib/api-client";
 import { useApp } from "@/store/app-store";
 import { toFa, formatToman, formatNumber, formatCompact, formatDay, timeAgo, CONVO_STATUS, LEAD_STATUS } from "@/lib/format";
+import { formatPlanLimit, planLimitKind } from "@/lib/plans";
 import { KpiCard, SectionCard, LoadingBlock, ErrorBlock, EmptyState, useAsync, pct } from "./shared";
 
 const CHART_COLORS = {
@@ -70,7 +71,7 @@ export function OverviewTab({ tenantId }: { tenantId: string }) {
       ] as const)
     : [];
 
-  const usageWarnings = usageMeters.filter((m) => pct(m.used, m.limit) >= 80);
+  const usageWarnings = usageMeters.filter((m) => planLimitKind(m.limit) === "limited" && pct(m.used, m.limit) >= 80);
   return (
     <div className="space-y-5">
       {usageWarnings.length > 0 && (
@@ -104,19 +105,22 @@ export function OverviewTab({ tenantId }: { tenantId: string }) {
         <SectionCard title="مصرف این ماه" description="نسبت به سقف پلن شما">
           <div className="space-y-4">
             {usageMeters.map((m) => {
-              const p = pct(m.used, m.limit);
+              const kind = planLimitKind(m.limit);
+              const p = kind === "limited" ? pct(m.used, m.limit) : 0;
               return (
-                <div key={m.label}>
+                <div key={m.label} className={kind === "disabled" ? "opacity-70" : ""}>
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <span className="text-muted-foreground">{m.label}</span>
                     <span className="tabular-nums font-medium">
-                      {formatNumber(m.used)} / {formatNumber(m.limit)}
+                      {formatNumber(m.used)} / {formatPlanLimit(m.limit)}
                     </span>
                   </div>
                   <div className="relative h-2 rounded-full bg-muted overflow-hidden">
                     <div className={`h-full ${m.color} transition-all`} style={{ width: `${p}%` }} />
                   </div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">{toFa(p)}٪ استفاده شده</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">
+                    {kind === "disabled" ? "در پلن فعلی غیرفعال است" : kind === "unlimited" ? "بدون سقف" : `${toFa(p)}٪ استفاده شده`}
+                  </div>
                 </div>
               );
             })}

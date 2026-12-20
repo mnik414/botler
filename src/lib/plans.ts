@@ -53,6 +53,31 @@ export const PLAN_LIMIT_KEYS = [
 ] as const;
 export type PlanLimitKey = (typeof PLAN_LIMIT_KEYS)[number];
 
+// Unified limit semantics across the app:
+//   -1 = unlimited, 0 = disabled / no allowance, >0 = explicit cap.
+export type PlanLimitKind = "unlimited" | "disabled" | "limited" | "missing";
+
+export function planLimitKind(value: number | null | undefined): PlanLimitKind {
+  if (value === null || value === undefined) return "missing";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "missing";
+  if (n < 0) return "unlimited";
+  if (n === 0) return "disabled";
+  return "limited";
+}
+
+export function isPlanLimitUnlimited(value: number | null | undefined): boolean {
+  return planLimitKind(value) === "unlimited";
+}
+
+export function formatPlanLimit(value: number | null | undefined, zeroLabel = "غیرفعال"): string {
+  const kind = planLimitKind(value);
+  if (kind === "unlimited") return "نامحدود";
+  if (kind === "disabled") return zeroLabel;
+  if (kind === "missing") return "—";
+  return Number(value).toLocaleString("fa-IR");
+}
+
 export interface PlanSnapshot {
   id: string;
   code: string;

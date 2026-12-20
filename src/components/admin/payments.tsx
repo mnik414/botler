@@ -4,6 +4,7 @@ import { useAsync, ErrorState, SectionCard, StatCard } from "./shared";
 import { api, type Plan } from "@/lib/api-client";
 import { formatDate, formatNumber, toFa } from "@/lib/format";
 import { formatCurrencyAmount } from "@/lib/plans";
+import { InvoiceDetailDialog, INVOICE_STATUS } from "./invoice-detail-dialog";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,8 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  Receipt, CheckCircle2, Clock, XCircle, Wallet, Download, Eye, Search, Printer, Loader2,
-  ZoomIn, ZoomOut, RotateCw, ExternalLink, AlertTriangle, Ban, RefreshCw, FileCheck2, History, Send,
+  Receipt, CheckCircle2, Clock, XCircle, Wallet, Download, Eye, Search, Loader2, RefreshCw, FileCheck2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -31,16 +31,6 @@ interface AdminInvoice {
   plan: { id: string; name: string; code: string; slug?: string; priceMonthly: number } | null;
   planSnapshot?: any;
 }
-
-const STATUS: Record<string, { label: string; color: string; icon: any }> = {
-  paid: { label: "پرداخت‌شده", color: "bg-emerald-500/15 text-emerald-800 border-emerald-500/30", icon: CheckCircle2 },
-  pending_payment: { label: "در انتظار پرداخت", color: "bg-amber-500/15 text-amber-800 border-amber-500/30", icon: Clock },
-  pending: { label: "در انتظار پرداخت", color: "bg-amber-500/15 text-amber-800 border-amber-500/30", icon: Clock },
-  receipt_submitted: { label: "رسید ارسال‌شده", color: "bg-sky-500/15 text-sky-800 border-sky-500/30", icon: FileCheck2 },
-  rejected: { label: "ردشده", color: "bg-rose-500/15 text-rose-800 border-rose-500/30", icon: XCircle },
-  expired: { label: "منقضی", color: "bg-zinc-500/15 text-zinc-600 border-zinc-500/30", icon: Clock },
-  failed: { label: "ناموفق", color: "bg-rose-500/15 text-rose-800 border-rose-500/30", icon: XCircle },
-};
 
 const REJECT_TEMPLATES = [
   "تصویر رسید واضح نیست؛ لطفاً تصویر کامل و خوانا بارگذاری کنید.",
@@ -216,7 +206,7 @@ export function AdminPayments() {
             </TableHeader>
             <TableBody>
               {filtered.map((inv) => {
-                const st = STATUS[inv.status] || { label: inv.status, color: "", icon: Receipt };
+                const st = INVOICE_STATUS[inv.status] || { label: inv.status, color: "", icon: Receipt };
                 const snap = inv.planSnapshot;
                 return (
                   <TableRow key={inv.id} className={inv.status === "receipt_submitted" ? "bg-sky-500/5" : ""}>
@@ -259,173 +249,25 @@ export function AdminPayments() {
         </div>
       </SectionCard>
 
-      {/* Invoice detail dialog */}
-      <Dialog open={!!detailId} onOpenChange={(o) => { if (!o) { setDetailId(null); setDetail(null); } }}>
-        <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto scroll-area">
-          <DialogHeader>
-            <DialogTitle className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="flex items-center gap-2">
-                <Receipt className="size-4" /> جزئیات فاکتور {detail?.invoice?.invoiceNumber || detailId?.slice(-8)}
-                {detail?.invoice && (() => { const st = STATUS[detail.invoice.status] || { label: detail.invoice.status, color: "" }; return <Badge variant="outline" className={`text-[10px] ${st.color}`}>{st.label}</Badge>; })()}
-              </span>
-              <span className="flex gap-1.5 print:hidden">
-                {detail?.invoice && <Button size="sm" variant="outline" className="gap-1.5 h-8" onClick={() => window.print()}><Printer className="size-3.5" /> چاپ / PDF</Button>}
-                <Button size="sm" variant="ghost" className="gap-1.5 h-8" aria-label="تازه‌سازی جزئیات فاکتور" title="تازه‌سازی" onClick={() => { if (detailId) loadDetail(detailId); }}><RefreshCw className="size-3.5" /></Button>
-              </span>
-            </DialogTitle>
-          </DialogHeader>
-
-          {detailLoading && !detail ? (
-            <div className="space-y-2"><Skeleton className="h-24 w-full" /><Skeleton className="h-48 w-full" /></div>
-          ) : detail?.invoice ? (
-            <div className="space-y-4 text-sm">
-              {detail.invoice.status === "receipt_submitted" && (
-                <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs flex items-center gap-2"><FileCheck2 className="size-4 text-sky-700 shrink-0" /> رسید پرداخت بارگذاری شده و در انتظار بررسی شماست. پس از تأیید، پلن به‌صورت خودکار و فقط یک‌بار فعال می‌شود.</div>
-              )}
-              {detail.invoice.status === "rejected" && (
-                <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs"><strong>دلیل رد قبلی:</strong> {detail.invoice.rejectionReason || "—"}</div>
-              )}
-              {detail.duplicates?.length > 0 && (
-                <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs space-y-1">
-                  <div className="flex items-center gap-1.5 font-semibold text-amber-800"><AlertTriangle className="size-4" /> هشدار: تصویر این رسید (SHA-256 یکسان) در فاکتورهای دیگری نیز استفاده شده است</div>
-                  <ul className="list-disc pr-5 space-y-0.5 text-amber-900">
-                    {detail.duplicates.map((d: any) => (
-                      <li key={d.id}>{d.tenant?.name} — فاکتور <span className="font-mono" dir="ltr">{d.invoiceNumber || d.id.slice(-8)}</span> ({STATUS[d.status]?.label || d.status})</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Action bar */}
-              <div className="flex flex-wrap gap-2 print:hidden">
-                {detail.invoice.status !== "paid" && (
-                  <>
-                    <Button size="sm" onClick={() => openAction("approve")} className="gap-1.5"><CheckCircle2 className="size-4" /> تأیید پرداخت و فعال‌سازی</Button>
-                    <Button size="sm" variant="outline" className="gap-1.5 text-rose-700 border-rose-500/30" onClick={() => openAction("reject")} disabled={detail.invoice.status === "pending_payment"}><XCircle className="size-4" /> رد رسید</Button>
-                    <Button size="sm" variant="outline" className="gap-1.5" onClick={() => openAction("request_receipt")}><Send className="size-4" /> درخواست رسید جدید</Button>
-                    {detail.invoice.status !== "expired" && <Button size="sm" variant="outline" className="gap-1.5 text-muted-foreground" onClick={() => openAction("expire")}><Ban className="size-4" /> منقضی کردن</Button>}
-                  </>
-                )}
-              </div>
-
-              <div className="grid lg:grid-cols-5 gap-4">
-                {/* Receipt image */}
-                <div className="lg:col-span-2 space-y-2">
-                  <div className="rounded-xl border bg-muted/30 overflow-hidden">
-                    <div className="flex items-center justify-between gap-1 px-2 py-1.5 border-b bg-background">
-                      <span className="text-[11px] font-medium">تصویر رسید</span>
-                      {detail.invoice.receiptFile && (
-                        <div className="flex items-center gap-0.5">
-                          <Button size="icon" variant="ghost" className="size-7" onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))} title="کوچک‌تر" aria-label="کوچک‌تر"><ZoomOut className="size-3.5" /></Button>
-                          <Button size="icon" variant="ghost" className="size-7" onClick={() => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))} title="بزرگ‌تر" aria-label="بزرگ‌تر"><ZoomIn className="size-3.5" /></Button>
-                          <Button size="icon" variant="ghost" className="size-7" onClick={() => setRotate((r) => (r + 90) % 360)} title="چرخش" aria-label="چرخش"><RotateCw className="size-3.5" /></Button>
-                          <a href={`${detail.invoice.receiptUrl}`} target="_blank" rel="noreferrer" className="inline-flex size-7 items-center justify-center rounded-md hover:bg-accent" title="باز کردن اندازه کامل" aria-label="باز کردن اندازه کامل"><ExternalLink className="size-3.5" /></a>
-                        </div>
-                      )}
-                    </div>
-                    <div tabIndex={0} aria-label="تصویر رسید پرداخت" className="h-72 overflow-auto flex items-center justify-center p-2">
-                      {detail.invoice.receiptFile ? (
-                        <img
-                          src={`${detail.invoice.receiptUrl}?v=${encodeURIComponent(detail.invoice.receiptUploadedAt || detail.invoice.updatedAt || "")}`}
-                          alt={`رسید پرداخت فاکتور ${detail.invoice.invoiceNumber || detail.invoice.id}`}
-                          className="max-w-full rounded transition-transform"
-                          style={{ transform: `rotate(${rotate}deg) scale(${zoom})` }}
-                        />
-                      ) : (
-                        <div className="text-center text-xs text-muted-foreground space-y-1">
-                          <Receipt className="size-8 mx-auto opacity-40" />
-                          <div>هنوز رسیدی بارگذاری نشده است</div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  {detail.invoice.receiptFile && (
-                    <a href={`${detail.invoice.receiptUrl}?download=1`} className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"><Download className="size-3.5" /> دانلود تصویر رسید</a>
-                  )}
-                </div>
-
-                {/* Details */}
-                <div className="lg:col-span-3 space-y-3">
-                  <div className="rounded-lg border p-4 space-y-1.5 text-xs">
-                    <div className="flex justify-between gap-2"><span className="text-muted-foreground">شماره فاکتور</span><span className="font-mono" dir="ltr">{detail.invoice.invoiceNumber || `INV-${detail.invoice.id.slice(-8).toUpperCase()}`}</span></div>
-                    <div className="flex justify-between gap-2"><span className="text-muted-foreground">کسب‌وکار</span><span>{detail.invoice.tenant.name} ({detail.invoice.tenant.slug})</span></div>
-                    <div className="flex justify-between gap-2"><span className="text-muted-foreground">پلن (snapshot)</span><span>{detail.snapshot?.name || detail.invoice.plan?.name} — {detail.snapshot?.code || detail.invoice.plan?.code}</span></div>
-                    <div className="flex justify-between gap-2"><span className="text-muted-foreground">دوره</span><span>{formatDate(detail.invoice.periodStart)} تا {formatDate(detail.invoice.periodEnd)} ({toFa(detail.invoice.months || 1)} ماه، {detail.invoice.billingCycle})</span></div>
-                    <div className="flex justify-between gap-2"><span className="text-muted-foreground">جمع جزء</span><span className="font-mono">{formatCurrencyAmount(detail.invoice.subtotal || 0, currency)}</span></div>
-                    <div className="flex justify-between gap-2"><span className="text-muted-foreground">مالیات (۹٪)</span><span className="font-mono">{formatCurrencyAmount(detail.invoice.tax || 0, currency)}</span></div>
-                    <div className="flex justify-between gap-2 font-bold border-t pt-1.5"><span>مبلغ قابل پرداخت</span><span className="font-mono">{formatCurrencyAmount(detail.invoice.amount, currency)}</span></div>
-                    <div className="flex justify-between gap-2"><span className="text-muted-foreground">مهلت پرداخت</span><span>{detail.invoice.expiresAt ? formatDate(detail.invoice.expiresAt) : "—"}</span></div>
-                    <div className="flex justify-between gap-2"><span className="text-muted-foreground">کارت نمایش داده‌شده</span><span className="font-mono" dir="ltr">{detail.invoice.displayedCardMasked || "—"}</span></div>
-                    {detail.invoice.paidAt && <div className="flex justify-between gap-2"><span className="text-muted-foreground">زمان تأیید</span><span>{formatDate(detail.invoice.paidAt)}</span></div>}
-                  </div>
-
-                  <div className="rounded-lg border p-4 space-y-2 text-xs">
-                    <div className="font-semibold text-[13px]">اطلاعات اعلامی پرداخت‌کننده</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded bg-muted/50 p-2"><div className="text-muted-foreground text-[10px]">شماره پیگیری / مرجع</div><div className="font-mono mt-0.5 break-all" dir="ltr">{detail.invoice.trackingNumber || detail.invoice.paymentRef || "—"}</div></div>
-                      <div className="rounded bg-muted/50 p-2"><div className="text-muted-foreground text-[10px]">۴ رقم آخر کارت پرداخت‌کننده</div><div className="font-mono mt-0.5" dir="ltr">{detail.invoice.payerCardLast4 || "—"}</div></div>
-                      <div className="rounded bg-muted/50 p-2"><div className="text-muted-foreground text-[10px]">تاریخ پرداخت اعلامی</div><div className="mt-0.5">{detail.invoice.paymentDate ? formatDate(detail.invoice.paymentDate) : "—"}</div></div>
-                      <div className="rounded bg-muted/50 p-2"><div className="text-muted-foreground text-[10px]">تلاش‌های بارگذاری</div><div className="mt-0.5">{toFa(detail.invoice.receiptAttempts || 0)}</div></div>
-                    </div>
-                    {detail.invoice.note && <div className="text-muted-foreground">یادداشت داخلی: <span className="text-foreground">{detail.invoice.note}</span></div>}
-                  </div>
-
-                  {detail.snapshot && (
-                    <div className="rounded-lg border p-4 text-xs space-y-1.5">
-                      <div className="font-semibold text-[13px]">مشخصات پلن در زمان خرید (تغییرناپذیر)</div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                        <div>قیمت: <strong>{formatCurrencyAmount(detail.snapshot.price, currency)}</strong></div>
-                        <div>دوره: <strong>{detail.snapshot.billingPeriod}</strong></div>
-                        <div>پیام/ماه: <strong>{formatNumber(detail.snapshot.messageLimit)}</strong></div>
-                        <div>گفتگو/ماه: <strong>{formatNumber(detail.snapshot.conversationLimit)}</strong></div>
-                        <div>توکن/ماه: <strong>{formatNumber(detail.snapshot.tokenLimit)}</strong></div>
-                        <div>منابع دانش: <strong>{detail.snapshot.knowledgeItemsLimit === -1 ? "نامحدود" : formatNumber(detail.snapshot.knowledgeItemsLimit)}</strong></div>
-                      </div>
-                      <div className="flex flex-wrap gap-1 pt-1">
-                        {Object.entries(detail.snapshot.featureFlags || {}).filter(([, v]) => v).map(([k]) => <Badge key={k} variant="outline" className="text-[9px]">{k}</Badge>)}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Timeline */}
-              <div className="grid md:grid-cols-2 gap-3">
-                <div className="rounded-lg border p-3">
-                  <div className="font-semibold text-xs mb-2 flex items-center gap-1.5"><History className="size-3.5" /> تاریخچه وضعیت فاکتور</div>
-                  <ol className="space-y-2 border-r pr-3 mr-1">
-                    {(detail.events || []).map((e: any) => (
-                      <li key={e.id} className="relative text-[11px]">
-                        <span className="absolute -right-[17px] top-1 size-2 rounded-full bg-primary border-2 border-background" />
-                        <div className="flex justify-between gap-2"><span className="font-medium">{({ created: "ایجاد فاکتور", receipt_uploaded: "بارگذاری رسید", approved: "تأیید پرداخت", rejected: "رد رسید", expired: "انقضا", receipt_requested: "درخواست رسید جدید", note: "یادداشت" } as any)[e.type] || e.type}</span><span className="text-muted-foreground">{formatDate(e.createdAt)}</span></div>
-                        {e.message && <div className="text-muted-foreground mt-0.5">{e.message}</div>}
-                      </li>
-                    ))}
-                    {(detail.events || []).length === 0 && <li className="text-muted-foreground">رویدادی ثبت نشده است.</li>}
-                  </ol>
-                </div>
-                <div className="rounded-lg border p-3">
-                  <div className="font-semibold text-xs mb-2">گزارش حسابرسی (Audit)</div>
-                  <div className="space-y-1.5 max-h-56 overflow-y-auto scroll-area">
-                    {(detail.audit || []).map((a: any) => (
-                      <div key={a.id} className="rounded border p-2 text-[10px]">
-                        <div className="flex justify-between gap-2"><span className="font-medium font-mono" dir="ltr">{a.action}</span><span className="text-muted-foreground">{formatDate(a.createdAt)} · {a.actorEmail || "—"}</span></div>
-                        <div className="text-muted-foreground font-mono break-all mt-0.5" dir="ltr">after: {String(a.afterJson || "{}").slice(0, 300)}</div>
-                      </div>
-                    ))}
-                    {(detail.audit || []).length === 0 && <div className="text-xs text-muted-foreground">رکوردی ثبت نشده است.</div>}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : <p className="text-sm text-muted-foreground">جزئیات یافت نشد.</p>}
-        </DialogContent>
-      </Dialog>
+      <InvoiceDetailDialog
+        open={!!detailId}
+        onClose={() => { setDetailId(null); setDetail(null); }}
+        detail={detail}
+        detailId={detailId}
+        loading={detailLoading}
+        currency={currency}
+        rotate={rotate}
+        setRotate={setRotate}
+        zoom={zoom}
+        setZoom={setZoom}
+        onRefresh={() => { if (detailId) loadDetail(detailId); }}
+        onAction={openAction}
+      />
 
       {/* Action dialog */}
       <Dialog open={!!actionDialog} onOpenChange={(o) => { if (!o) setActionDialog(null); }}>
         <DialogContent>
-          <DialogHeader>
+          <DialogHeader className="text-right sm:text-right">
             <DialogTitle>
               {actionDialog === "approve" ? "تأیید پرداخت و فعال‌سازی پلن" : actionDialog === "reject" ? "رد رسید پرداخت" : actionDialog === "expire" ? "منقضی کردن فاکتور" : "درخواست رسید جدید"}
             </DialogTitle>

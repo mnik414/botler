@@ -51,6 +51,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   if (error || !tenant) return <ErrorBlock message={error || undefined} onRetry={reload} />;
 
   const origin = (typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_SITE_URL || window.location.origin) : "").replace(/\/$/, "");
+  const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin);
   const safeAccent = /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : "#10b981";
   const embedCode = buildWidgetSnippet({
     origin,
@@ -102,6 +103,14 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           <AlertCircle className="size-4 shrink-0 mt-0.5" />
           <div>
             <strong>حالت بدون محدودیت دامنه:</strong> در حال حاضر ویجت از هر دامنه‌ای قابل بارگذاری است. برای جلوگیری از سوءاستفاده، دامنه‌های سایت خود را در بخش «دامنه‌های مجاز» وارد کنید (مثلاً <code dir="ltr">example.com</code> یا <code dir="ltr">*.example.com</code>).
+          </div>
+        </div>
+      )}
+      {isLocalOrigin && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-800">
+          <AlertCircle className="size-4 shrink-0 mt-0.5" />
+          <div>
+            <strong>آدرس محلی (localhost):</strong> کد نصب زیر فقط روی همین سیستم کار می‌کند و در سایت‌های واقعی (به‌خصوص HTTPS) بارگذاری نمی‌شود، چون مرورگر اسکریپت HTTP را در صفحه HTTPS مسدود می‌کند و localhost روی دستگاه بازدیدکننده به سیستم شما اشاره نمی‌کند. برای نصب روی سایت واقعی، <code dir="ltr">NEXT_PUBLIC_SITE_URL</code> را روی دامنه عمومی HTTPS تنظیم کنید، برنامه را مستقر کنید و کد را مجدداً از داشبورد کپی کنید.
           </div>
         </div>
       )}

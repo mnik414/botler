@@ -67,7 +67,12 @@ async function loadChunks(tenantId: string): Promise<TenantCacheEntry> {
     if (!parsed.length && item.content) parsed = buildChunks(item.content, item.question || undefined) as any;
     parsed.forEach((c, idx) => {
       const index = typeof (c as any).index === "number" ? (c as any).index : idx;
-      const keywords = Array.isArray(c.keywords) && c.keywords.length ? c.keywords.map((k) => normalizePersian(k)) : tokenize(c.text);
+      // Always re-derive searchable tokens from the current title/question/text.
+      // Older seeded rows stored only a handful of question keywords, which made
+      // natural paraphrases miss the retrieval gate and return the same refusal.
+      const derived = tokenize(`${item.title || ""} ${item.question || ""} ${c.text}`);
+      const stored = Array.isArray(c.keywords) ? c.keywords.flatMap((k) => tokenize(String(k))) : [];
+      const keywords = Array.from(new Set([...derived, ...stored]));
       const emb = embMap.get(`${item.id}:${index}`);
       chunks.push({
         itemId: item.id,
@@ -111,6 +116,58 @@ export async function getRetrievalMode(tenantId: string): Promise<"hybrid" | "le
   return entry.retrievalMode;
 }
 
+// Persian colloquial → formal/domain synonym expansion. Lexical retrieval alone
+// misses common paraphrases like «چیکار میتونی بکنی؟» or «چطور عضو بشم؟» and
+// wrongly triggers the no-source refusal for on-topic questions.
+const QUERY_SYNONYMS: Record<string, string[]> = {
+  "چیکار": ["امکانات", "قابلیت", "کاری"],
+  "چیکارا": ["امکانات", "قابلیت", "کاری"],
+  "میتونی": ["امکانات", "قابلیت"],
+  "میتوانی": ["امکانات", "قابلیت"],
+  "بلدی": ["امکانات", "قابلیت"],
+  "توانایی": ["امکانات", "قابلیت"],
+  "کارایی": ["امکانات", "قابلیت", "کاری"],
+  "کارهایی": ["امکانات", "قابلیت", "کاری"],
+  "خدمات": ["خدمات", "امکانات"],
+  "خدماتی": ["خدمات", "امکانات"],
+  "خدماتتون": ["خدمات", "امکانات"],
+  "عضو": ["ثبتنام", "ساخت"],
+  "عضویت": ["ثبتنام", "ساخت"],
+  "بشم": ["ثبتنام", "ساخت"],
+  "ثبتنام": ["ثبتنام", "ساخت"],
+  "نصب": ["قرار", "اتصال", "ویجت"],
+  "اضافه": ["قرار", "اتصال"],
+  "کمک": ["امکانات", "قابلیت", "کاری"],
+  "چنده": ["چقدر"],
+};
+
+function tokenCouldMatch(t: string, vocab: Set<string>): boolean {
+  if (vocab.has(t)) return true;
+  if (t.length <= 2) return false;
+  for (const k of vocab) {
+    if (k.length > 2 && (k.startsWith(t) || t.startsWith(k) || k.endsWith(t) || k.includes(t))) return true;
+  }
+  return false;
+}
+
+function expandQueryTokens(tokens: string[], vocab: Set<string>): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (t: string) => { if (t && !seen.has(t)) { seen.add(t); out.push(t); } };
+  for (const t of tokens) {
+    const inVocab = vocab.has(t);
+    if (inVocab) push(t);
+    const syn = QUERY_SYNONYMS[t];
+    const matchedSyn = syn ? syn.map((s) => normalizePersian(s)).filter((s) => vocab.has(s)) : [];
+    for (const s of matchedSyn) push(s);
+    // Keep unknown tokens only when they can match a vocabulary term
+    // (exact, prefix/suffix, or synonym). Conversational filler like «ارائه
+    // میدید» must not dilute coverage; purely off-topic queries stay empty.
+    if (!inVocab && !matchedSyn.length && tokenCouldMatch(t, vocab)) push(t);
+  }
+  return out;
+}
+
 export interface RetrieveOptions {
   topK?: number;
   threshold?: number;
@@ -122,8 +179,12 @@ export async function retrieveHybrid(tenantId: string, query: string, opts: Retr
   const threshold = opts.threshold ?? settings.retrievalThreshold ?? MIN_RELEVANCE_DEFAULT;
   const topK = opts.topK ?? 3;
   const queryTokens = tokenize(query);
+  if (!queryTokens.length) {
+    const entry = await loadChunks(tenantId);
+    return { sources: [], context: "", topScore: 0, retrievalMode: entry.retrievalMode, relevance: 0 };
+  }
   const entry = await loadChunks(tenantId);
-  if (!queryTokens.length || !entry.chunks.length) {
+  if (!entry.chunks.length) {
     return { sources: [], context: "", topScore: 0, retrievalMode: entry.retrievalMode, relevance: 0 };
   }
 
@@ -134,7 +195,12 @@ export async function retrieveHybrid(tenantId: string, query: string, opts: Retr
   for (const c of entry.chunks) {
     for (const k of new Set(c.keywords)) df.set(k, (df.get(k) || 0) + 1);
   }
-  const uniqueQuery = Array.from(new Set(queryTokens));
+  const vocab = new Set<string>();
+  for (const c of entry.chunks) for (const k of c.keywords) vocab.add(k);
+  const uniqueQuery = expandQueryTokens(queryTokens, vocab);
+  if (!uniqueQuery.length) {
+    return { sources: [], context: "", topScore: 0, retrievalMode: entry.retrievalMode, relevance: 0 };
+  }
   const idf = (t: string) => Math.log(1 + (N - (df.get(t) || 0) + 0.5) / ((df.get(t) || 0) + 0.5));
   const totalQueryWeight = uniqueQuery.reduce((s, t) => s + idf(t), 0) || 1;
 
@@ -158,8 +224,11 @@ export async function retrieveHybrid(tenantId: string, query: string, opts: Retr
         coveredWeight += w * Math.min(1, 0.65 + 0.35 * Math.log(1 + f));
         bm25 += w * ((f * (k1 + 1)) / (f + k1 * (1 - b + b * (c.keywords.length / avgdl))));
       } else {
-        // partial prefix match (e.g. plural/suffix) with lower weight
-        const partial = c.keywords.some((k) => k.length > 2 && t.length > 2 && (k.startsWith(t) || t.startsWith(k)));
+        // partial match (plural/suffix or ZWNJ compound like ثبت‌نام ↔ ثبت نام)
+        // with lower weight
+        const partial = c.keywords.some((k) =>
+          k.length > 2 && t.length > 2 && (k.startsWith(t) || t.startsWith(k) || k.endsWith(t) || k.includes(t))
+        );
         if (partial) {
           const w = idf(t);
           coveredWeight += w * 0.45;

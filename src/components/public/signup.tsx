@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useApp } from "@/store/app-store";
 import { api, type Plan, type Session } from "@/lib/api-client";
 import { BUSINESS_TYPES, getBusinessType } from "@/lib/business-types";
-import { formatCurrencyAmount, BILLING_PERIOD_LABELS, FEATURE_FLAG_LABELS } from "@/lib/plans";
+import { formatCurrencyAmount, formatPlanLimit, planLimitKind, BILLING_PERIOD_LABELS, FEATURE_FLAG_LABELS } from "@/lib/plans";
 import { toFa, toEn, formatCompact } from "@/lib/format";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -508,14 +508,14 @@ export function SignupPage() {
                             )}
                             <div className="flex flex-wrap gap-1.5 mt-2">
                               <Badge variant="secondary" className="text-[10px]">
-                                {formatCompact(plan.messageLimit)} پیام
+                                {planLimitKind(plan.messageLimit) === "limited" ? `${formatCompact(plan.messageLimit)} پیام` : `پیام: ${formatPlanLimit(plan.messageLimit)}`}
                               </Badge>
                               <Badge variant="secondary" className="text-[10px]">
-                                {formatCompact(plan.conversationLimit)} گفتگو
+                                {planLimitKind(plan.conversationLimit) === "limited" ? `${formatCompact(plan.conversationLimit)} گفتگو` : `گفتگو: ${formatPlanLimit(plan.conversationLimit)}`}
                               </Badge>
-                              {plan.voiceMinutes > 0 && (
+                              {planLimitKind(plan.voiceMinutes) !== "disabled" && planLimitKind(plan.voiceMinutes) !== "missing" && (
                                 <Badge variant="secondary" className="text-[10px]">
-                                  {toFa(plan.voiceMinutes)} دقیقه صوتی
+                                  {planLimitKind(plan.voiceMinutes) === "unlimited" ? "دقیقه صوتی نامحدود" : `${toFa(plan.voiceMinutes)} دقیقه صوتی`}
                                 </Badge>
                               )}
                             </div>

@@ -3,6 +3,7 @@ import * as React from "react";
 import { useAsync, ErrorState, SectionCard, statusBadgeClass, statusLabel } from "./shared";
 import { api } from "@/lib/api-client";
 import { formatToman, formatNumber, formatDate, BUSINESS_TYPE_LABELS, toFa } from "@/lib/format";
+import { formatPlanLimit } from "@/lib/plans";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -175,8 +176,8 @@ export function AdminTenants() {
                     <span>توکن‌ها: {formatNumber(detail.totalTokens || 0)}</span>
                     <span>دانش: {toFa(detail.knowledge?.length || 0)} منبع</span>
                     <span>کاربران: {toFa(detail.users?.length || 0)}</span>
-                    <span>مصرف پیام: {toFa(detail.subscription?.messageUsage || 0)} / {toFa(detail.plan?.messageLimit || 0)}</span>
-                    <span>مقایسه: {toFa(detail.subscription?.conversationUsage || 0)} / {toFa(detail.plan?.conversationLimit || 0)}</span>
+                    <span>مصرف پیام: {toFa(detail.subscription?.messageUsage || 0)} / {formatPlanLimit(detail.plan?.messageLimit)}</span>
+                    <span>مصرف گفتگو: {toFa(detail.subscription?.conversationUsage || 0)} / {formatPlanLimit(detail.plan?.conversationLimit)}</span>
                   </div>
                   <div className="text-[11px] font-semibold mt-2">آخرین فاکتورها</div>
                   {(detail.invoices || []).slice(0, 4).map((inv: any) => (

@@ -128,7 +128,9 @@ export function normalizePlanInput(body: any, partial: boolean): { data?: PlanWr
       if (v === null || v < -1 || v > 2_000_000_000) return { error: `مقدار ${key} نامعتبر است (عدد صحیح ≥ ۰ یا -۱ برای نامحدود)` };
       (data as any)[key] = v;
     } else if (!partial) {
-      (data as any)[key] = key === "messageLimit" || key === "conversationLimit" || key === "voiceMinutes" || key === "tokenLimit" ? 0 : -1;
+      // -1 = unlimited (preserves the legacy default when a field is omitted);
+      // an explicit 0 means disabled.
+      (data as any)[key] = -1;
     }
   }
 

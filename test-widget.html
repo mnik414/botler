@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>تست ویجت Botler</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      max-width: 560px;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 32px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+      text-align: center;
+    }
+    h1 { margin: 0 0 12px; font-size: 1.5rem; }
+    p { margin: 0; line-height: 1.9; color: #475569; }
+  </style>
+
+  <!-- Botler widget for test (v2.1.1)
+       توجه: این آدرس localhost فقط برای تست محلی روی همین سیستم است.
+       برای سایت واقعی HTTPS باید آدرس عمومی HTTPS (دامنه مستقرشده یا تونل) قرار بگیرد. -->
+  <script>
+    window.AIReceptionist = window.AIReceptionist || {
+      _q: [],
+      init: function (o) { (this._q = this._q || []).push(o); if (this.__ready && this._init) this._init(o); },
+      open: function () { (this._q = this._q || []).push({ __open: true }); if (this.__ready && this._open) this._open(); },
+      close: function () { (this._q = this._q || []).push({ __close: true }); if (this.__ready && this._close) this._close(); }
+    };
+  </script>
+  <script src="http://localhost:3000/widget-eec81eaaf4.js?v=2.1.1" async></script>
+  <script>
+    AIReceptionist.init({"tenantId":"cmxvxhjzd0001htaeskpeva05","accentColor":"#f59e0b","position":"left","bubbleText":"گفتگو با منشی"});
+  </script>
+</head>
+<body>
+  <main class="card">
+    <h1>صفحه تست ویجت Botler</h1>
+    <p>
+      این صفحه برای آزمایش ویجت گفتگو ساخته شده است.
+      حباب گفتگو باید در گوشه پایین سمت چپ صفحه نمایش داده شود.
+    </p>
+  </main>
+</body>
+</html>

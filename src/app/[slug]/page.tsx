@@ -8,9 +8,62 @@ import { BotlerLogo } from "@/components/brand/botler-logo";
 import { JsonLd } from "@/components/marketing/json-ld";
 import { PLATFORM_NAME, SUPPORT_EMAIL, getSiteUrl, PLATFORM_BRAND } from "@/lib/branding";
 import { normalizeDescription, ogImageUrl, breadcrumbLd, faqLd } from "@/lib/seo";
-import { MapPin, Phone, Clock, Instagram, Globe, MessageSquare, Sparkles, ShieldCheck, Store } from "lucide-react";
+import { toFa } from "@/lib/format";
+import { SharePageButton } from "@/components/public/share-page-button";
+import { MapPin, Phone, Clock, Instagram, Globe, MessageSquare, Sparkles, ShieldCheck, Store, MessageCircle } from "lucide-react";
 
 export const dynamic = "force-dynamic";
+
+function safeHttpUrl(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const s = v.trim();
+  if (!s) return "";
+  try {
+    const candidate = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`;
+    const u = new URL(candidate);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return u.toString();
+  } catch {
+    return "";
+  }
+}
+
+function instagramHref(v: string): string {
+  const s = (v || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return safeHttpUrl(s);
+  const handle = s.replace(/^@/, "").replace(/[^a-zA-Z0-9._]/g, "");
+  return handle ? `https://instagram.com/${handle}` : "";
+}
+
+function whatsappHref(v: string): string {
+  const s = (v || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return safeHttpUrl(s);
+  let digits = s.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("0")) digits = `98${digits.slice(1)}`;
+  else if (digits.startsWith("9") && digits.length >= 10) digits = `98${digits}`;
+  return `https://wa.me/${digits}`;
+}
+
+function socialLabel(key: string, url: string): string {
+  const labels: Record<string, string> = {
+    telegram: "تلگرام",
+    linkedin: "لینکدین",
+    twitter: "X / توییتر",
+    x: "X / توییتر",
+    youtube: "یوتیوب",
+    aparat: "آپارات",
+    facebook: "فیسبوک",
+    instagram: "اینستاگرام",
+    whatsapp: "واتساپ",
+    website: "وب‌سایت",
+  };
+  if (labels[key.toLowerCase()]) return labels[key.toLowerCase()];
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return key; }
+}
 
 async function getTenant(slug: string) {
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(slug)) return null;
@@ -66,10 +119,19 @@ export default async function BusinessPage({ params }: { params: Promise<{ slug:
   const base = getSiteUrl();
   const url = `${base}/${tenant.slug}`;
   const accent = /^#[0-9a-fA-F]{3,8}$/.test(tenant.accentColor) ? tenant.accentColor : "#10b981";
-  let social: Record<string, string> = {};
+  let social: Record<string, unknown> = {};
   try { social = JSON.parse(tenant.socialJson || "{}"); } catch {}
-  const socialLinks = Object.values(social).filter((v) => typeof v === "string" && /^https?:\/\//.test(v)).slice(0, 6);
+  if (!social || typeof social !== "object" || Array.isArray(social)) social = {};
+  const socialEntries = Object.entries(social)
+    .map(([key, value]) => ({ key, href: safeHttpUrl(value) }))
+    .filter((s) => !!s.href)
+    .slice(0, 8);
+  const socialLinks = socialEntries.map((s) => s.href);
+  const websiteHref = safeHttpUrl(tenant.website);
+  const instagramLink = instagramHref(tenant.instagram);
+  const whatsappLink = whatsappHref(tenant.whatsapp);
   const faqs = tenant.publicFaqEnabled ? tenant.knowledge : [];
+  const hasContact = !!(tenant.phone || tenant.hours || tenant.instagram || tenant.whatsapp || websiteHref || tenant.address || socialEntries.length);
 
   const localBusiness: Record<string, any> = {
     "@type": "LocalBusiness",
@@ -82,7 +144,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ slug:
     ...(tenant.phone ? { telephone: tenant.phone } : {}),
     ...(tenant.address ? { address: { "@type": "PostalAddress", streetAddress: tenant.address, addressCountry: "IR" } } : {}),
     ...(tenant.hours ? { openingHours: tenant.hours } : {}),
-    ...(tenant.website && /^https?:\/\//.test(tenant.website) ? { sameAs: [...(socialLinks.length ? socialLinks : []), tenant.website] } : socialLinks.length ? { sameAs: socialLinks } : {}),
+    ...(socialLinks.length || websiteHref ? { sameAs: websiteHref ? [...socialLinks, websiteHref] : socialLinks } : {}),
     ...(tenant.businessType ? { additionalType: `https://schema.org/${bt.code === "restaurant" ? "Restaurant" : bt.code === "store" ? "Store" : bt.code === "clinic" || bt.code === "doctor" ? "MedicalBusiness" : bt.code === "hotel" ? "Hotel" : bt.code === "travel" ? "TravelAgency" : bt.code === "academy" ? "EducationalOrganization" : "LocalBusiness"}` } : {}),
   };
   const graph: any[] = [
@@ -120,6 +182,18 @@ export default async function BusinessPage({ params }: { params: Promise<{ slug:
               </div>
               <h1 className="text-2xl md:text-4xl font-black mb-1 break-words">{tenant.name}</h1>
               {tenant.description && <p className="text-white/90 text-sm md:text-base leading-7 max-w-2xl">{tenant.description}</p>}
+              <div className="flex flex-wrap items-center gap-2 mt-4">
+                <a
+                  href="#chat-section"
+                  className="inline-flex items-center gap-2 rounded-lg bg-white text-foreground px-4 py-2.5 text-sm font-semibold shadow hover:bg-white/90 transition"
+                >
+                  <MessageSquare className="size-4" /> گفتگو با منشی هوشمند
+                </a>
+                <SharePageButton
+                  title={tenant.name}
+                  className="border border-white/30 bg-white/15 text-white hover:bg-white/25"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -127,19 +201,48 @@ export default async function BusinessPage({ params }: { params: Promise<{ slug:
 
       <main id="main-content" className="container mx-auto px-4 py-8 max-w-6xl grid grid-cols-1 lg:grid-cols-5 gap-6 flex-1">
         <div className="min-w-0 lg:col-span-3 space-y-5">
-          <section className="rounded-2xl border p-5" aria-labelledby="contact-info-title">
-            <h2 id="contact-info-title" className="font-bold mb-4 flex items-center gap-2"><MapPin className="size-4 text-primary" /> اطلاعات تماس و ساعات کاری</h2>
-            <div className="grid sm:grid-cols-2 gap-3 text-sm">
-              {tenant.phone && <a href={`tel:${tenant.phone}`} className="flex items-center gap-2 rounded-lg p-2 hover:bg-muted"><Phone className="size-4 text-muted-foreground" /><span dir="ltr">{tenant.phone}</span></a>}
-              {tenant.hours && <div className="flex items-center gap-2 rounded-lg p-2"><Clock className="size-4 text-muted-foreground" /><span>{tenant.hours}</span></div>}
-              {tenant.instagram && <div className="flex items-center gap-2 rounded-lg p-2"><Instagram className="size-4 text-muted-foreground" /><span dir="ltr">{tenant.instagram}</span></div>}
-              {tenant.website && <a href={tenant.website} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg p-2 hover:bg-muted"><Globe className="size-4 text-muted-foreground" /><span dir="ltr" className="truncate">{tenant.website}</span></a>}
-              {tenant.address && <div className="flex items-start gap-2 rounded-lg p-2 sm:col-span-2"><MapPin className="size-4 text-muted-foreground mt-0.5" /><span>{tenant.address}</span></div>}
-              {socialLinks.map((v) => (
-                <a key={v} href={v} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg p-2 hover:bg-muted text-xs"><Globe className="size-3.5 text-muted-foreground" /><span className="truncate" dir="ltr">{v}</span></a>
-              ))}
-            </div>
-          </section>
+          {hasContact && (
+            <section className="rounded-2xl border p-5" aria-labelledby="contact-info-title">
+              <h2 id="contact-info-title" className="font-bold mb-4 flex items-center gap-2"><MapPin className="size-4 text-primary" /> اطلاعات تماس و ساعات کاری</h2>
+              <div className="grid sm:grid-cols-2 gap-2 text-sm">
+                {tenant.phone && (
+                  <a href={`tel:${tenant.phone.replace(/[^\d+]/g, "")}`} className="flex items-center gap-2 rounded-lg p-2.5 hover:bg-muted border border-transparent hover:border-border transition">
+                    <Phone className="size-4 text-muted-foreground shrink-0" /><span dir="ltr" className="truncate">{toFa(tenant.phone)}</span>
+                  </a>
+                )}
+                {whatsappLink && (
+                  <a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg p-2.5 hover:bg-muted border border-transparent hover:border-border transition">
+                    <MessageCircle className="size-4 text-emerald-700 shrink-0" /><span className="truncate">واتساپ{tenant.whatsapp ? `: ${toFa(tenant.whatsapp)}` : ""}</span>
+                  </a>
+                )}
+                {tenant.hours && (
+                  <div className="flex items-center gap-2 rounded-lg p-2.5 sm:col-span-2 bg-primary/5 border border-primary/15">
+                    <Clock className="size-4 text-primary shrink-0" /><span>{tenant.hours}</span>
+                  </div>
+                )}
+                {instagramLink && (
+                  <a href={instagramLink} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg p-2.5 hover:bg-muted border border-transparent hover:border-border transition">
+                    <Instagram className="size-4 text-pink-700 shrink-0" /><span dir="ltr" className="truncate">{tenant.instagram}</span>
+                  </a>
+                )}
+                {websiteHref && (
+                  <a href={websiteHref} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg p-2.5 hover:bg-muted border border-transparent hover:border-border transition">
+                    <Globe className="size-4 text-muted-foreground shrink-0" /><span dir="ltr" className="truncate">{websiteHref.replace(/^https?:\/\//, "").replace(/\/$/, "")}</span>
+                  </a>
+                )}
+                {tenant.address && (
+                  <div className="flex items-start gap-2 rounded-lg p-2.5 sm:col-span-2">
+                    <MapPin className="size-4 text-muted-foreground mt-0.5 shrink-0" /><span>{tenant.address}</span>
+                  </div>
+                )}
+                {socialEntries.map((s) => (
+                  <a key={s.key + s.href} href={s.href} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg p-2.5 hover:bg-muted border border-transparent hover:border-border transition text-xs">
+                    <Globe className="size-3.5 text-muted-foreground shrink-0" /><span className="truncate">{socialLabel(s.key, s.href)}</span>
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
 
           {faqs.length > 0 && (
             <section className="rounded-2xl border p-5" aria-labelledby="tenant-faq-title">
@@ -162,18 +265,18 @@ export default async function BusinessPage({ params }: { params: Promise<{ slug:
           </section>
 
           <p className="text-xs text-muted-foreground leading-6">
-            این صفحه توسط پلتفرم <Link href="/" className="text-primary hover:underline">{PLATFORM_BRAND}</Link> ارائه می‌شود. برای اطلاعات بیشتر درباره امکانات، <Link href="/features" className="text-primary hover:underline">امکانات منشی هوشمند</Link> و <Link href="/pricing" className="text-primary hover:underline">پلن‌ها</Link> را ببینید.
+            این صفحه توسط پلتفرم <Link href="/" className="text-primary hover:underline">{PLATFORM_BRAND}</Link> ارائه می‌شود. برای آشنایی با <Link href="/features" className="text-primary hover:underline">امکانات منشی هوشمند</Link> و <Link href="/pricing" className="text-primary hover:underline">پلن‌ها</Link> کلیک کنید.
           </p>
         </div>
 
-        <aside className="min-w-0 lg:col-span-2" id="chat-section">
+        <aside className="min-w-0 lg:col-span-2 scroll-mt-24" id="chat-section">
           <div className="lg:sticky lg:top-20">
             <div className="rounded-2xl border p-3 bg-card">
               <div className="flex items-center justify-between mb-2 px-1">
                 <h2 className="font-bold text-sm flex items-center gap-2"><MessageSquare className="size-4 text-primary" /> گفتگوی زنده با منشی</h2>
                 <span className="text-[10px] rounded-full border px-2 py-0.5 flex items-center gap-1"><span className="size-1.5 rounded-full bg-emerald-500" /> آنلاین</span>
               </div>
-              <div className="h-[520px] w-full min-w-0 rounded-xl overflow-hidden">
+              <div className="h-[min(560px,calc(100dvh-12rem))] min-h-[420px] w-full min-w-0 rounded-xl overflow-hidden">
                 <FloatingWidget tenantId={tenant.id} variant="panel" initialOpen accentColor={accent} businessName={tenant.name} />
               </div>
             </div>
