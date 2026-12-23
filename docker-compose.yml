@@ -12,9 +12,15 @@ services:
       - DATABASE_URL=file:/app/db/custom.db
       # Required — compose refuses to start without it:
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set (e.g. openssl rand -base64 48)}
+      - SECRETS_ENCRYPTION_KEY=${SECRETS_ENCRYPTION_KEY:-}
+      - WIDGET_SIGNING_KEY=${WIDGET_SIGNING_KEY:-}
+      - NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL:-https://botler.help}
       - NEXT_PUBLIC_BASE_URL=${NEXT_PUBLIC_BASE_URL:-https://botler.help}
+      - TRUSTED_PROXY_COUNT=${TRUSTED_PROXY_COUNT:-1}
+      - RECEIPTS_DIR=${RECEIPTS_DIR:-/app/data/receipts}
     volumes:
       - ./db:/app/db:rw
+      - ./data:/app/data:rw
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
       interval: 30s

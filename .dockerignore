@@ -20,6 +20,7 @@ coverage
 *.sqlite-shm
 *.sqlite-wal
 /db
+/data
 backups
 
 # local logs & agent artifacts (root-level only — never match source dirs)
@@ -31,5 +32,6 @@ tool-results
 worklog.md
 .zscripts/dev.pid
 
-# tests are not needed inside the image
+# dev/test tooling is not needed inside the image
 tests
+scripts
