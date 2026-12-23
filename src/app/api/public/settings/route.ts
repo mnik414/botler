@@ -14,6 +14,8 @@ export async function GET() {
       platformName: settings.platformName,
       supportEmail: settings.supportEmail,
       currency: settings.currency,
+      trialDays: settings.trialDays,
+      verifiedTrialDays: settings.verifiedTrialDays,
       paymentInstructions: settings.paymentInstructions,
       receiptMaxSizeMb: settings.receiptMaxSizeMb,
       invoiceExpiryHours: settings.invoiceExpiryHours,

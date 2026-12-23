@@ -8,7 +8,7 @@ import { clientIp, rateLimit, rateLimitDurable, tooManyRequests } from "@/lib/ra
 import { createOneTimeToken } from "@/lib/accounts";
 import { sendMail, appBaseUrl } from "@/lib/mailer";
 import { getPlatformSettings } from "@/lib/config";
-import { addMonthsClamped } from "@/lib/date";
+import { addDays } from "@/lib/date";
 import { effectiveTenantStatus } from "@/lib/tenant-status";
 import {
   REFERRAL_SIGNUP_CREDITS,
@@ -223,7 +223,7 @@ export async function POST(req: Request) {
           tenantId: tenant.id,
           planId: starterTrialPlan.id,
           status: "trial",
-          renewsAt: new Date(now.getTime() + 14 * 86400000),
+          renewsAt: addDays(now, settingsForSignup.trialDays),
           planSnapshotJson: JSON.stringify(planToSnapshot(starterTrialPlan)),
         },
       });

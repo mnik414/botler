@@ -8,6 +8,8 @@ export interface PlatformSettings {
   defaultAiProviderId: string;
   embeddingProviderId: string;
   trialPlan: string;
+  trialDays: number;
+  verifiedTrialDays: number;
   paymentInstructions: string;
   currency: CurrencyCode;
   invoiceExpiryHours: number;
@@ -35,6 +37,8 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
   defaultAiProviderId: "",
   embeddingProviderId: "",
   trialPlan: "",
+  trialDays: 14,
+  verifiedTrialDays: 30,
   paymentInstructions: "مبلغ فاکتور را دقیقاً به شماره کارت اعلام‌شده واریز کنید، سپس تصویر رسید را در همین صفحه بارگذاری نمایید. پرداخت شما پس از بررسی مدیر پلتفرم تأیید می‌شود.",
   currency: DEFAULT_CURRENCY,
   invoiceExpiryHours: DEFAULT_INVOICE_EXPIRY_HOURS,
@@ -104,6 +108,8 @@ export async function getPlatformSettings(): Promise<PlatformSettings> {
   if (typeof map.get("default_ai_provider_id") === "string") merged.defaultAiProviderId = map.get("default_ai_provider_id");
   if (typeof map.get("embedding_provider_id") === "string") merged.embeddingProviderId = map.get("embedding_provider_id");
   if (typeof map.get("trial_plan") === "string") merged.trialPlan = map.get("trial_plan");
+  if (typeof map.get("trial_days") === "number") merged.trialDays = Math.min(365, Math.max(1, Math.round(map.get("trial_days"))));
+  if (typeof map.get("verified_trial_days") === "number") merged.verifiedTrialDays = Math.min(365, Math.max(1, Math.round(map.get("verified_trial_days"))));
   if (typeof map.get("payment_instructions") === "string") merged.paymentInstructions = map.get("payment_instructions");
   if (typeof map.get("currency") === "string") merged.currency = normalizeCurrency(map.get("currency"));
   if (typeof map.get("invoice_expiry_hours") === "number") merged.invoiceExpiryHours = Math.min(168, Math.max(1, Math.round(map.get("invoice_expiry_hours"))));
@@ -123,6 +129,8 @@ export async function savePlatformSettings(input: Partial<PlatformSettings>): Pr
   if (typeof input.defaultAiProviderId === "string") ops.push(setSetting("default_ai_provider_id", input.defaultAiProviderId));
   if (typeof input.embeddingProviderId === "string") ops.push(setSetting("embedding_provider_id", input.embeddingProviderId));
   if (typeof input.trialPlan === "string") ops.push(setSetting("trial_plan", input.trialPlan));
+  if (typeof input.trialDays === "number") ops.push(setSetting("trial_days", Math.round(input.trialDays)));
+  if (typeof input.verifiedTrialDays === "number") ops.push(setSetting("verified_trial_days", Math.round(input.verifiedTrialDays)));
   if (typeof input.paymentInstructions === "string") ops.push(setSetting("payment_instructions", input.paymentInstructions));
   if (typeof input.currency === "string") ops.push(setSetting("currency", normalizeCurrency(input.currency)));
   if (typeof input.invoiceExpiryHours === "number") ops.push(setSetting("invoice_expiry_hours", Math.round(input.invoiceExpiryHours)));

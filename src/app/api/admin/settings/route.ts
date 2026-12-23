@@ -55,6 +55,16 @@ export async function PATCH(req: Request) {
       }
       patch.trialPlan = body.trialPlan;
     }
+    if (body.trialDays !== undefined) {
+      const n = Number(body.trialDays);
+      if (!Number.isInteger(n) || n < 1 || n > 365) return NextResponse.json({ error: "مدت دوره آزمایشی پیش از تأیید ایمیل باید بین ۱ تا ۳۶۵ روز باشد" }, { status: 400 });
+      patch.trialDays = n;
+    }
+    if (body.verifiedTrialDays !== undefined) {
+      const n = Number(body.verifiedTrialDays);
+      if (!Number.isInteger(n) || n < 1 || n > 365) return NextResponse.json({ error: "مدت دوره آزمایشی پس از تأیید ایمیل باید بین ۱ تا ۳۶۵ روز باشد" }, { status: 400 });
+      patch.verifiedTrialDays = n;
+    }
     if (typeof body.paymentInstructions === "string") patch.paymentInstructions = body.paymentInstructions.slice(0, 4000);
     if (typeof body.basePromptAddendum === "string") patch.basePromptAddendum = body.basePromptAddendum.slice(0, 2000);
     if (body.chatTimeoutMs !== undefined) {

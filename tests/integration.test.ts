@@ -171,6 +171,17 @@ test("1. auth matrix: 18 authenticated endpoints reject anonymous (401), cross-t
 
 test("2. signup trial policy + email verification + forgot/reset + sessions + optional 2FA for admin", async () => {
   const c = new TestClient(env.base, nextIp());
+  // Admin-configurable trial durations drive both signup and post-verification trials.
+  const customTrial = await admin.patch("/api/admin/settings", { trialDays: 12, verifiedTrialDays: 20 });
+  assert.equal(customTrial.status, 200, customTrial.text);
+  assert.equal(customTrial.json.settings.trialDays, 12);
+  assert.equal(customTrial.json.settings.verifiedTrialDays, 20);
+  assert.equal((await admin.patch("/api/admin/settings", { trialDays: 0 })).status, 400);
+  assert.equal((await admin.patch("/api/admin/settings", { verifiedTrialDays: 366 })).status, 400);
+  const pubSettings = await c.get("/api/public/settings");
+  assert.equal(pubSettings.status, 200);
+  assert.equal(pubSettings.json.trialDays, 12);
+  assert.equal(pubSettings.json.verifiedTrialDays, 20);
   const email = `signup-${Date.now()}@test.local`;
   const signup = await c.post("/api/tenants", {
     businessType: "store", name: "فروشگاه ثبت‌نام", description: "تست", phone: "02100000000", address: "تهران",
@@ -183,7 +194,7 @@ test("2. signup trial policy + email verification + forgot/reset + sessions + op
   assert.equal(tenant.subscription!.plan.code, "starter", "unverified signup must start on Starter-size trial");
   assert.equal(tenant.subscription!.status, "trial");
   const approxDays = (tenant.subscription!.renewsAt.getTime() - Date.now()) / 86400000;
-  assert.ok(approxDays > 13.5 && approxDays <= 14.1, `trial should be 14 days, got ${approxDays}`);
+  assert.ok(approxDays > 11.5 && approxDays <= 12.1, `trial should follow configured 12 days, got ${approxDays}`);
   const user = await env.prisma.user.findUniqueOrThrow({ where: { email } });
   assert.equal(user.emailVerifiedAt, null);
   // Outbox email has verification token
@@ -194,10 +205,12 @@ test("2. signup trial policy + email verification + forgot/reset + sessions + op
   const verify = await c.post("/api/auth/verify-email", { token: decodeURIComponent(token!) });
   assert.equal(verify.status, 200, verify.text);
   const tenantAfter = await env.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, include: { subscription: { include: { plan: true } } } });
-  // Admin trial_plan setting is starter → even requested business stays starter after verification, but 30-day trial
+  // Admin trial_plan setting is starter → even requested business stays starter after verification, with configured 20-day trial
   assert.equal(tenantAfter.subscription!.plan.code, "starter");
   const daysAfter = (tenantAfter.subscription!.renewsAt.getTime() - Date.now()) / 86400000;
-  assert.ok(daysAfter > 29 && daysAfter <= 31, `verified trial should be 30 days, got ${daysAfter}`);
+  assert.ok(daysAfter > 19.5 && daysAfter <= 20.1, `verified trial should follow configured 20 days, got ${daysAfter}`);
+  // Restore defaults for later tests
+  await admin.patch("/api/admin/settings", { trialDays: 14, verifiedTrialDays: 30 });
   // Token is single-use
   assert.equal((await c.post("/api/auth/verify-email", { token: decodeURIComponent(token!) })).status, 400);
 

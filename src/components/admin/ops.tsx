@@ -190,6 +190,8 @@ export function AdminSettings() {
               </SelectContent>
             </Select>
           </div>
+          <div className="space-y-1.5"><Label htmlFor="settings-trial-days">مدت دوره آزمایشی پیش از تأیید ایمیل (روز)</Label><Input id="settings-trial-days" dir="ltr" type="number" min={1} max={365} value={form.trialDays} onChange={(e) => set("trialDays", Number(e.target.value))} /></div>
+          <div className="space-y-1.5"><Label htmlFor="settings-verified-trial-days">مدت دوره آزمایشی پس از تأیید ایمیل (روز)</Label><Input id="settings-verified-trial-days" dir="ltr" type="number" min={1} max={365} value={form.verifiedTrialDays} onChange={(e) => set("verifiedTrialDays", Number(e.target.value))} /></div>
           <div className="space-y-1.5"><Label htmlFor="settings-timeout">مهلت پاسخ مدل (میلی‌ثانیه)</Label><Input id="settings-timeout" dir="ltr" type="number" value={form.chatTimeoutMs} onChange={(e) => set("chatTimeoutMs", Number(e.target.value))} /></div>
           <div className="space-y-1.5"><Label htmlFor="settings-threshold">آستانه بازیابی RAG (۰.۰۵ تا ۰.۹)</Label><Input id="settings-threshold" dir="ltr" type="number" step="0.01" value={form.retrievalThreshold} onChange={(e) => set("retrievalThreshold", Number(e.target.value))} /></div>
           <div className="space-y-1.5"><Label htmlFor="settings-widget-ttl">اعتبار نشست ویجت (ثانیه)</Label><Input id="settings-widget-ttl" dir="ltr" type="number" value={form.widgetSessionTtlSec} onChange={(e) => set("widgetSessionTtlSec", Number(e.target.value))} /></div>

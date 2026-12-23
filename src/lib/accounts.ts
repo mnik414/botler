@@ -1,7 +1,7 @@
 // Account helpers: one-time tokens, trial upgrade after verification.
 import { db } from "@/lib/db";
 import { randomToken, hashToken } from "@/lib/crypto";
-import { addMonthsClamped } from "@/lib/date";
+import { addDays } from "@/lib/date";
 import { getPlatformSettings } from "@/lib/config";
 import { planToSnapshot } from "@/lib/plans";
 
@@ -27,8 +27,8 @@ export async function consumeOneTimeToken(token: string, type: "verify_email" | 
   return row.userId;
 }
 
-// After email verification: verified businesses move from the small Starter
-// trial (14 days) to the normal 30-day trial. Business trial only when the
+// After email verification: verified businesses move from the short unverified
+// trial to the configured verified trial duration. Business trial only when the
 // admin "trial_plan" setting allows it (default starter).
 export async function applyVerifiedTrial(tenantId: string): Promise<void> {
   try {
@@ -45,7 +45,7 @@ export async function applyVerifiedTrial(tenantId: string): Promise<void> {
     if (!plan) plan = await db.plan.findFirst({ where: { archivedAt: null, isActive: true }, orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }] });
     if (!plan) return;
     const now = new Date();
-    const normalEnd = addMonthsClamped(now, 1);
+    const normalEnd = addDays(now, settings.verifiedTrialDays);
     const renewsAt = tenant.subscription.renewsAt && tenant.subscription.renewsAt > normalEnd ? tenant.subscription.renewsAt : normalEnd;
     await db.subscription.update({
       where: { tenantId },

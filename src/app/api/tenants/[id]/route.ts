@@ -10,6 +10,7 @@ import { effectiveTenantStatus } from "@/lib/tenant-status";
 import { getRetrievalMode } from "@/lib/rag";
 import { getTenantEntitlements } from "@/lib/entitlements";
 import { parsePlanSnapshot, planToSnapshot } from "@/lib/plans";
+import { getPlatformSettings } from "@/lib/config";
 
 const PUBLIC_SELECT = {
   id: true,
@@ -159,10 +160,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         if (!body.planId) return NextResponse.json({ error: "planId نامعتبر است" }, { status: 400 });
         const plan = await db.plan.findUnique({ where: { id: body.planId } });
         if (!plan) return NextResponse.json({ error: "پلن یافت نشد" }, { status: 400 });
+        const settings = await getPlatformSettings();
         data.planId = plan.id;
         await db.subscription.upsert({
           where: { tenantId: id },
-          create: { tenantId: id, planId: plan.id, status: "trial", renewsAt: addDays(new Date(), 14), planSnapshotJson: JSON.stringify(planToSnapshot(plan)) },
+          create: { tenantId: id, planId: plan.id, status: "trial", renewsAt: addDays(new Date(), settings.trialDays), planSnapshotJson: JSON.stringify(planToSnapshot(plan)) },
           update: { planId: plan.id, planSnapshotJson: JSON.stringify(planToSnapshot(plan)) },
         });
       }

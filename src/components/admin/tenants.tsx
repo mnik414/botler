@@ -31,9 +31,15 @@ export function AdminTenants() {
   const [detailLoading, setDetailLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [plans, setPlans] = React.useState<any[]>([]);
-  const [trialDays, setTrialDays] = React.useState(14);
+  const [trialDays, setTrialDays] = React.useState("");
 
-  React.useEffect(() => { api<any[]>("/api/plans").then(setPlans).catch(() => {}); }, []);
+  React.useEffect(() => {
+    api<any[]>("/api/plans").then(setPlans).catch(() => {});
+    api<any>("/api/admin/settings").then((r) => {
+      const days = r?.settings?.trialDays;
+      if (typeof days === "number") setTrialDays(String(days));
+    }).catch(() => {});
+  }, []);
 
   const filtered = React.useMemo(() => {
     if (!data) return [];
@@ -165,8 +171,8 @@ export function AdminTenants() {
                     <SelectContent>{plans.map((p) => <SelectItem key={p.id} value={p.id}>{p.name} ({p.code})</SelectItem>)}</SelectContent>
                   </Select>
                   <div className="flex gap-2 items-center">
-                    <Input dir="ltr" type="number" className="h-8 w-20 text-xs" value={trialDays} onChange={(e) => setTrialDays(Number(e.target.value))} />
-                    <Button size="sm" variant="outline" className="h-8 text-[11px]" onClick={() => patchTenant(detail, { extendTrialDays: trialDays }, "دوره آزمایشی تمدید شد")}>تمدید آزمایشی از امروز</Button>
+                    <Input dir="ltr" type="number" min={1} max={365} className="h-8 w-20 text-xs" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
+                    <Button size="sm" variant="outline" className="h-8 text-[11px]" disabled={busy || !Number.isInteger(Number(trialDays)) || Number(trialDays) < 1 || Number(trialDays) > 365} onClick={() => patchTenant(detail, { extendTrialDays: Number(trialDays) }, "دوره آزمایشی تمدید شد")}>تمدید آزمایشی از امروز</Button>
                   </div>
                 </div>
                 <div className="rounded-lg border p-3 space-y-2">
