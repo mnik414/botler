@@ -217,6 +217,7 @@ export interface ChatResponse {
   sources?: RagSource[];
   actions?: ChatAction[];
   handoff: boolean;
+  operatorPending?: boolean;
   lead: { detected: boolean; saved?: boolean };
   growth: { isBusinessOwner: boolean; score: number; signals: string[] };
   leadCaptured?: boolean;

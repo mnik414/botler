@@ -398,24 +398,35 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       persistConversation(newCid, newTok);
       void loadConversations();
     }
-    const finalMsg: WidgetMsg = {
-      id: `reply-${Date.now()}`,
-      role: "assistant",
-      content: reply.reply,
-      confidence: reply.confidence,
-      sources: reply.sources,
-      actions: Array.isArray(reply.actions) && reply.actions.length ? reply.actions : undefined,
-      createdAt: new Date().toISOString(),
-    };
+    const replyText = typeof reply.reply === "string" ? reply.reply : "";
+    const finalMsg: WidgetMsg | null = replyText
+      ? {
+          id: `reply-${Date.now()}`,
+          role: "assistant",
+          content: replyText,
+          confidence: reply.confidence,
+          sources: reply.sources,
+          actions: Array.isArray(reply.actions) && reply.actions.length ? reply.actions : undefined,
+          createdAt: new Date().toISOString(),
+        }
+      : null;
     setMessages((m) => {
       const withoutStreaming = m.filter((x) => x.id !== streamingId);
-      if (withoutStreaming.some((x) => x.id === finalMsg.id)) return withoutStreaming;
-      if (optimistic && !withoutStreaming.some((x) => x.id === optimistic.id)) return [...withoutStreaming, finalMsg];
-      // If streaming bubble existed, replace its content in place to avoid duplicate assistant bubble
-      if (m.some((x) => x.id === streamingId)) {
-        return m.map((x) => x.id === streamingId ? finalMsg : x);
+      if (finalMsg) {
+        const msg = finalMsg;
+        if (withoutStreaming.some((x) => x.id === msg.id)) return withoutStreaming;
+        if (optimistic && !withoutStreaming.some((x) => x.id === optimistic.id)) return [...withoutStreaming, msg];
+        // If streaming bubble existed, replace its content in place to avoid duplicate assistant bubble
+        if (m.some((x) => x.id === streamingId)) {
+          return m.map((x) => x.id === streamingId ? msg : x);
+        }
+        return [...withoutStreaming, msg];
       }
-      return [...withoutStreaming, finalMsg];
+      // Operator handoff: message is queued for the operator, no AI bubble.
+      if (optimistic && !withoutStreaming.some((x) => x.id === optimistic.id)) {
+        return [...withoutStreaming, optimistic];
+      }
+      return withoutStreaming;
     });
     setHandoff(!!reply.handoff);
     if (reply.leadCaptured) toast.success("اطلاعات شما ثبت شد، به‌زودی تماس می‌گیریم.");

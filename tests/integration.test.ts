@@ -520,6 +520,31 @@ test("9. human handoff: operator reply delivered to widget via server history, s
     assert.ok(convo.operatorUnread >= 1);
     const unanswered = await env.prisma.unansweredQuestion.count({ where: { tenantId: tid, conversationId: convId } });
     assert.ok(unanswered >= 1);
+    // Messages sent after handoff must NOT invoke the AI again; they queue for the operator.
+    const llmCallsBeforeHandoff = mockAi.state.requests.length;
+    const queuedMsg = await chat(c, tid, sess.json.token, "پیام دوم برای اپراتور", {
+      conversationId: convId, trackToken, extra: { clientMessageId: "handoff-msg-1" },
+    });
+    assert.equal(queuedMsg.status, 200, queuedMsg.text);
+    assert.equal(queuedMsg.json.handoff, true);
+    assert.equal(queuedMsg.json.reply, "");
+    assert.equal(queuedMsg.json.operatorPending, true);
+    assert.equal(mockAi.state.requests.length, llmCallsBeforeHandoff, "handoff conversation must not call AI again");
+    const afterHandoffMsg = await env.prisma.conversation.findUniqueOrThrow({ where: { id: convId } });
+    assert.equal(afterHandoffMsg.status, "handoff");
+    assert.ok(afterHandoffMsg.operatorUnread >= 2);
+    const queuedRow = await env.prisma.message.findFirstOrThrow({ where: { conversationId: convId }, orderBy: { createdAt: "desc" } });
+    assert.equal(queuedRow.role, "user");
+    assert.equal(queuedRow.content, "پیام دوم برای اپراتور");
+    // Idempotent retry of the queued message returns handoff state without duplicating the row.
+    const retryQueued = await chat(c, tid, sess.json.token, "پیام دوم برای اپراتور", {
+      conversationId: convId, trackToken, extra: { clientMessageId: "handoff-msg-1" },
+    });
+    assert.equal(retryQueued.status, 200, retryQueued.text);
+    assert.equal(retryQueued.json.duplicate, true);
+    assert.equal(retryQueued.json.handoff, true);
+    assert.equal(mockAi.state.requests.length, llmCallsBeforeHandoff);
+    assert.equal(await env.prisma.message.count({ where: { conversationId: convId, content: "پیام دوم برای اپراتور" } }), 1);
     // Operator replies
     const reply = await operator.post("/api/conversations", { tenantId: tid, conversationId: convId, content: "سلام، من اپراتور هستم" });
     assert.equal(reply.status, 201, reply.text);
@@ -588,6 +613,22 @@ test("10. channels: verified connect, webhook auth before JSON, idempotency, del
   assert.equal((await dup.json()).duplicate, true);
   assert.equal(mockAi.state.requests.length, reqBefore);
   assert.equal(mockAi.state.sendCalls.length, 1);
+  // Channel conversation in handoff: later customer messages must queue for the operator, no AI call/reply.
+  const convHandoff = await env.prisma.conversation.findFirstOrThrow({ where: { tenantId: tid, channel: "telegram", senderKey: `${tid}:telegram:555001` } });
+  await env.prisma.conversation.update({ where: { id: convHandoff.id }, data: { status: "handoff" } });
+  const reqBeforeHandoffMsg = mockAi.state.requests.length;
+  const sendBeforeHandoffMsg = mockAi.state.sendCalls.length;
+  const handoffUpdate = { update_id: 777002, message: { message_id: 2, text: "پیام دوم مشتری برای اپراتور", chat: { id: 555001 }, from: { first_name: "علی" } } };
+  const handoffHook = await fetch(env.base + webhookPath, { method: "POST", headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret }, body: JSON.stringify(handoffUpdate) });
+  assert.equal(handoffHook.status, 200, await handoffHook.clone().text());
+  assert.equal(mockAi.state.requests.length, reqBeforeHandoffMsg, "channel handoff conversation must not call AI again");
+  assert.equal(mockAi.state.sendCalls.length, sendBeforeHandoffMsg, "channel handoff conversation must not send an AI reply");
+  const convAfterHandoffMsg = await env.prisma.conversation.findUniqueOrThrow({ where: { id: convHandoff.id } });
+  assert.equal(convAfterHandoffMsg.status, "handoff");
+  assert.ok(convAfterHandoffMsg.operatorUnread >= 1);
+  const handoffMsgRow = await env.prisma.message.findFirstOrThrow({ where: { conversationId: convHandoff.id }, orderBy: { createdAt: "desc" } });
+  assert.equal(handoffMsgRow.role, "user");
+  assert.equal(handoffMsgRow.content, "پیام دوم مشتری برای اپراتور");
   // Conversation quota counted for channel conversations: limit 1
   // Use a dedicated tenant with starter plan and set its subscription usage to limit-1 before first webhook
   const limTenant = await createTenantWithOwner("quota-chan", "کافه سهمیه", { planCode: "starter" });

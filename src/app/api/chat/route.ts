@@ -134,7 +134,8 @@ export async function POST(req: Request) {
           conversationId: convo.id,
           trackToken: convo.trackToken,
           reply: replyMsg?.content || "",
-          handoff: replyMsg?.handoff || false,
+          handoff: convo.status === "handoff" || !!replyMsg?.handoff,
+          ...(convo.status === "handoff" && !replyMsg ? { operatorPending: true } : {}),
           ...(widgetSettings.showConfidence ? { confidence: replyMsg?.confidence || 0 } : {}),
           ...(widgetSettings.showSources ? { sources: storedSources } : {}),
           actions: parseChatActions(replyMsg?.actionsJson),
@@ -171,6 +172,32 @@ export async function POST(req: Request) {
     }
     if (convo && sessionMsgCount >= settings.limits.dailySessionMessages) {
       return NextResponse.json({ error: "سقف پیام این گفتگو پر شده است. لطفاً گفتگوی جدیدی شروع کنید.", code: "SESSION_MESSAGE_LIMIT" }, { status: 429 });
+    }
+
+    // Handoff conversations belong to a human operator: never run AI again.
+    // Store the visitor's message for the operator inbox and keep handoff state.
+    if (convo && convo.status === "handoff") {
+      if (!hasAction) {
+        await db.message.create({
+          data: { conversationId: convo.id, role: "user", content: message.slice(0, settings.limits.maxMessageLen), clientKey, clientIp: ip },
+        });
+        await db.conversation.update({
+          where: { id: convo.id },
+          data: { operatorUnread: { increment: 1 }, messageCount: { increment: 1 }, updatedAt: new Date() },
+        });
+      }
+      return NextResponse.json({
+        conversationId: convo.id,
+        trackToken: convo.trackToken,
+        reply: "",
+        handoff: true,
+        operatorPending: true,
+        actions: [],
+        lead: { detected: false, saved: false },
+        growth: { isBusinessOwner: false, score: 0, signals: [] },
+        leadCaptured: false,
+        bookingCreated: null,
+      });
     }
 
     const quota = await checkQuota(tenantId);

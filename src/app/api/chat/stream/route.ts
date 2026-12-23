@@ -49,7 +49,7 @@ export async function POST(req: Request) {
         };
         try {
           send("meta", meta);
-          const chunks = String(reply || "").match(/[\s\S]{1,24}/g) || [""];
+          const chunks = reply ? (String(reply).match(/[\s\S]{1,24}/g) || [String(reply)]) : [];
           for (const text of chunks) {
             send("delta", { text });
             await new Promise((r) => setTimeout(r, 10));

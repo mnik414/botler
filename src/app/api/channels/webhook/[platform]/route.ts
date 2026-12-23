@@ -78,7 +78,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ platfor
       if (outcome.status !== 200) return NextResponse.json(outcome.body, { status: outcome.status });
       finalBody = outcome.body;
     }
-    if (finalBody && (finalBody.duplicate || finalBody.dead || finalBody.resent)) {
+    if (finalBody && (finalBody.duplicate || finalBody.dead || finalBody.resent || finalBody.operatorPending)) {
       return NextResponse.json(finalBody);
     }
     return NextResponse.json({ ok: true, replied: true });
@@ -166,6 +166,17 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
   const isNewConversation = !existingConv;
 
   try {
+    // Handoff conversations belong to a human operator: store the message for the
+    // operator inbox without calling the AI or sending an automated channel reply.
+    if (existingConv && existingConv.status === "handoff") {
+      await db.message.create({ data: { conversationId: existingConv.id, role: "user", content: String(parsed.text).slice(0, 4000) } });
+      await db.conversation.update({
+        where: { id: existingConv.id },
+        data: { operatorUnread: { increment: 1 }, messageCount: { increment: 1 }, updatedAt: new Date() },
+      });
+      await db.processedEvent.update({ where: { id: event.id }, data: { status: "done", attempts: 0, lastError: "" } });
+      return { status: 200, body: { ok: true, operatorPending: true } };
+    }
     if (isNewConversation) {
       const convReserve = await reserveConversations(tenantId, 1);
       if (!convReserve.ok) {
