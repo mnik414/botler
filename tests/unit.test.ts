@@ -10,6 +10,9 @@ import { normalizePhone } from "../src/lib/ai-engine";
 import { addMonthsClamped } from "../src/lib/date";
 import { safeEqual } from "../src/lib/safe-equal";
 import { parsePagination } from "../src/lib/pagination";
+import { expandFinglish } from "../src/lib/text";
+import { detectSocialIntent, looksLikeOffTopic } from "../src/lib/ai-engine";
+import { validateFlowDefinition, travelRoleTemplate, flowNodeActions } from "../src/lib/flow-definition";
 
 test("toEn converts Persian and Arabic-Indic digits", () => {
   assert.equal(toEn("۰۹۱۲۳۴۵۶۷۸۹"), "09123456789");
@@ -135,4 +138,49 @@ test("secret encryption round-trips and leaves legacy plaintext readable", () =>
   assert.equal(decryptSecret(encrypted), plain);
   assert.equal(decryptSecret('{"legacy":true}'), '{"legacy":true}');
   assert.equal(encryptSecret(encrypted), encrypted, "already encrypted values are not double-encrypted");
+});
+
+test("Finglish hints expand common Persian queries", () => {
+  assert.ok(expandFinglish("saat kari").includes("ساعت کاری"));
+  assert.ok(expandFinglish("khadamt?").includes("خدمات"));
+  assert.ok(expandFinglish("gheymat tura").includes("قیمت"));
+});
+
+test("social intents are recognized naturally (including Finglish) without swallowing business questions", () => {
+  assert.equal(detectSocialIntent("khobi"), "how_are_you");
+  assert.equal(detectSocialIntent("are you good?"), "how_are_you");
+  assert.equal(detectSocialIntent("how can you help"), "capability");
+  assert.equal(detectSocialIntent("تو کی هستی؟"), "who");
+  assert.equal(detectSocialIntent("ممنون"), "thanks");
+  assert.equal(detectSocialIntent("رزرو میز میخوام"), null);
+  assert.equal(looksLikeOffTopic("پایتخت فرانسه کجاست؟"), true);
+  assert.equal(looksLikeOffTopic("قیمت رزرو ون چقدر است؟"), false);
+});
+
+test("guided flow validation and option mapping", () => {
+  const template = travelRoleTemplate();
+  const ok = validateFlowDefinition(template);
+  assert.equal(ok.ok, true);
+  if (!ok.ok) return;
+  assert.equal(ok.definition.nodes.length, 3);
+  const root = ok.definition.nodes.find((n) => n.id === ok.definition.startNodeId)!;
+  const actions = flowNodeActions("flow-1", root);
+  assert.equal(actions.length, 3);
+  assert.equal(actions[0].kind, "flow_option");
+  assert.equal(actions[2].kind, "send");
+  assert.equal(actions[2].sendText, "سوالات متداول");
+
+  const badNext = validateFlowDefinition({
+    startNodeId: "a",
+    nodes: [{ id: "a", message: "سلام", options: [{ id: "x", label: "برو", action: "next", nextNodeId: "missing" }] }],
+  });
+  assert.equal(badNext.ok, false);
+  const duplicate = validateFlowDefinition({
+    startNodeId: "a",
+    nodes: [
+      { id: "a", message: "سلام", options: [] },
+      { id: "a", message: "تکراری", options: [] },
+    ],
+  });
+  assert.equal(duplicate.ok, false);
 });

@@ -114,15 +114,51 @@ function ConversationDetail({ conversation, onReply }: { conversation: Conversat
   const [sending, setSending] = React.useState(false);
   const [retrying, setRetrying] = React.useState<string | null>(null);
   const [resolving, setResolving] = React.useState(false);
+  const [showJump, setShowJump] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement>(null);
+  const stickRef = React.useRef(true);
+  const initialScrollRef = React.useRef(true);
+  const lastSigRef = React.useRef("");
   const st = CONVO_STATUS[conversation.status] || CONVO_STATUS.ai;
 
   // Poll messages for live incoming customer messages.
   React.useEffect(() => {
-    const t = setInterval(reload, 3500);
+    const t = setInterval(reload, 5000);
     return () => clearInterval(t);
   }, [reload]);
-  React.useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" }); }, [messages]);
+  React.useEffect(() => {
+    const list = messages || [];
+    const sig = list.map((m) => `${m.id}:${m.content.length}:${m.deliveryStatus || ""}`).join("|");
+    if (sig === lastSigRef.current) return;
+    lastSigRef.current = sig;
+    const el = scrollRef.current;
+    if (!el || list.length === 0) return;
+    if (initialScrollRef.current) {
+      el.scrollTop = el.scrollHeight;
+      initialScrollRef.current = false;
+      stickRef.current = true;
+      return;
+    }
+    if (stickRef.current) {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    } else {
+      setShowJump(true);
+    }
+  }, [messages]);
+  const onMessagesScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stickRef.current = near;
+    if (near) setShowJump(false);
+  };
+  const jumpToLatest = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = true;
+    setShowJump(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
 
   const sendReply = async () => {
     const text = reply.trim();
@@ -184,7 +220,8 @@ function ConversationDetail({ conversation, onReply }: { conversation: Conversat
         </div>
       </div>
 
-      <div ref={scrollRef} tabIndex={0} aria-label="پیام‌های گفتگو" className="flex-1 overflow-y-auto scroll-area p-4 space-y-3 bg-muted/20">
+      <div className="relative flex-1 min-h-0">
+      <div ref={scrollRef} onScroll={onMessagesScroll} tabIndex={0} aria-label="پیام‌های گفتگو" className="h-full overflow-y-auto scroll-area p-4 space-y-3 bg-muted/20">
         {loading ? <div className="space-y-3"><LoadingBlock lines={4} /></div> : error ? <ErrorBlock message={error} onRetry={reload} /> : (messages || []).length === 0 ? (
           <EmptyState icon={MessagesSquare} title="پیامی وجود ندارد" />
         ) : (messages || []).map((m) => (
@@ -200,6 +237,15 @@ function ConversationDetail({ conversation, onReply }: { conversation: Conversat
             )}
           </div>
         ))}
+      </div>
+      {showJump && (
+        <button
+          onClick={jumpToLatest}
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border bg-background/95 backdrop-blur px-3 py-1.5 text-[11px] shadow-md hover:bg-accent"
+        >
+          جدیدترین پیام‌ها ↓
+        </button>
+      )}
       </div>
 
       <div className="border-t p-3 bg-card">

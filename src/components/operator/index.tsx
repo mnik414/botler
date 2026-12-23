@@ -150,11 +150,38 @@ export function OperatorView() {
     return () => clearInterval(t);
   }, [selectedId, loadMessages]);
 
-  // Auto-scroll to bottom on new messages
+  // Smart auto-scroll: jump on opening a chat, stay pinned only if the operator
+  // is already near the bottom; polling with unchanged messages never scrolls.
   const msgScrollRef = React.useRef<HTMLDivElement>(null);
+  const msgStickRef = React.useRef(true);
+  const msgInitRef = React.useRef(false);
+  const msgSigRef = React.useRef("");
   React.useEffect(() => {
-    msgScrollRef.current?.scrollTo({ top: msgScrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages.length, loadingMsg]);
+    msgStickRef.current = true;
+    msgInitRef.current = false;
+    msgSigRef.current = "";
+  }, [selectedId]);
+  React.useEffect(() => {
+    const list = loadingMsg ? [] : messages;
+    if (loadingMsg || !list.length) return;
+    const sig = list.map((m) => `${m.id}:${m.content.length}`).join("|");
+    if (sig === msgSigRef.current) return;
+    msgSigRef.current = sig;
+    const el = msgScrollRef.current;
+    if (!el) return;
+    if (!msgInitRef.current) {
+      msgInitRef.current = true;
+      msgStickRef.current = true;
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    if (msgStickRef.current) el.scrollTop = el.scrollHeight;
+  }, [messages, loadingMsg]);
+  const onMsgScroll = () => {
+    const el = msgScrollRef.current;
+    if (!el) return;
+    msgStickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
 
   const selected = conversations.find((c) => c.id === selectedId) || null;
 
@@ -168,6 +195,7 @@ export function OperatorView() {
         method: "POST",
         body: JSON.stringify({ conversationId: selectedId, content: text, tenantId }),
       });
+      msgStickRef.current = true;
       setMessages((m) => [...m, msg]);
       if (msg.deliveryStatus === "delivered") {
         setAnswered((a) => ({ ...a, [selectedId]: true }));
@@ -481,7 +509,7 @@ export function OperatorView() {
               </div>
 
               {/* Messages */}
-              <div ref={msgScrollRef} className="flex-1 overflow-y-auto scroll-area p-4 space-y-3 bg-muted/20">
+              <div ref={msgScrollRef} onScroll={onMsgScroll} className="flex-1 overflow-y-auto scroll-area p-4 space-y-3 bg-muted/20">
                 {loadingMsg ? (
                   <div className="space-y-3">
                     {Array.from({ length: 4 }).map((_, i) => (

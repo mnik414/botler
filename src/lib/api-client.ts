@@ -1,5 +1,6 @@
 // Client-side API helpers
 import type { ChatMessage, RagSource } from "@/lib/types";
+import type { ChatAction } from "@/lib/flow-definition";
 
 export function readClientCookie(name: string): string {
   if (typeof document === "undefined") return "";
@@ -214,6 +215,7 @@ export interface ChatResponse {
   reply: string;
   confidence?: number;
   sources?: RagSource[];
+  actions?: ChatAction[];
   handoff: boolean;
   lead: { detected: boolean; saved?: boolean };
   growth: { isBusinessOwner: boolean; score: number; signals: string[] };

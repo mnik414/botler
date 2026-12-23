@@ -32,6 +32,48 @@ export function tokenize(input: string): string[] {
     .filter((t) => t.length > 1 && !STOPWORDS.has(t));
 }
 
+// Common Persian typed in Latin script (Finglish) → Persian equivalents.
+// Used to expand retrieval queries & intent detection without changing the
+// original message. Order matters: phrases before single tokens.
+const FINGLISH_PHRASES: [RegExp, string][] = [
+  [/\bsaat\s*ekari\b|\bsaat\s*kari\b|\bsaate\s*kari\b/gi, "ساعت کاری"],
+  [/\bhow\s+can\s+you\s+help\b/gi, "چه کاری می توانید انجام دهید"],
+  [/\bwhat\s+can\s+you\s+do\b/gi, "چه کاری می توانید انجام دهید"],
+  [/\bwho\s+are\s+you\b/gi, "تو کی هستی"],
+  [/\bhow\s+are\s+you\b|\bhow\s+r\s+u\b/gi, "چطوری خوبی"],
+  [/\bthank(s|\s+you)\b/gi, "ممنون تشکر"],
+];
+
+const FINGLISH_TOKENS: Record<string, string> = {
+  saat: "ساعت", kari: "کاری", khadamat: "خدمات", khadamt: "خدمات", khedmat: "خدمات",
+  khedmatat: "خدمات", gheymat: "قیمت", gheimat: "قیمت", gheimate: "قیمت",
+  rezerv: "رزرو", reserve: "رزرو", reservation: "رزرو", booking: "رزرو",
+  salam: "سلام", khobi: "خوبی", khoobi: "خوبی", chetori: "چطوری",
+  chatori: "چطوری", chotor: "چطوری", mamnoon: "ممنون", mersi: "ممنون",
+  bime: "بیمه", viza: "ویزا", visa: "ویزا", otel: "هتل", hotel: "هتل",
+  tour: "تور", driver: "راننده", ranande: "راننده", passenger: "مسافر",
+  mosafer: "مسافر", address: "آدرس", adres: "آدرس", telefon: "تلفن",
+  phone: "تلفن", website: "وبسایت", support: "پشتیبانی", poshtibani: "پشتیبانی",
+  khadamatetoon: "خدمات", khadamateton: "خدمات", gheymate: "قیمت",
+};
+
+export function expandFinglish(input: string): string {
+  const raw = String(input || "");
+  if (!raw) return "";
+  const hints: string[] = [];
+  for (const [re, fa] of FINGLISH_PHRASES) {
+    if (re.test(raw)) {
+      hints.push(fa);
+      re.lastIndex = 0;
+    }
+  }
+  for (const tok of raw.toLowerCase().split(/[^a-z]+/)) {
+    const fa = FINGLISH_TOKENS[tok];
+    if (fa) hints.push(fa);
+  }
+  return Array.from(new Set(hints.join(" ").split(/\s+/).filter(Boolean))).join(" ");
+}
+
 export interface TextChunk {
   text: string;
   keywords: string[];

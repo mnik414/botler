@@ -150,18 +150,41 @@ export function useAsync<T>(fn: () => Promise<T>, deps: any[] = []): { data: T |
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [tick, setTick] = React.useState(0);
+  const fnRef = React.useRef(fn);
+  React.useEffect(() => { fnRef.current = fn; });
+  const depsKey = JSON.stringify(deps);
+  const lastDepsKey = React.useRef<string | null>(null);
+  const hasDataRef = React.useRef(false);
 
   React.useEffect(() => {
     let mounted = true;
-    setLoading(true);
-    setError(null);
-    fn()
-      .then((r) => mounted && (setData(r), setLoading(false)))
-      .catch((e) => mounted && (setError(e?.message || "خطا"), setLoading(false)));
+    const depsChanged = lastDepsKey.current !== depsKey;
+    lastDepsKey.current = depsKey;
+    if (depsChanged) {
+      setLoading(true);
+      setError(null);
+    }
+    fnRef.current()
+      .then((r) => {
+        if (!mounted) return;
+        hasDataRef.current = true;
+        setData(r);
+        setError(null);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        // Background refreshes (polling) keep the last good data instead of
+        // replacing the whole tab with an error/skeleton.
+        if (depsChanged || !hasDataRef.current) {
+          setError(e?.message || "خطا");
+          setLoading(false);
+        }
+      });
     return () => {
       mounted = false;
     };
-  }, [...deps, tick]);
+  }, [depsKey, tick]);
 
   const reload = React.useCallback(() => setTick((t) => t + 1), []);
   return { data, loading, error, reload };

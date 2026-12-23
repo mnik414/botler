@@ -3,11 +3,15 @@ import { db } from "@/lib/db";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseWidgetSettings } from "@/lib/tenant-settings";
 import { handleRouteError } from "@/lib/http";
+import { parseChatActions, parseFlowState as parseFlowStateSafe } from "@/lib/flow-definition";
 
-function safeSources(json: string): any[] {
+function parseSourceList(json: string): { id: string; title: string }[] {
   try {
     const arr = JSON.parse(json || "[]");
-    return Array.isArray(arr) ? arr.slice(0, 3).map((x: any) => ({ title: String(x?.title || "").slice(0, 80) })) : [];
+    if (!Array.isArray(arr)) return [];
+    return arr.slice(0, 3).map((x: any) => typeof x === "string"
+      ? { id: x, title: "" }
+      : { id: String(x?.id || ""), title: String(x?.title || "") });
   } catch {
     return [];
   }
@@ -38,23 +42,45 @@ export async function GET(req: Request) {
       where: { conversationId: convo.id, role: { in: ["user", "assistant", "operator"] } },
       orderBy: { createdAt: "asc" },
       take: 200,
-      select: { id: true, role: true, content: true, createdAt: true, deliveryStatus: true, sourcesJson: true, confidence: true, handoff: true },
+      select: { id: true, role: true, content: true, createdAt: true, deliveryStatus: true, sourcesJson: true, actionsJson: true, confidence: true, handoff: true },
     });
+    const parsedSources = new Map<string, { id: string; title: string }[]>();
+    const legacyIds = new Set<string>();
+    for (const m of messages) {
+      const list = m.role === "assistant" ? parseSourceList(m.sourcesJson) : [];
+      parsedSources.set(m.id, list);
+      for (const s of list) if (s.id && !s.title) legacyIds.add(s.id);
+    }
+    const titleMap = new Map<string, string>();
+    if (legacyIds.size) {
+      const items = await db.knowledgeItem.findMany({
+        where: { id: { in: Array.from(legacyIds) }, tenantId },
+        select: { id: true, title: true, question: true },
+      }).catch(() => []);
+      for (const item of items) titleMap.set(item.id, item.question || item.title || "منبع");
+    }
+    const lastIndex = messages.length - 1;
     return NextResponse.json({
       conversationId: convo.id,
       status: convo.status,
       satisfaction: convo.satisfaction,
       showSources: settings.showSources,
       showConfidence: settings.showConfidence,
-      messages: messages.map((m) => ({
-        id: m.id,
-        role: m.role,
-        content: m.content,
-        createdAt: m.createdAt,
-        deliveryStatus: m.role === "operator" ? m.deliveryStatus || "delivered" : "",
-        ...(settings.showConfidence && m.role === "assistant" ? { confidence: m.confidence } : {}),
-        ...(settings.showSources && m.role === "assistant" ? { sources: safeSources(m.sourcesJson) } : {}),
-      })),
+      flow: parseFlowStateSafe(convo.flowStateJson),
+      messages: messages.map((m, idx) => {
+        const sources = (parsedSources.get(m.id) || []).map((s) => ({ title: (s.title || titleMap.get(s.id) || "منبع").slice(0, 80) }));
+        const isLast = idx === lastIndex;
+        return {
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          createdAt: m.createdAt,
+          deliveryStatus: m.role === "operator" ? m.deliveryStatus || "delivered" : "",
+          ...(settings.showConfidence && m.role === "assistant" ? { confidence: m.confidence } : {}),
+          ...(settings.showSources && m.role === "assistant" ? { sources } : {}),
+          ...(isLast && m.role === "assistant" && convo.status !== "handoff" ? { actions: parseChatActions(m.actionsJson) } : {}),
+        };
+      }),
     });
   } catch (e) {
     return handleRouteError(e, "chat/history");

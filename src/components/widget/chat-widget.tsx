@@ -6,9 +6,10 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   MessageSquare, X, Send, Sparkles, FileText, Mic, Paperclip,
-  ShieldCheck, AlertCircle, UserPlus, TrendingUp, Bot, Wifi, CalendarCheck, Star, Headphones,
+  ShieldCheck, AlertCircle, Bot, Wifi, Star, Headphones, Plus, ArrowDown,
 } from "lucide-react";
 import { api, csrfHeader, type ChatResponse } from "@/lib/api-client";
+import type { ChatAction, ChatFaqButton, ChatStartFlow } from "@/lib/flow-definition";
 import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import { toFa } from "@/lib/format";
 import { toast } from "sonner";
@@ -29,6 +30,7 @@ interface WidgetMsg {
   sources?: { title?: string }[];
   createdAt?: string;
   deliveryStatus?: string;
+  actions?: ChatAction[];
 }
 
 interface WidgetSessionInfo {
@@ -36,6 +38,8 @@ interface WidgetSessionInfo {
   tenant: { id: string; slug: string; name: string; accentColor: string; logoUrl?: string };
   agent: { name: string; greetingMessage: string };
   widgetSettings: { position: "left" | "right"; bubbleText: string; logoUrl: string; showSources: boolean; showConfidence: boolean; quickQuestions: string[]; greeting: string; accentColor: string };
+  startFlow?: ChatStartFlow | null;
+  faqButtons?: ChatFaqButton[];
 }
 
 function storageKey(tenantId: string) { return `butler:conv:${tenantId}`; }
@@ -99,11 +103,19 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const [rated, setRated] = useState(false);
   const [inIframe, setInIframe] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showJump, setShowJump] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sessionTokenRef = useRef<string>("");
   const conversationRef = useRef<{ id: string | null; token: string | null }>({ id: null, token: null });
+  const loadingRef = useRef(false);
+  const ratedRef = useRef(false);
+  const stickRef = useRef(true);
+  const autoScrollRef = useRef<"instant" | "smooth" | null>("instant");
+  const lastSigRef = useRef("");
+  const lastScrollSigRef = useRef("");
+  const setBusy = useCallback((v: boolean) => { loadingRef.current = v; setLoading(v); }, []);
 
   useEffect(() => { setInIframe(typeof window !== "undefined" && window.parent !== window); }, []);
 
@@ -128,17 +140,21 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     return r.data;
   }, [tenantId]);
 
-  const loadHistory = useCallback(async (cid: string, tok: string) => {
+  const loadHistory = useCallback(async (cid: string, tok: string, opts?: { initial?: boolean }) => {
     try {
       const res = await fetch(`/api/chat/history?tenantId=${encodeURIComponent(tenantId)}&conversationId=${encodeURIComponent(cid)}&trackToken=${encodeURIComponent(tok)}`, { credentials: "include", headers: csrfHeader() });
+      if (conversationRef.current.id !== cid) return; // stale poll after "new chat"
       if (!res.ok) {
         if (res.status === 404) {
           try { localStorage.removeItem(storageKey(tenantId)); } catch {}
           setConversationId(null); setTrackToken(null); setMessages([]);
+          conversationRef.current = { id: null, token: null };
+          lastSigRef.current = "";
         }
         return;
       }
       const data = await res.json();
+      if (conversationRef.current.id !== cid) return;
       setHandoff(data.status === "handoff");
       if (Array.isArray(data.messages)) {
         const mapped: WidgetMsg[] = data.messages.map((m: any) => ({
@@ -147,17 +163,29 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           confidence: data.showConfidence ? m.confidence : undefined,
           sources: data.showSources ? m.sources : undefined,
           deliveryStatus: m.deliveryStatus,
+          actions: Array.isArray(m.actions) && m.actions.length ? m.actions : undefined,
         }));
-        setMessages((prev) => (loading ? prev : mapped.length >= prev.length ? mapped : prev));
-        if (mapped.some((m) => m.role === "user") && !rated) setShowFeedback(true);
+        const sig = mapped.map((m) => `${m.id}:${m.content.length}:${m.actions?.length || 0}:${m.deliveryStatus || ""}`).join("|");
+        if (sig !== lastSigRef.current && !loadingRef.current) {
+          lastSigRef.current = sig;
+          if (opts?.initial) autoScrollRef.current = "instant";
+          setMessages(mapped);
+          if (mapped.some((m) => m.role === "user") && !ratedRef.current) setShowFeedback(true);
+        }
       }
     } catch {}
-  }, [tenantId, loading, rated]);
+  }, [tenantId]);
 
-  // Initial boot + restore persisted conversation
+  // Initial boot + restore persisted conversation (runs once per tenant).
   useEffect(() => {
     let mounted = true;
     setConversationId(null); setTrackToken(null); setMessages([]); setHandoff(false); setRated(false); setShowFeedback(false);
+    ratedRef.current = false;
+    loadingRef.current = false; setLoading(false);
+    lastSigRef.current = "";
+    conversationRef.current = { id: null, token: null };
+    stickRef.current = true;
+    autoScrollRef.current = "instant";
     recognitionRef.current?.stop?.();
     (async () => {
       await initSession();
@@ -169,7 +197,8 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           if (parsed?.conversationId && parsed?.trackToken) {
             setConversationId(parsed.conversationId);
             setTrackToken(parsed.trackToken);
-            await loadHistory(parsed.conversationId, parsed.trackToken);
+            conversationRef.current = { id: parsed.conversationId, token: parsed.trackToken };
+            await loadHistory(parsed.conversationId, parsed.trackToken, { initial: true });
           }
         }
       } catch {}
@@ -180,15 +209,47 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     };
   }, [tenantId, initSession, loadHistory]);
 
+  // Smart auto-scroll: initial/restored history jumps instantly; sending a
+  // message scrolls smoothly; streaming pins only when already at bottom.
   useEffect(() => {
     if (!open) { recognitionRef.current?.stop?.(); setListening(false); return; }
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    const el = scrollRef.current;
+    if (!el) return;
+    const last = messages[messages.length - 1];
+    const sig = `${messages.length}:${last?.id || ""}:${last?.content.length || 0}:${loading ? 1 : 0}`;
+    const mode = autoScrollRef.current;
+    autoScrollRef.current = null;
+    if (mode) {
+      el.scrollTo({ top: el.scrollHeight, behavior: mode });
+      lastScrollSigRef.current = sig;
+      return;
+    }
+    if (sig !== lastScrollSigRef.current) {
+      lastScrollSigRef.current = sig;
+      if (stickRef.current) el.scrollTop = el.scrollHeight;
+      else if (messages.length > 0) setShowJump(true);
+    }
   }, [messages, loading, open]);
 
-  // Poll server history for operator replies (and keep handoff state until resolved).
+  const onMessagesScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stickRef.current = near;
+    if (near) setShowJump(false);
+  };
+  const jumpToLatest = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = true;
+    setShowJump(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
+
+  // Poll server history for operator replies (silently; no scroll/skeleton).
   useEffect(() => {
     if (!open || !conversationId || !trackToken) return;
-    const timer = setInterval(() => { loadHistory(conversationId, trackToken); }, 2500);
+    const timer = setInterval(() => { loadHistory(conversationId, trackToken); }, 4000);
     return () => clearInterval(timer);
   }, [open, conversationId, trackToken, loadHistory]);
 
@@ -208,6 +269,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       content: reply.reply,
       confidence: reply.confidence,
       sources: reply.sources,
+      actions: Array.isArray(reply.actions) && reply.actions.length ? reply.actions : undefined,
       createdAt: new Date().toISOString(),
     };
     setMessages((m) => {
@@ -223,18 +285,38 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     setHandoff(!!reply.handoff);
     if (reply.leadCaptured) toast.success("اطلاعات شما ثبت شد، به‌زودی تماس می‌گیریم.");
     if (reply.bookingCreated) toast.success(`${reply.bookingCreated.label} شما ثبت شد ✓`);
-    if (newCid && newTok) setTimeout(() => { loadHistory(newCid, newTok); }, 350);
+    if (newCid && newTok) setTimeout(() => {
+      if (conversationRef.current.id === newCid) loadHistory(newCid, newTok);
+    }, 350);
     setShowFeedback(true);
   }, [loadHistory]);
 
+  const startNewChat = useCallback(() => {
+    if (loadingRef.current) return;
+    try { localStorage.removeItem(storageKey(tenantId)); } catch {}
+    conversationRef.current = { id: null, token: null };
+    lastSigRef.current = "";
+    lastScrollSigRef.current = "";
+    ratedRef.current = false;
+    stickRef.current = true;
+    autoScrollRef.current = "instant";
+    setConversationId(null); setTrackToken(null); setMessages([]);
+    setHandoff(false); setRated(false); setShowFeedback(false); setInput(""); setShowJump(false);
+    // Refresh session quietly so new FAQ buttons / start flow become visible.
+    void initSession();
+  }, [tenantId, initSession]);
+
   const sendText = useCallback(async (raw: string) => {
     const text = raw.trim();
-    if (!text || loading) return;
+    if (!text || loadingRef.current) return;
     setInput("");
     const optimistic: WidgetMsg = { id: `local-${Date.now()}`, role: "user", content: text, createdAt: new Date().toISOString() };
     const streamingId = `stream-${Date.now()}`;
+    stickRef.current = true;
+    autoScrollRef.current = "smooth";
+    setShowJump(false);
     setMessages((m) => [...m, optimistic]);
-    setLoading(true);
+    setBusy(true);
     const clientMessageId = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const cid = conversationRef.current.id;
     const tok = conversationRef.current.token;
@@ -331,9 +413,74 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     } catch {
       cleanupFailure("ارتباط با سرور برقرار نشد. لطفاً دوباره تلاش کنید.");
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
-  }, [tenantId, loading, initSession, loadHistory, finishReply]);
+  }, [tenantId, initSession, finishReply, setBusy]);
+
+  const sendAction = useCallback(async (action: ChatAction) => {
+    if (loadingRef.current) return;
+    if (action.kind === "send") {
+      await sendText(action.sendText || action.label);
+      return;
+    }
+    const label = action.label;
+    const optimistic: WidgetMsg = { id: `local-${Date.now()}`, role: "user", content: label, createdAt: new Date().toISOString() };
+    setInput("");
+    stickRef.current = true;
+    autoScrollRef.current = "smooth";
+    setShowJump(false);
+    setMessages((m) => [...m, optimistic]);
+    setBusy(true);
+    const clientMessageId = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const cid = conversationRef.current.id;
+    const tok = conversationRef.current.token;
+    if (!sessionTokenRef.current) await initSession();
+
+    const cleanupFailure = (msg: string) => {
+      setMessages((m) => m.filter((x) => x.id !== optimistic.id));
+      toast.error(msg);
+    };
+
+    try {
+      const postAction = async () => fetch("/api/chat", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...csrfHeader() },
+        body: JSON.stringify({
+          tenantId,
+          conversationId: cid,
+          trackToken: tok,
+          widgetToken: sessionTokenRef.current,
+          clientMessageId,
+          action: { kind: action.kind, flowId: action.flowId, nodeId: action.nodeId, optionId: action.optionId, faqId: action.faqId },
+        }),
+      });
+      let res = await postAction();
+      if (res.status === 401) {
+        const d = await res.clone().json().catch(() => ({}));
+        if (d?.code === "WIDGET_TOKEN_INVALID") {
+          await initSession();
+          res = await postAction();
+        }
+      }
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        cleanupFailure(d?.error || "ارسال پیام ناموفق بود. لطفاً دوباره تلاش کنید.");
+        return;
+      }
+      const reply: ChatResponse = await res.json();
+      await finishReply(reply, optimistic, "");
+    } catch {
+      cleanupFailure("ارتباط با سرور برقرار نشد. لطفاً دوباره تلاش کنید.");
+    } finally {
+      setBusy(false);
+    }
+  }, [tenantId, initSession, finishReply, sendText, setBusy]);
+
+  const handleAction = useCallback((action: ChatAction) => {
+    if (action.kind === "send") void sendText(action.sendText || action.label);
+    else void sendAction(action);
+  }, [sendAction, sendText]);
 
   const send = useCallback(() => sendText(input), [input, sendText]);
 
@@ -342,6 +489,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     try {
       await api("/api/chat/feedback", { method: "POST", body: JSON.stringify({ tenantId, conversationId, trackToken, rating }) });
       setRated(true);
+      ratedRef.current = true;
       setShowFeedback(false);
       toast.success("ممنون از بازخورد شما!");
     } catch { toast.error("ثبت بازخورد ناموفق بود"); }
@@ -391,9 +539,30 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const quickQuestions = useMemo(() => {
     if (settings?.quickQuestions?.length) return settings.quickQuestions;
     if (isBotler) return ["باتلر چیه؟", "پلن‌ها و قیمت‌ها", "چطور منشی بسازم؟", "اتصال به سایت"];
-    return ["ساعات کاری؟", "قیمت‌ها چطوره؟", "رزرو میز", "شماره تماس"];
+    return [];
   }, [settings?.quickQuestions, isBotler]);
+  const startFlow = session?.startFlow || null;
+  const faqButtons = session?.faqButtons || [];
   const assistantCount = messages.filter((m) => m.role === "assistant").length;
+  const glassActionClass = "text-[12px] font-medium px-3.5 py-2 rounded-xl border border-primary/20 bg-background/80 backdrop-blur-sm shadow-sm hover:bg-accent hover:border-primary/40 active:scale-[0.98] transition text-foreground";
+  const renderActionButtons = (actions: ChatAction[], keyPrefix: string) => {
+    if (!actions.length) return null;
+    return (
+      <div className="flex flex-wrap gap-2 mt-2 justify-end" role="group" aria-label="گزینه‌های پاسخ">
+        {actions.map((action) => (
+          <button
+            key={`${keyPrefix}:${action.id}`}
+            type="button"
+            onClick={() => handleAction(action)}
+            disabled={loading}
+            className={`${glassActionClass} disabled:opacity-50`}
+          >
+            {action.label}
+          </button>
+        ))}
+      </div>
+    );
+  };
 
   const closeWidget = () => {
     if (variant === "floating") setOpen(false);
@@ -422,28 +591,69 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             <div className="text-[11px] text-white/85 flex items-center gap-1"><Wifi className="size-3" /> آنلاین · پاسخ خودکار</div>
           </div>
         </div>
-        {(variant === "floating" || inIframe) && (
-          <button onClick={closeWidget} aria-label="بستن گفتگو" className="p-1.5 rounded-lg hover:bg-white/15 transition shrink-0">
-            <X className="size-5" />
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            onClick={startNewChat}
+            disabled={loading}
+            aria-label="شروع گفتگوی جدید"
+            title="شروع گفتگوی جدید"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/15 transition text-[11px] font-medium disabled:opacity-50"
+          >
+            <Plus className="size-4" /> جدید
           </button>
-        )}
+          {(variant === "floating" || inIframe) && (
+            <button onClick={closeWidget} aria-label="بستن گفتگو" className="p-1.5 rounded-lg hover:bg-white/15 transition shrink-0">
+              <X className="size-5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Messages */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-4 space-y-3 bg-muted/30" style={{ minHeight: 200 }}>
+      <div className="relative flex-1 min-h-0">
+      <div ref={scrollRef} onScroll={onMessagesScroll} className="h-full overflow-y-auto px-3 py-4 space-y-3 bg-muted/30" style={{ minHeight: 200 }}>
         {sessionError && (
           <div className="mx-auto max-w-[92%] text-center text-xs bg-rose-500/10 text-rose-800 border border-rose-500/30 rounded-xl px-3 py-2.5">
             <AlertCircle className="size-4 inline ml-1" /> {sessionError}
           </div>
         )}
         {messages.length === 0 && !sessionError && (
-          <div className="flex justify-end">
-            <div className="max-w-[86%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm text-sm leading-6 text-white" style={{ background: solidAccent }}>
-              <p className="whitespace-pre-wrap">{greeting}</p>
+          <>
+            <div className="flex justify-end">
+              <div className="max-w-[86%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm text-sm leading-6 text-white" style={{ background: solidAccent }}>
+                <p className="whitespace-pre-wrap">{greeting}</p>
+              </div>
             </div>
-          </div>
+            {startFlow && (
+              <div className="flex justify-end">
+                <div className="max-w-[92%]">
+                  <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-sm text-sm leading-6 text-white" style={{ background: solidAccent }}>
+                    <p className="whitespace-pre-wrap">{startFlow.message}</p>
+                  </div>
+                  {renderActionButtons(startFlow.actions, "start")}
+                </div>
+              </div>
+            )}
+            {faqButtons.length > 0 && (
+              <div className="flex justify-end">
+                <div className="max-w-[94%]">
+                  {startFlow && <div className="text-[10px] text-muted-foreground mb-1 text-left">سوالات پرتکرار</div>}
+                  <div className="flex flex-wrap gap-2 justify-end" role="group" aria-label="سوالات متداول">
+                    {faqButtons.map((f) => {
+                      const action: ChatAction = { id: `faq:${f.id}`, label: f.question, kind: "faq", faqId: f.id };
+                      return (
+                        <button key={f.id} type="button" onClick={() => handleAction(action)} disabled={loading} className={`${glassActionClass} disabled:opacity-50`}>
+                          {action.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
         )}
-        {messages.map((m) => (
+        {messages.map((m, idx) => (
           <div key={m.id} className={`flex ${m.role === "user" ? "justify-start" : "justify-end"}`}>
             <div className="max-w-[86%]">
               {m.role === "operator" && (
@@ -460,7 +670,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
                 <p className="whitespace-pre-wrap break-words">{m.content}</p>
               </div>
               {m.role === "assistant" && (m.confidence !== undefined || (m.sources && m.sources.length > 0)) && (
-                <div className="flex flex-wrap items-center gap-1.5 mt-1.5 px-1">
+                <div className="flex flex-wrap items-center gap-1.5 mt-1.5 px-1 justify-end">
                   {m.confidence !== undefined && m.confidence > 0 && (
                     <Badge variant="outline" className={`text-[10px] gap-1 ${m.confidence > 0.6 ? "border-emerald-500/30 text-emerald-700" : "border-amber-500/30 text-amber-700"}`}>
                       <ShieldCheck className="size-2.5" /> اعتماد {toFa(Math.round((m.confidence || 0) * 100))}٪
@@ -473,6 +683,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
                   ))}
                 </div>
               )}
+              {m.role === "assistant" && idx === messages.length - 1 && !loading && m.actions?.length ? renderActionButtons(m.actions, m.id) : null}
             </div>
           </div>
         ))}
@@ -508,12 +719,22 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           </div>
         )}
       </div>
+      {showJump && messages.length > 0 && (
+        <button
+          type="button"
+          onClick={jumpToLatest}
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 rounded-full border bg-background/95 backdrop-blur px-3 py-1.5 text-[11px] shadow-md hover:bg-accent"
+        >
+          <ArrowDown className="size-3.5" /> جدیدترین پیام‌ها
+        </button>
+      )}
+      </div>
 
       {/* Quick questions */}
-      {messages.length === 0 && session && (
+      {messages.length === 0 && session && quickQuestions.length > 0 && (
         <div className="px-3 pb-2 flex flex-wrap gap-1.5 shrink-0">
           {quickQuestions.map((q) => (
-            <button key={q} onClick={() => sendText(q)} className="text-xs bg-background border rounded-full px-3 py-1.5 hover:bg-accent transition">{q}</button>
+            <button key={q} onClick={() => sendText(q)} className={`${glassActionClass} text-[11px] px-3 py-1.5 rounded-full`}>{q}</button>
           ))}
         </div>
       )}
@@ -542,17 +763,32 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           </Button>
         </div>
         <div className="flex items-center justify-between mt-1.5 px-1 gap-2">
-          <span className="text-[10px] text-muted-foreground flex items-center gap-1 shrink-0"><Bot className="size-3" /> پاسخ‌گویی هوشمند</span>
-          {trackToken && (
-            <button
-              onClick={async () => { try { await navigator.clipboard.writeText(trackToken); toast.success("کد پیگیری کپی شد"); } catch { toast.error("کپی ممکن نشد"); } }}
-              className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 min-w-0"
-              title="برای پیگیری درخواست، کد پیگیری و شماره تلفن خود را در صفحه پیگیری وارد کنید"
-            >
-              کد پیگیری: <span className="font-mono truncate max-w-[110px]" dir="ltr">{trackToken}</span>
-            </button>
-          )}
-          {messages.some((m) => m.role === "operator") && <span className="text-[10px] text-amber-700 flex items-center gap-1 shrink-0"><Headphones className="size-3" /> پاسخ اپراتور</span>}
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[10px] text-muted-foreground flex items-center gap-1 shrink-0"><Bot className="size-3" /> پاسخ‌گویی هوشمند</span>
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={startNewChat}
+                disabled={loading}
+                className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 shrink-0 disabled:opacity-50"
+                title="شروع یک گفتگوی خالی جدید"
+              >
+                <Plus className="size-3" /> گفتگوی جدید
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2 min-w-0 justify-end">
+            {trackToken && (
+              <button
+                onClick={async () => { try { await navigator.clipboard.writeText(trackToken); toast.success("کد پیگیری کپی شد"); } catch { toast.error("کپی ممکن نشد"); } }}
+                className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 min-w-0"
+                title="برای پیگیری درخواست، کد پیگیری و شماره تلفن خود را در صفحه پیگیری وارد کنید"
+              >
+                کد پیگیری: <span className="font-mono truncate max-w-[110px]" dir="ltr">{trackToken}</span>
+              </button>
+            )}
+            {messages.some((m) => m.role === "operator") && <span className="text-[10px] text-amber-700 flex items-center gap-1 shrink-0"><Headphones className="size-3" /> پاسخ اپراتور</span>}
+          </div>
         </div>
       </div>
     </div>

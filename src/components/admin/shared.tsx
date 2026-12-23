@@ -13,22 +13,33 @@ export function useAsync<T>(fn: () => Promise<T>, deps: React.DependencyList) {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [reloadKey, setReloadKey] = React.useState(0);
+  const fnRef = React.useRef(fn);
+  React.useEffect(() => { fnRef.current = fn; });
+  const depsKey = JSON.stringify(deps);
+  const lastDepsKey = React.useRef<string | null>(null);
+  const hasDataRef = React.useRef(false);
 
   const reload = React.useCallback(() => setReloadKey((k) => k + 1), []);
 
   React.useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError(null);
-    fn()
+    const depsChanged = lastDepsKey.current !== depsKey;
+    lastDepsKey.current = depsKey;
+    if (depsChanged) {
+      setLoading(true);
+      setError(null);
+    }
+    fnRef.current()
       .then((r) => {
-        if (active) {
-          setData(r);
-          setLoading(false);
-        }
+        if (!active) return;
+        hasDataRef.current = true;
+        setData(r);
+        setError(null);
+        setLoading(false);
       })
       .catch((e: any) => {
-        if (active) {
+        if (!active) return;
+        if (depsChanged || !hasDataRef.current) {
           setError(e?.message || "خطا در دریافت اطلاعات");
           setLoading(false);
         }
@@ -36,7 +47,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: React.DependencyList) {
     return () => {
       active = false;
     };
-  }, [...deps, reloadKey]);
+  }, [depsKey, reloadKey]);
 
   return { data, loading, error, reload, setData };
 }

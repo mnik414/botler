@@ -5,6 +5,7 @@ import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { originHostFromRequest, platformHost, parseAllowedDomains, parseWidgetSettings, hostAllowed, createPowChallenge, verifyPow } from "@/lib/tenant-settings";
 import { getPlatformSettings } from "@/lib/config";
 import { signWidgetToken } from "@/lib/crypto";
+import { getStartChatPayload } from "@/lib/chat-flows";
 
 async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY;
@@ -101,6 +102,7 @@ export async function POST(req: Request) {
     const ttl = Math.max(300, Math.min(settings.widgetSessionTtlSec || 1800, 7200));
     const exp = Math.floor(Date.now() / 1000) + ttl;
     const widgetSettings = parseWidgetSettings(tenant.widgetSettingsJson);
+    const { startFlow, faqButtons } = await getStartChatPayload(tenantId).catch(() => ({ startFlow: null, faqButtons: [] }));
     const token = signWidgetToken({
       tenantId,
       origin: effectiveHost,
@@ -115,6 +117,8 @@ export async function POST(req: Request) {
       tenant: { id: tenant.id, slug: tenant.slug, name: tenant.name, accentColor: tenant.accentColor, logoUrl: tenant.logoUrl, language: tenant.language },
       agent: { name: tenant.agent?.name || "منشی هوشمند", greetingMessage: widgetSettings.greeting || tenant.agent?.greetingMessage || `سلام! من منشی ${tenant.name} هستم. چطور می‌توانم کمکتان کنم؟` },
       widgetSettings,
+      startFlow,
+      faqButtons,
     });
   } catch (e) {
     return handleRouteError(e, "widget/session");

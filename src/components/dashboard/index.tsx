@@ -36,6 +36,7 @@ import { AnalyticsTab } from "./analytics";
 import { BillingTab } from "./billing";
 import { ReferralTab } from "./referral";
 import { WidgetTab } from "./widget";
+import { FlowsTab } from "./flows";
 import { OperatorsTab } from "./operators";
 import { ChannelsTab } from "./channels";
 import { ProfileTab, BookingsTab, UnansweredTab, NotificationsTab, SecurityTab } from "./extras";
@@ -58,6 +59,7 @@ const NAV: NavItem[] = [
   { key: "operators", label: "تیم و اپراتورها", icon: Users, group: "team" },
   { key: "profile", label: "پروفایل کسب‌وکار", icon: Store, group: "team" },
   { key: "agent", label: "تنظیم منشی", icon: Bot, group: "پیکربندی" },
+  { key: "flows", label: "مسیر گفتگو", icon: MessageSquare, group: "پیکربندی" },
   { key: "channels", label: "کانال‌ها", icon: Plug, group: "پیکربندی" },
   { key: "analytics", label: "تحلیل‌ها", icon: BarChart3, group: "پیکربندی" },
   { key: "billing", label: "اشتراک و صورتحساب", icon: CreditCard, group: "حساب" },
@@ -78,6 +80,7 @@ const TITLES: Record<string, { title: string; subtitle: string }> = {
   security: { title: "امنیت حساب", subtitle: "ورود دو مرحله‌ای و نشست‌های فعال" },
   operators: { title: "اپراتورها", subtitle: "مدیریت کاربران دسترسی‌دار به پنل" },
   agent: { title: "تنظیم منشی", subtitle: "پیکربندی شخصیت و رفتار منشی" },
+  flows: { title: "مسیر گفتگو و FAQ", subtitle: "دکمه‌های شروع گفتگو و درخت تصمیم چندگزینه‌ای" },
   channels: { title: "اتصال کانال‌ها", subtitle: "اتصال منشی به اینستاگرام، واتساپ، تلگرام و وب‌سایت" },
   analytics: { title: "تحلیل‌ها", subtitle: "نمودارها و آمار دقیق" },
   billing: { title: "اشتراک و صورتحساب", subtitle: "مدیریت پلن و پرداخت" },
@@ -296,6 +299,7 @@ export function DashboardView() {
                 {tab === "security" && <SecurityTab />}
                 {tab === "operators" && <OperatorsTab tenantId={tenant.id} />}
                 {tab === "agent" && <AgentTab tenantId={tenant.id} />}
+                {tab === "flows" && <FlowsTab tenantId={tenant.id} />}
                 {tab === "channels" && <ChannelsTab tenantId={tenant.id} />}
                 {tab === "analytics" && <AnalyticsTab tenantId={tenant.id} />}
                 {tab === "billing" && <BillingTab tenantId={tenant.id} />}

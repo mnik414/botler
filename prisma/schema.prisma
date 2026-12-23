@@ -107,6 +107,7 @@ model Tenant {
   supportTickets      SupportTicket[]
   knowledgeEmbeddings KnowledgeEmbedding[]
   widgetInstalls      WidgetInstall[]
+  chatFlows           ChatFlow[]
 
   @@index([businessType])
   @@index([category])
@@ -219,6 +220,8 @@ model KnowledgeItem {
   progress     Int      @default(0)
   version      Int      @default(1)
   size         Int      @default(0)
+  isPinned     Boolean  @default(false) // FAQ: show as quick button at chat start
+  pinOrder     Int      @default(0) // FAQ: ordering among pinned start buttons
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -253,6 +256,7 @@ model Conversation {
   operatorId          String?
   senderKey           String?   @unique // tenant:channel:senderId — atomic upsert for channel conversations
   trackToken          String?   @unique // secret token shown to end user for tracking
+  flowStateJson       String    @default("{}") // guided chat flow progress (flowId, nodeId, selections)
   clientIp            String    @default("")
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -277,7 +281,8 @@ model Message {
   content           String
   confidence        Float     @default(0)
   tokens            Int       @default(0)
-  sourcesJson       String    @default("[]") // knowledge item ids used
+  sourcesJson       String    @default("[]") // knowledge sources used: [{id,title}]
+  actionsJson       String    @default("[]") // interactive chat buttons (FAQ / guided flow)
   handoff           Boolean   @default(false)
   clientKey         String? // client-generated idempotency key (widget retries)
   deliveryStatus    String    @default("") // '' | pending | delivered | failed
@@ -294,6 +299,22 @@ model Message {
   @@index([conversationId])
   @@index([conversationId, createdAt])
   @@index([role])
+}
+
+// Guided chat flow / decision tree (per tenant, one active start flow)
+model ChatFlow {
+  id         String   @id @default(cuid())
+  tenantId   String
+  name       String   @default("")
+  isActive   Boolean  @default(false)
+  nodesJson  String   @default("{}") // { startNodeId, nodes: [{ id, message, options: [...] }] }
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tenantId, isActive])
 }
 
 // ────────────────────────────────────────────────────────────

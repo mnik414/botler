@@ -1655,3 +1655,94 @@ test("19. checkout → payment card → secure receipt upload → admin review �
   assert.equal(legacyDb.usdtRate, 100000);
   assert.equal(legacyDb.usdtAmount, 9.7);
 });
+
+test("20. guided flows: FAQ start buttons, branching tree actions, deterministic answers and history actions", async () => {
+  const tid = mainTenant.tenant.id;
+  const faq = await owner.post("/api/knowledge", {
+    tenantId: tid, type: "faq", title: "ساعت رسمی پاسخگویی", question: "ساعت رسمی پاسخگویی چیست؟",
+    content: "پاسخ رسمی: هر روز از ساعت ۷ صبح تا ۲۱ پاسخگو هستیم.",
+  });
+  assert.equal(faq.status, 201, faq.text);
+  const faqId = faq.json.id;
+
+  const pinned = await owner.patch("/api/flows/faq-buttons", { tenantId: tid, faqIds: [faqId] });
+  assert.equal(pinned.status, 200, pinned.text);
+
+  const flowDef = {
+    startNodeId: "start",
+    nodes: [
+      {
+        id: "start", message: "سلام! مسافر هستید یا راننده؟",
+        options: [
+          { id: "p", label: "مسافر هستم", action: "next", nextNodeId: "passenger" },
+          { id: "d", label: "راننده هستم", action: "send", message: "شرایط ثبت‌نام راننده چیست؟" },
+          { id: "f", label: "ساعت پاسخگویی", action: "faq", faqId },
+        ],
+      },
+      {
+        id: "passenger", message: "چه خدمتی لازم دارید؟",
+        options: [{ id: "book", label: "رزرو ون", action: "send", message: "می‌خواهم ون رزرو کنم." }],
+      },
+    ],
+  };
+  const flow = await owner.post("/api/flows", { tenantId: tid, name: "مسافر یا راننده", isActive: true, definition: flowDef });
+  assert.equal(flow.status, 201, flow.text);
+  const flowId = flow.json.id;
+
+  const listed = await owner.get(`/api/flows?tenantId=${tid}`);
+  assert.equal(listed.status, 200);
+  assert.ok(listed.json.flows.some((f: any) => f.id === flowId && f.isActive));
+  assert.ok(listed.json.faqs.some((f: any) => f.id === faqId && f.isPinned));
+
+  const c = new TestClient(env.base, nextIp());
+  const sess = await widgetSession(c, tid, { origin: env.base });
+  assert.equal(sess.status, 200, sess.text);
+  assert.equal(sess.json.startFlow.message, "سلام! مسافر هستید یا راننده؟");
+  assert.equal(sess.json.startFlow.actions.length, 3);
+  assert.equal(sess.json.startFlow.actions[1].kind, "send");
+  assert.equal(sess.json.faqButtons[0].id, faqId);
+
+  mockAi.state.requests.length = 0;
+  const faqAct = await c.post("/api/chat", { tenantId: tid, widgetToken: sess.json.token, action: { kind: "faq", faqId } });
+  assert.equal(faqAct.status, 200, faqAct.text);
+  assert.ok(faqAct.json.reply.includes("پاسخ رسمی"));
+  assert.ok(faqAct.json.conversationId && faqAct.json.trackToken);
+  assert.equal(mockAi.state.requests.length, 0, "FAQ button answers deterministically without LLM");
+
+  const nextAct = await c.post("/api/chat", {
+    tenantId: tid, widgetToken: sess.json.token, conversationId: faqAct.json.conversationId, trackToken: faqAct.json.trackToken,
+    action: { kind: "flow_option", flowId, nodeId: "start", optionId: "p" },
+  });
+  assert.equal(nextAct.status, 200, nextAct.text);
+  assert.equal(nextAct.json.reply, "چه خدمتی لازم دارید؟");
+  assert.equal(nextAct.json.actions.length, 1);
+  assert.equal(nextAct.json.actions[0].kind, "send");
+  assert.equal(mockAi.state.requests.length, 0, "flow branching runs without LLM");
+
+  const hist = await c.get(`/api/chat/history?tenantId=${tid}&conversationId=${faqAct.json.conversationId}&trackToken=${faqAct.json.trackToken}`);
+  assert.equal(hist.status, 200, hist.text);
+  const lastMsg = hist.json.messages[hist.json.messages.length - 1];
+  assert.equal(lastMsg.role, "assistant");
+  assert.equal(lastMsg.actions.length, 1);
+  assert.equal(lastMsg.actions[0].label, "رزرو ون");
+
+  const flowFaq = await c.post("/api/chat", {
+    tenantId: tid, widgetToken: sess.json.token, conversationId: faqAct.json.conversationId, trackToken: faqAct.json.trackToken,
+    action: { kind: "flow_option", flowId, nodeId: "start", optionId: "f" },
+  });
+  assert.equal(flowFaq.status, 200, flowFaq.text);
+  assert.ok(flowFaq.json.reply.includes("پاسخ رسمی"));
+  assert.equal(mockAi.state.requests.length, 0);
+
+  // Invalid action tenant/flow mismatch is rejected and does not create side effects
+  const bad = await c.post("/api/chat", { tenantId: tid, widgetToken: sess.json.token, action: { kind: "flow_option", flowId: "missing", nodeId: "start", optionId: "p" } });
+  assert.equal(bad.status, 404);
+
+  // Flow validation rejects dangling next-node and non-owner cannot modify flows
+  const invalid = await owner.post("/api/flows", { tenantId: tid, name: "bad", definition: { startNodeId: "a", nodes: [{ id: "a", message: "x", options: [{ id: "o", label: "y", action: "next", nextNodeId: "nope" }] }] } });
+  assert.equal(invalid.status, 400);
+  assert.equal((await operator.post("/api/flows", { tenantId: tid, name: "op", definition: flowDef })).status, 403);
+
+  await owner.delete(`/api/flows/${flowId}?tenantId=${tid}`);
+  await owner.patch("/api/flows/faq-buttons", { tenantId: tid, faqIds: [] });
+});

@@ -3,7 +3,7 @@
 // threshold and cache invalidation. Vector DB can replace the embedding table
 // behind this interface later.
 import { db } from "@/lib/db";
-import { normalizePersian, tokenize, buildChunks, cosineSimilarity } from "@/lib/text";
+import { normalizePersian, tokenize, buildChunks, cosineSimilarity, expandFinglish } from "@/lib/text";
 import { getPlatformSettings } from "@/lib/config";
 import { resolveEmbeddingProvider } from "@/lib/ai-providers";
 import { getEmbeddings } from "@/lib/llm-providers";
@@ -70,7 +70,8 @@ async function loadChunks(tenantId: string): Promise<TenantCacheEntry> {
       // Always re-derive searchable tokens from the current title/question/text.
       // Older seeded rows stored only a handful of question keywords, which made
       // natural paraphrases miss the retrieval gate and return the same refusal.
-      const derived = tokenize(`${item.title || ""} ${item.question || ""} ${c.text}`);
+      const meta = `${item.title || ""} ${item.question || ""}`;
+      const derived = tokenize(`${meta} ${c.text} ${expandFinglish(meta)}`);
       const stored = Array.isArray(c.keywords) ? c.keywords.flatMap((k) => tokenize(String(k))) : [];
       const keywords = Array.from(new Set([...derived, ...stored]));
       const emb = embMap.get(`${item.id}:${index}`);
@@ -178,7 +179,8 @@ export async function retrieveHybrid(tenantId: string, query: string, opts: Retr
   const settings = await getPlatformSettings();
   const threshold = opts.threshold ?? settings.retrievalThreshold ?? MIN_RELEVANCE_DEFAULT;
   const topK = opts.topK ?? 3;
-  const queryTokens = tokenize(query);
+  const finglishHints = expandFinglish(query);
+  const queryTokens = tokenize(finglishHints ? `${query} ${finglishHints}` : query);
   if (!queryTokens.length) {
     const entry = await loadChunks(tenantId);
     return { sources: [], context: "", topScore: 0, retrievalMode: entry.retrievalMode, relevance: 0 };
@@ -272,14 +274,27 @@ export async function retrieveHybrid(tenantId: string, query: string, opts: Retr
   for (const s of ranked) {
     if (!bestPerItem.has(s.chunk.itemId)) bestPerItem.set(s.chunk.itemId, s);
   }
-  const passing = Array.from(bestPerItem.values())
+  // Owner-curated knowledge (FAQ / text) always outranks crawled website copy
+  // when both are relevant. The base relevance still gates threshold/confidence.
+  const authority = (type: string) => (type === "faq" ? 1.12 : type === "website" ? 0.9 : 1.04);
+  const selected = Array.from(bestPerItem.values())
     .filter((s) => s.relevance >= threshold)
-    .sort((a, b) => b.relevance - a.relevance)
+    .sort((a, b) => b.relevance * authority(b.chunk.type) - a.relevance * authority(a.chunk.type))
     .slice(0, topK);
+  // Owner-curated knowledge (FAQ / manual text) is always ordered before
+  // crawled website content in the model context, even if the crawl matched
+  // more keywords. The prompt also states that official knowledge overrides.
+  const passing = [...selected].sort((a, b) => {
+    const aw = a.chunk.type === "website" ? 1 : 0;
+    const bw = b.chunk.type === "website" ? 1 : 0;
+    if (aw !== bw) return aw - bw;
+    return b.relevance * authority(b.chunk.type) - a.relevance * authority(a.chunk.type);
+  });
 
-  const topRelevance = passing[0]?.relevance ?? 0;
+  const topRelevance = selected[0]?.relevance ?? 0;
+  const sourceLabel = (type: string) => type === "website" ? "وب‌سایت خزش‌شده — اولویت پایین‌تر" : type === "faq" ? "سوال متداول — منبع رسمی" : "دانش دستی — منبع رسمی";
   const context = passing
-    .map((s, i) => `[${i + 1}] ${s.chunk.title}\n${s.chunk.text.slice(0, 1400)}`)
+    .map((s, i) => `[${i + 1}] (${sourceLabel(s.chunk.type)}) ${s.chunk.title}\n${s.chunk.text.slice(0, 1400)}`)
     .join("\n\n")
     .slice(0, 6000);
 
