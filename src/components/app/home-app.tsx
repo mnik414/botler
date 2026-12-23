@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { useApp } from "@/store/app-store";
 import { api } from "@/lib/api-client";
 import { PublicShell } from "@/components/public/public-shell";
-import { LandingPage } from "@/components/public/landing";
 import { MarketplacePage } from "@/components/public/marketplace";
 import { PricingPage } from "@/components/public/pricing";
 import { LoginPage } from "@/components/public/login";
@@ -18,6 +17,21 @@ import { OperatorView } from "@/components/operator";
 import { WidgetDemoPage } from "@/components/widget/widget-demo";
 import { FloatingWidget } from "@/components/widget/chat-widget";
 import { Sparkles } from "lucide-react";
+
+const PUBLIC_VIEWS = ["marketplace", "pricing", "login", "signup", "widget-demo", "business", "referral", "track", "verify-email", "reset-password"];
+
+function LoadingSplash() {
+  return (
+    <div className="min-h-screen grid place-items-center bg-background">
+      <div className="flex flex-col items-center gap-4">
+        <div className="grid place-items-center size-14 rounded-2xl bg-primary text-primary-foreground shadow-lg animate-pulse">
+          <Sparkles className="size-7" />
+        </div>
+        <div className="text-sm text-muted-foreground">در حال آماده‌سازی پلتفرم منشی هوشمند…</div>
+      </div>
+    </div>
+  );
+}
 
 function parseViewFromUrl(): { view: string; tenantSlug?: string } {
   if (typeof window === "undefined") return { view: "landing" };
@@ -136,18 +150,24 @@ export function HomeApp() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  if (booting) {
-    return (
-      <div className="min-h-screen grid place-items-center bg-background">
-        <div className="flex flex-col items-center gap-4">
-          <div className="grid place-items-center size-14 rounded-2xl bg-primary text-primary-foreground shadow-lg animate-pulse">
-            <Sparkles className="size-7" />
-          </div>
-          <div className="text-sm text-muted-foreground">در حال آماده‌سازی پلتفرم منشی هوشمند…</div>
-        </div>
-      </div>
-    );
-  }
+  // The homepage is server-rendered at "/". Any client state that resolves to
+  // landing (logout, back button, unknown view) must load the real page instead
+  // of rendering a stale client-side copy inside the SPA shell.
+  useEffect(() => {
+    if (booting) return;
+    const p = new URLSearchParams(window.location.search);
+    if (p.get("embed") === "1" && p.get("tenantId")) return;
+    const allowedPublic = PUBLIC_VIEWS.includes(view);
+    const allowedProtected =
+      (view === "dashboard" && !!session && (session.role === "business_owner" || session.role === "super_admin")) ||
+      (view === "admin" && session?.role === "super_admin") ||
+      (view === "operator" && !!session && (session.role === "operator" || session.role === "business_owner"));
+    if (view === "landing" || (!allowedPublic && !allowedProtected)) {
+      window.location.replace("/");
+    }
+  }, [booting, view, session]);
+
+  if (booting) return <LoadingSplash />;
 
   // Embedded widget mode: render ONLY the widget full-viewport
   const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
@@ -160,14 +180,15 @@ export function HomeApp() {
       </div>
     );
   }
+  if (view === "landing") return <LoadingSplash />;
 
   // The bottom "chat with assistant" button always belongs to Botler's own
   // assistant on every page of the site — never to a sample/customer business.
-  const isPublic = ["landing", "marketplace", "pricing", "login", "signup", "widget-demo", "business", "referral", "track", "verify-email", "reset-password"].includes(view);
+  const isPublic = PUBLIC_VIEWS.includes(view);
   // Botler assistant appears only on marketing/help views — never on tenant business pages,
   // admin panel or dashboards.
   const floatingTenantId = assistantTenantId;
-  const showFloating = !!floatingTenantId && ["landing", "marketplace", "pricing", "login", "signup", "widget-demo", "referral", "track"].includes(view);
+  const showFloating = !!floatingTenantId && ["marketplace", "pricing", "login", "signup", "widget-demo", "referral", "track"].includes(view);
 
   return (
     <>
@@ -179,7 +200,6 @@ export function HomeApp() {
         <OperatorView />
       ) : isPublic ? (
         <PublicShell>
-          {view === "landing" && <LandingPage />}
           {view === "marketplace" && <MarketplacePage />}
           {view === "pricing" && <PricingPage />}
           {view === "login" && <LoginPage />}
@@ -192,9 +212,7 @@ export function HomeApp() {
           {view === "reset-password" && <ResetPasswordPage />}
         </PublicShell>
       ) : (
-        <PublicShell>
-          <LandingPage />
-        </PublicShell>
+        <LoadingSplash />
       )}
 
       {showFloating && <FloatingWidget tenantId={floatingTenantId as string} />}

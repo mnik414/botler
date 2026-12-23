@@ -39,6 +39,13 @@ const VIEW_PATHS: Record<string, string> = {
 
 export function updateUrl(view: View, slug?: string | null) {
   if (typeof window === "undefined") return;
+  // The canonical homepage is server-rendered at "/" (MarketingShell). Never
+  // render a client-side "landing" view inside the SPA shell; do a full
+  // navigation so the server page and its metadata load correctly.
+  if (view === "landing") {
+    window.location.assign("/");
+    return;
+  }
   let path: string;
   if (view === "business" && slug) {
     path = `/${encodeURIComponent(slug)}`;
@@ -108,7 +115,7 @@ export const useApp = create<AppState>()(
           await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
         } catch {}
         set({ session: null, view: "landing", activeTenantId: null, activeTenantSlug: null, dashboardTab: "overview", adminTab: "overview" });
-        updateUrl("landing");
+        if (typeof window !== "undefined") window.location.replace("/");
       },
       setActiveTenant: (activeTenantId, activeTenantSlug = null) =>
         set({ activeTenantId, activeTenantSlug }),
