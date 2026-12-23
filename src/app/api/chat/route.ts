@@ -44,7 +44,7 @@ export async function POST(req: Request) {
     const message = typeof body.message === "string" ? body.message : "";
     const rawAction = body.action && typeof body.action === "object" && !Array.isArray(body.action) ? body.action : null;
     const actionKind = rawAction && typeof rawAction.kind === "string" ? rawAction.kind : "";
-    const hasAction = ["faq", "flow_option"].includes(actionKind);
+    const hasAction = ["faq", "flow_option", "handoff"].includes(actionKind);
     if (!tenantId || (!hasAction && !message.trim())) {
       return NextResponse.json({ error: "tenantId و متن پیام الزامی است" }, { status: 400 });
     }
@@ -219,7 +219,16 @@ export async function POST(req: Request) {
       let actionHandoff = false;
       let actions: any[] = [];
       let nextFlowState: any = null;
-      if (actionKind === "faq") {
+      if (actionKind === "handoff") {
+        userText = "درخواست اتصال به اپراتور";
+        if (humanHandoffAllowed) {
+          replyText = "درخواست شما ثبت شد و گفتگو به اپراتور انسانی منتقل شد؛ پاسخ اپراتور همین‌جا نمایش داده می‌شود.";
+          actionHandoff = true;
+        } else {
+          replyText = "امکان اتصال مستقیم به اپراتور در پلن فعلی فعال نیست؛ لطفاً از راه‌های ارتباطی کسب‌وکار تماس بگیرید.";
+        }
+        confidence = 0.95;
+      } else if (actionKind === "faq") {
         const faq = await getFaqAnswer(tenantId, typeof rawAction.faqId === "string" ? rawAction.faqId : "");
         if (!faq) {
           await releaseReserved();
@@ -286,12 +295,14 @@ export async function POST(req: Request) {
           data: {
             status: "handoff",
             handoffAt: convo!.handoffAt || new Date(),
-            operatorUnread: { increment: 1 },
+            ...(keepHandoff ? {} : { operatorUnread: { increment: 1 } }),
             confidence,
             ...(nextFlowState ? { flowStateJson: JSON.stringify(nextFlowState) } : {}),
           },
         });
-        await notifyTenant(tenantId, "handoff", "گفتگوی جدید نیازمند اپراتور است", "کاربر از دکمه‌های مسیر گفتگو درخواست اتصال به اپراتور داد.", "/?view=operator");
+        if (!keepHandoff) {
+          await notifyTenant(tenantId, "handoff", "گفتگوی جدید نیازمند اپراتور است", actionKind === "handoff" ? "کاربر از دکمه «اتصال به اپراتور» درخواست گفتگو با پشتیبانی داد." : "کاربر از دکمه‌های مسیر گفتگو درخواست اتصال به اپراتور داد.", "/?view=operator");
+        }
       } else {
         await db.conversation.update({
           where: { id: convo!.id },

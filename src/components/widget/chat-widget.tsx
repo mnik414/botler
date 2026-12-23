@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { api, csrfHeader, type ChatResponse } from "@/lib/api-client";
 import type { ChatAction, ChatFaqButton, ChatStartFlow } from "@/lib/flow-definition";
+import { MarkdownMessage } from "@/components/widget/markdown-message";
 import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import { toFa } from "@/lib/format";
 import { toast } from "sonner";
@@ -423,7 +424,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       await sendText(action.sendText || action.label);
       return;
     }
-    const label = action.label;
+    const label = action.kind === "handoff" ? "درخواست اتصال به اپراتور" : action.label;
     const optimistic: WidgetMsg = { id: `local-${Date.now()}`, role: "user", content: label, createdAt: new Date().toISOString() };
     setInput("");
     stickRef.current = true;
@@ -591,22 +592,11 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             <div className="text-[11px] text-white/85 flex items-center gap-1"><Wifi className="size-3" /> آنلاین · پاسخ خودکار</div>
           </div>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            onClick={startNewChat}
-            disabled={loading}
-            aria-label="شروع گفتگوی جدید"
-            title="شروع گفتگوی جدید"
-            className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-white/15 transition text-[11px] font-medium disabled:opacity-50"
-          >
-            <Plus className="size-4" /> جدید
+        {(variant === "floating" || inIframe) && (
+          <button onClick={closeWidget} aria-label="بستن گفتگو" className="p-1.5 rounded-lg hover:bg-white/15 transition shrink-0">
+            <X className="size-5" />
           </button>
-          {(variant === "floating" || inIframe) && (
-            <button onClick={closeWidget} aria-label="بستن گفتگو" className="p-1.5 rounded-lg hover:bg-white/15 transition shrink-0">
-              <X className="size-5" />
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Messages */}
@@ -621,14 +611,14 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           <>
             <div className="flex justify-end">
               <div className="max-w-[86%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm text-sm leading-6 text-white" style={{ background: solidAccent }}>
-                <p className="whitespace-pre-wrap">{greeting}</p>
+                <MarkdownMessage content={greeting} inverted />
               </div>
             </div>
             {startFlow && (
               <div className="flex justify-end">
                 <div className="max-w-[92%]">
                   <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-sm text-sm leading-6 text-white" style={{ background: solidAccent }}>
-                    <p className="whitespace-pre-wrap">{startFlow.message}</p>
+                    <MarkdownMessage content={startFlow.message} inverted />
                   </div>
                   {renderActionButtons(startFlow.actions, "start")}
                 </div>
@@ -667,7 +657,9 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
                 }`}
                 style={m.role === "assistant" ? { background: solidAccent } : {}}
               >
-                <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                {m.role === "user"
+                  ? <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                  : <MarkdownMessage content={m.content} inverted={m.role === "assistant"} />}
               </div>
               {m.role === "assistant" && (m.confidence !== undefined || (m.sources && m.sources.length > 0)) && (
                 <div className="flex flex-wrap items-center gap-1.5 mt-1.5 px-1 justify-end">
@@ -697,6 +689,26 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             </div>
           </div>
         )}
+
+        {/* Always directly below the last message, inside the scrollable chat */}
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          <button
+            type="button"
+            onClick={startNewChat}
+            disabled={loading}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-primary/20 bg-background/80 backdrop-blur-sm px-3 py-2 text-[11px] font-medium shadow-sm hover:bg-accent hover:border-primary/40 transition disabled:opacity-50"
+          >
+            <Plus className="size-3.5" /> گفتگوی جدید
+          </button>
+          <button
+            type="button"
+            onClick={() => handleAction({ id: "operator", label: "اتصال به اپراتور", kind: "handoff" })}
+            disabled={loading || handoff}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-primary/20 bg-background/80 backdrop-blur-sm px-3 py-2 text-[11px] font-medium shadow-sm hover:bg-accent hover:border-primary/40 transition disabled:opacity-50"
+          >
+            <Headphones className="size-3.5" /> {handoff ? "متصل به اپراتور" : "اتصال به اپراتور"}
+          </button>
+        </div>
 
         {handoff && (
           <div className="flex justify-center">
@@ -763,20 +775,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           </Button>
         </div>
         <div className="flex items-center justify-between mt-1.5 px-1 gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[10px] text-muted-foreground flex items-center gap-1 shrink-0"><Bot className="size-3" /> پاسخ‌گویی هوشمند</span>
-            {messages.length > 0 && (
-              <button
-                type="button"
-                onClick={startNewChat}
-                disabled={loading}
-                className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 shrink-0 disabled:opacity-50"
-                title="شروع یک گفتگوی خالی جدید"
-              >
-                <Plus className="size-3" /> گفتگوی جدید
-              </button>
-            )}
-          </div>
+          <span className="text-[10px] text-muted-foreground flex items-center gap-1 shrink-0"><Bot className="size-3" /> پاسخ‌گویی هوشمند</span>
           <div className="flex items-center gap-2 min-w-0 justify-end">
             {trackToken && (
               <button

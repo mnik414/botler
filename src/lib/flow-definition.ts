@@ -32,7 +32,7 @@ export interface FlowState {
 export interface ChatAction {
   id: string;
   label: string;
-  kind: "flow_option" | "faq" | "send";
+  kind: "flow_option" | "faq" | "send" | "handoff";
   flowId?: string;
   nodeId?: string;
   optionId?: string;
@@ -167,7 +167,7 @@ export function parseChatActions(raw: string | null | undefined): ChatAction[] {
   try {
     const parsed = JSON.parse(raw || "[]");
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((a: any) => a && typeof a === "object" && typeof a.id === "string" && typeof a.label === "string" && ["flow_option", "faq", "send"].includes(a.kind)).slice(0, 10);
+    return parsed.filter((a: any) => a && typeof a === "object" && typeof a.id === "string" && typeof a.label === "string" && ["flow_option", "faq", "send", "handoff"].includes(a.kind)).slice(0, 10);
   } catch {
     return [];
   }

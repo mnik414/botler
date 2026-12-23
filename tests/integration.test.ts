@@ -1734,6 +1734,19 @@ test("20. guided flows: FAQ start buttons, branching tree actions, deterministic
   assert.ok(flowFaq.json.reply.includes("پاسخ رسمی"));
   assert.equal(mockAi.state.requests.length, 0);
 
+  // Direct "connect to operator" button action works without an LLM call
+  const operatorAct = await c.post("/api/chat", {
+    tenantId: tid, widgetToken: sess.json.token, conversationId: faqAct.json.conversationId, trackToken: faqAct.json.trackToken,
+    action: { kind: "handoff" },
+  });
+  assert.equal(operatorAct.status, 200, operatorAct.text);
+  assert.equal(operatorAct.json.handoff, true);
+  assert.ok(operatorAct.json.reply.includes("اپراتور"));
+  const handoffConvo = await env.prisma.conversation.findUniqueOrThrow({ where: { id: faqAct.json.conversationId } });
+  assert.equal(handoffConvo.status, "handoff");
+  assert.ok(handoffConvo.operatorUnread >= 1);
+  assert.equal(mockAi.state.requests.length, 0);
+
   // Invalid action tenant/flow mismatch is rejected and does not create side effects
   const bad = await c.post("/api/chat", { tenantId: tid, widgetToken: sess.json.token, action: { kind: "flow_option", flowId: "missing", nodeId: "start", optionId: "p" } });
   assert.equal(bad.status, 404);
