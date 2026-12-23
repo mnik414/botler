@@ -256,6 +256,7 @@ model Conversation {
   operatorId          String?
   senderKey           String?   @unique // tenant:channel:senderId — atomic upsert for channel conversations
   trackToken          String?   @unique // secret token shown to end user for tracking
+  visitorId           String? // opaque widget visitor identity from the signed visitor token
   flowStateJson       String    @default("{}") // guided chat flow progress (flowId, nodeId, selections)
   clientIp            String    @default("")
   createdAt           DateTime  @default(now())
@@ -272,6 +273,7 @@ model Conversation {
   @@index([status])
   @@index([createdAt])
   @@index([tenantId, updatedAt])
+  @@index([tenantId, visitorId, updatedAt])
 }
 
 model Message {

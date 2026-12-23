@@ -231,6 +231,7 @@ model Conversation {
   operatorId          String?
   senderKey           String?   @unique // tenant:channel:senderId — atomic upsert for channel conversations
   trackToken          String?   @unique // secret token shown to end user for tracking
+  visitorId           String? // opaque widget visitor identity from the signed visitor token
   clientIp            String    @default("")
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -246,6 +247,7 @@ model Conversation {
   @@index([status])
   @@index([createdAt])
   @@index([tenantId, updatedAt])
+  @@index([tenantId, visitorId, updatedAt])
 }
 
 model Message {

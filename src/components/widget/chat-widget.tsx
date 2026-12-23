@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   MessageSquare, X, Send, Sparkles, FileText, Mic, Paperclip,
   ShieldCheck, AlertCircle, Bot, Wifi, Star, Headphones, Plus, ArrowDown,
+  History, ArrowRight, Loader2,
 } from "lucide-react";
 import { api, csrfHeader, type ChatResponse } from "@/lib/api-client";
 import type { ChatAction, ChatFaqButton, ChatStartFlow } from "@/lib/flow-definition";
@@ -36,6 +37,7 @@ interface WidgetMsg {
 
 interface WidgetSessionInfo {
   token: string;
+  visitorToken?: string;
   tenant: { id: string; slug: string; name: string; accentColor: string; logoUrl?: string };
   agent: { name: string; greetingMessage: string };
   widgetSettings: { position: "left" | "right"; bubbleText: string; logoUrl: string; showSources: boolean; showConfidence: boolean; quickQuestions: string[]; greeting: string; accentColor: string };
@@ -43,7 +45,33 @@ interface WidgetSessionInfo {
   faqButtons?: ChatFaqButton[];
 }
 
+interface WidgetConversation {
+  id: string;
+  trackToken: string;
+  title: string;
+  status: string;
+  messageCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+type WidgetSessionResult =
+  | { ok: true; data: WidgetSessionInfo }
+  | { ok: false; status: number; code?: string; error: string; challenge?: string; difficulty?: number };
+
 function storageKey(tenantId: string) { return `butler:conv:${tenantId}`; }
+function visitorStorageKey(tenantId: string) { return `butler:visitor:${tenantId}`; }
+
+function formatConversationDate(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("fa-IR", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
+  } catch {
+    return d.toLocaleDateString("fa-IR");
+  }
+}
 
 function hexLuminance(hex: string): number {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
@@ -78,16 +106,29 @@ async function solvePow(challenge: string, difficulty: number): Promise<string> 
   return "0";
 }
 
-async function fetchWidgetSession(tenantId: string, pow?: { challenge: string; nonce: string }): Promise<{ ok: true; data: WidgetSessionInfo } | { ok: false; status: number; code?: string; error: string }> {
+async function fetchWidgetSession(
+  tenantId: string,
+  opts: { visitorToken?: string; challenge?: string; nonce?: string } = {}
+): Promise<WidgetSessionResult> {
+  const body: Record<string, any> = { tenantId };
+  if (opts.visitorToken) body.visitorToken = opts.visitorToken;
+  if (opts.challenge && opts.nonce) { body.challenge = opts.challenge; body.nonce = opts.nonce; }
   const res = await fetch("/api/widget/session", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json", ...csrfHeader() },
-    body: JSON.stringify({ tenantId, ...(pow || {}) }),
+    body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
   if (res.ok) return { ok: true, data };
-  return { ok: false, status: res.status, code: data.code, error: data.error || "خطا در برقراری نشست ویجت" };
+  return {
+    ok: false,
+    status: res.status,
+    code: data.code,
+    error: data.error || "خطا در برقراری نشست ویجت",
+    challenge: typeof data.challenge === "string" ? data.challenge : undefined,
+    difficulty: typeof data.difficulty === "number" ? data.difficulty : undefined,
+  };
 }
 
 export function FloatingWidget({ tenantId, initialOpen = false, variant = "floating", accentColor }: FloatingWidgetProps) {
@@ -105,10 +146,17 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const [inIframe, setInIframe] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showJump, setShowJump] = useState(false);
+  const [conversations, setConversations] = useState<WidgetConversation[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [conversationLoading, setConversationLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sessionTokenRef = useRef<string>("");
+  const visitorTokenRef = useRef<string>("");
+  const initPromiseRef = useRef<Promise<WidgetSessionInfo | null> | null>(null);
   const conversationRef = useRef<{ id: string | null; token: string | null }>({ id: null, token: null });
   const loadingRef = useRef(false);
   const ratedRef = useRef(false);
@@ -125,20 +173,35 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     conversationRef.current = { id: conversationId, token: trackToken };
   }, [conversationId, trackToken]);
 
-  const initSession = useCallback(async (): Promise<WidgetSessionInfo | null> => {
-    let r = await fetchWidgetSession(tenantId);
-    if (!r.ok && r.code === "POW_REQUIRED" && (r as any).challenge) {
-      const nonce = await solvePow((r as any).challenge, Number((r as any).difficulty || 3));
-      r = await fetchWidgetSession(tenantId, { challenge: (r as any).challenge, nonce });
-    }
-    if (!r.ok) {
-      setSessionError(r.error);
-      return null;
-    }
-    setSession(r.data);
-    setSessionError(null);
-    sessionTokenRef.current = r.data.token;
-    return r.data;
+  const initSession = useCallback((): Promise<WidgetSessionInfo | null> => {
+    if (initPromiseRef.current) return initPromiseRef.current;
+    const pending = (async (): Promise<WidgetSessionInfo | null> => {
+      if (!visitorTokenRef.current) {
+        try { visitorTokenRef.current = localStorage.getItem(visitorStorageKey(tenantId)) || ""; } catch {}
+      }
+      const visitorToken = visitorTokenRef.current || undefined;
+      let r = await fetchWidgetSession(tenantId, { visitorToken });
+      if (!r.ok && r.code === "POW_REQUIRED" && r.challenge) {
+        const nonce = await solvePow(r.challenge, Number(r.difficulty || 3));
+        r = await fetchWidgetSession(tenantId, { visitorToken, challenge: r.challenge, nonce });
+      }
+      if (!r.ok) {
+        setSessionError(r.error);
+        return null;
+      }
+      setSession(r.data);
+      setSessionError(null);
+      sessionTokenRef.current = r.data.token;
+      if (r.data.visitorToken) {
+        visitorTokenRef.current = r.data.visitorToken;
+        try { localStorage.setItem(visitorStorageKey(tenantId), r.data.visitorToken); } catch {}
+      }
+      return r.data;
+    })().finally(() => {
+      initPromiseRef.current = null;
+    });
+    initPromiseRef.current = pending;
+    return pending;
   }, [tenantId]);
 
   const loadHistory = useCallback(async (cid: string, tok: string, opts?: { initial?: boolean }) => {
@@ -177,16 +240,79 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     } catch {}
   }, [tenantId]);
 
+  const loadConversations = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const active = conversationRef.current;
+      const buildUrl = () => {
+        const params = new URLSearchParams({
+          tenantId,
+          widgetToken: sessionTokenRef.current || "",
+          visitorToken: visitorTokenRef.current || "",
+        });
+        if (active.id && active.token) {
+          params.set("claimConversationId", active.id);
+          params.set("claimTrackToken", active.token);
+        }
+        return `/api/widget/conversations?${params.toString()}`;
+      };
+      const fetchList = () => fetch(buildUrl(), { credentials: "include", headers: csrfHeader(), cache: "no-store" });
+      if (!sessionTokenRef.current) await initSession();
+      let res = await fetchList();
+      if (res.status === 401) {
+        const data = await res.clone().json().catch(() => ({}));
+        if (data?.code === "WIDGET_TOKEN_INVALID" || data?.code === "VISITOR_TOKEN_INVALID") {
+          const refreshed = await initSession();
+          if (refreshed) res = await fetchList();
+        }
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "دریافت گفتگوها ناموفق بود");
+      }
+      const data = await res.json();
+      if (Array.isArray(data.conversations)) {
+        setConversations(
+          data.conversations
+            .map((c: any) => ({
+              id: String(c?.id || ""),
+              trackToken: String(c?.trackToken || ""),
+              title: String(c?.title || "گفتگو"),
+              status: String(c?.status || "ai"),
+              messageCount: Number(c?.messageCount || 0),
+              createdAt: typeof c?.createdAt === "string" ? c.createdAt : undefined,
+              updatedAt: typeof c?.updatedAt === "string" ? c.updatedAt : undefined,
+            }))
+            .filter((c: WidgetConversation) => !!c.id && !!c.trackToken)
+        );
+      }
+    } catch (e: any) {
+      setHistoryError(e?.message || "دریافت گفتگوها ناموفق بود");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [tenantId, initSession]);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    void loadConversations();
+  }, [historyOpen, loadConversations]);
+
   // Initial boot + restore persisted conversation (runs once per tenant).
   useEffect(() => {
     let mounted = true;
     setConversationId(null); setTrackToken(null); setMessages([]); setHandoff(false); setRated(false); setShowFeedback(false);
+    setConversations([]); setHistoryOpen(false); setHistoryLoading(false); setHistoryError(null); setConversationLoading(false);
     ratedRef.current = false;
     loadingRef.current = false; setLoading(false);
     lastSigRef.current = "";
     conversationRef.current = { id: null, token: null };
     stickRef.current = true;
     autoScrollRef.current = "instant";
+    initPromiseRef.current = null;
+    visitorTokenRef.current = "";
+    try { visitorTokenRef.current = localStorage.getItem(visitorStorageKey(tenantId)) || ""; } catch {}
     recognitionRef.current?.stop?.();
     (async () => {
       await initSession();
@@ -199,7 +325,12 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             setConversationId(parsed.conversationId);
             setTrackToken(parsed.trackToken);
             conversationRef.current = { id: parsed.conversationId, token: parsed.trackToken };
-            await loadHistory(parsed.conversationId, parsed.trackToken, { initial: true });
+            setConversationLoading(true);
+            try {
+              await loadHistory(parsed.conversationId, parsed.trackToken, { initial: true });
+            } finally {
+              if (mounted) setConversationLoading(false);
+            }
           }
         }
       } catch {}
@@ -263,7 +394,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     const newTok = reply.trackToken || conversationRef.current.token || "";
     if (newCid) { setConversationId(newCid); conversationRef.current.id = newCid; }
     if (newTok) { setTrackToken(newTok); conversationRef.current.token = newTok; }
-    if (newCid && newTok) persistConversation(newCid, newTok);
+    if (newCid && newTok) {
+      persistConversation(newCid, newTok);
+      void loadConversations();
+    }
     const finalMsg: WidgetMsg = {
       id: `reply-${Date.now()}`,
       role: "assistant",
@@ -290,7 +424,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       if (conversationRef.current.id === newCid) loadHistory(newCid, newTok);
     }, 350);
     setShowFeedback(true);
-  }, [loadHistory]);
+  }, [loadHistory, loadConversations]);
 
   const startNewChat = useCallback(() => {
     if (loadingRef.current) return;
@@ -303,13 +437,46 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     autoScrollRef.current = "instant";
     setConversationId(null); setTrackToken(null); setMessages([]);
     setHandoff(false); setRated(false); setShowFeedback(false); setInput(""); setShowJump(false);
+    setHistoryOpen(false);
+    setConversationLoading(false);
     // Refresh session quietly so new FAQ buttons / start flow become visible.
     void initSession();
   }, [tenantId, initSession]);
 
+  const openConversation = useCallback(async (conv: WidgetConversation) => {
+    if (loadingRef.current) return;
+    setHistoryOpen(false);
+    if (conversationRef.current.id === conv.id) return;
+    const token = conv.trackToken || "";
+    if (!token) {
+      toast.error("این گفتگو قابل بازیابی نیست");
+      return;
+    }
+    conversationRef.current = { id: conv.id, token };
+    setConversationId(conv.id);
+    setTrackToken(token);
+    persistConversation(conv.id, token);
+    lastSigRef.current = "";
+    lastScrollSigRef.current = "";
+    ratedRef.current = false;
+    stickRef.current = true;
+    autoScrollRef.current = "instant";
+    setRated(false);
+    setShowFeedback(false);
+    setShowJump(false);
+    setHandoff(conv.status === "handoff");
+    setMessages([]);
+    setConversationLoading(true);
+    try {
+      await loadHistory(conv.id, token, { initial: true });
+    } finally {
+      setConversationLoading(false);
+    }
+  }, [loadHistory]);
+
   const sendText = useCallback(async (raw: string) => {
     const text = raw.trim();
-    if (!text || loadingRef.current) return;
+    if (!text || loadingRef.current || conversationLoading) return;
     setInput("");
     const optimistic: WidgetMsg = { id: `local-${Date.now()}`, role: "user", content: text, createdAt: new Date().toISOString() };
     const streamingId = `stream-${Date.now()}`;
@@ -335,7 +502,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json", ...csrfHeader() },
-          body: JSON.stringify({ tenantId, conversationId: cid, trackToken: tok, message: text, clientMessageId, widgetToken: sessionTokenRef.current }),
+          body: JSON.stringify({ tenantId, conversationId: cid, trackToken: tok, message: text, clientMessageId, widgetToken: sessionTokenRef.current, visitorToken: visitorTokenRef.current || undefined }),
         });
         return res;
       };
@@ -416,10 +583,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     } finally {
       setBusy(false);
     }
-  }, [tenantId, initSession, finishReply, setBusy]);
+  }, [tenantId, initSession, finishReply, setBusy, conversationLoading]);
 
   const sendAction = useCallback(async (action: ChatAction) => {
-    if (loadingRef.current) return;
+    if (loadingRef.current || conversationLoading) return;
     if (action.kind === "send") {
       await sendText(action.sendText || action.label);
       return;
@@ -452,6 +619,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           conversationId: cid,
           trackToken: tok,
           widgetToken: sessionTokenRef.current,
+          visitorToken: visitorTokenRef.current || undefined,
           clientMessageId,
           action: { kind: action.kind, flowId: action.flowId, nodeId: action.nodeId, optionId: action.optionId, faqId: action.faqId },
         }),
@@ -476,7 +644,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     } finally {
       setBusy(false);
     }
-  }, [tenantId, initSession, finishReply, sendText, setBusy]);
+  }, [tenantId, initSession, finishReply, sendText, setBusy, conversationLoading]);
 
   const handleAction = useCallback((action: ChatAction) => {
     if (action.kind === "send") void sendText(action.sendText || action.label);
@@ -555,7 +723,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             key={`${keyPrefix}:${action.id}`}
             type="button"
             onClick={() => handleAction(action)}
-            disabled={loading}
+            disabled={loading || conversationLoading}
             className={`${glassActionClass} disabled:opacity-50`}
           >
             {action.label}
@@ -573,7 +741,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   };
 
   const panel = (
-    <div dir="rtl" className="flex flex-col h-full bg-card rounded-2xl overflow-hidden shadow-2xl border" style={{ ["--w-accent" as any]: accent }}>
+    <div dir="rtl" className="relative flex flex-col h-full bg-card rounded-2xl overflow-hidden shadow-2xl border" style={{ ["--w-accent" as any]: accent }}>
       {/* Header */}
       <div className="px-4 py-3 flex items-center justify-between text-white shrink-0" style={{ background: `linear-gradient(135deg, ${solidAccent}, ${accent})` }}>
         <div className="flex items-center gap-3 min-w-0">
@@ -592,12 +760,107 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             <div className="text-[11px] text-white/85 flex items-center gap-1"><Wifi className="size-3" /> آنلاین · پاسخ خودکار</div>
           </div>
         </div>
-        {(variant === "floating" || inIframe) && (
-          <button onClick={closeWidget} aria-label="بستن گفتگو" className="p-1.5 rounded-lg hover:bg-white/15 transition shrink-0">
-            <X className="size-5" />
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setHistoryOpen((v) => !v)}
+            aria-label="گفتگوهای قبلی"
+            aria-expanded={historyOpen}
+            title="گفتگوهای قبلی"
+            className={`p-1.5 rounded-lg transition ${historyOpen ? "bg-white/20" : "hover:bg-white/15"}`}
+          >
+            <History className="size-5" />
           </button>
-        )}
+          {(variant === "floating" || inIframe) && (
+            <button onClick={closeWidget} aria-label="بستن گفتگو" className="p-1.5 rounded-lg hover:bg-white/15 transition shrink-0">
+              <X className="size-5" />
+            </button>
+          )}
+        </div>
       </div>
+
+      {historyOpen && (
+        <div className="absolute inset-x-0 top-16 bottom-0 z-20 flex flex-col bg-card">
+          <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(false)}
+              className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium hover:bg-accent transition"
+              aria-label="بازگشت به گفتگو"
+            >
+              <ArrowRight className="size-4" /> بازگشت
+            </button>
+            <div className="text-xs font-semibold">گفتگوهای قبلی</div>
+            <button
+              type="button"
+              onClick={startNewChat}
+              disabled={loading || conversationLoading}
+              className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-primary hover:bg-accent transition disabled:opacity-50"
+            >
+              <Plus className="size-3.5" /> گفتگوی جدید
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2 bg-muted/20">
+            {historyLoading && conversations.length === 0 && (
+              <div className="space-y-2" aria-label="در حال بارگذاری گفتگوها">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="rounded-xl border bg-background p-3 animate-pulse">
+                    <div className="h-3 w-2/3 rounded bg-muted" />
+                    <div className="mt-2 h-2 w-1/3 rounded bg-muted" />
+                  </div>
+                ))}
+              </div>
+            )}
+            {historyError && !historyLoading && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-3 text-center text-xs text-rose-700">
+                <p>{historyError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadConversations()}
+                  className="mt-2 rounded-lg border px-3 py-1.5 text-[11px] font-medium hover:bg-accent"
+                >
+                  تلاش مجدد
+                </button>
+              </div>
+            )}
+            {!historyLoading && !historyError && conversations.length === 0 && (
+              <div className="px-4 py-10 text-center">
+                <MessageSquare className="mx-auto size-8 text-muted-foreground/50" />
+                <p className="mt-2 text-xs font-medium">هنوز گفتگوی قبلی ندارید</p>
+                <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                  گفتگوهای شما پس از ارسال اولین پیام در این فهرست ذخیره می‌شوند.
+                </p>
+              </div>
+            )}
+            {conversations.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => void openConversation(c)}
+                disabled={loading || conversationLoading}
+                className={`w-full rounded-xl border p-2.5 text-start transition hover:border-primary/40 hover:bg-accent/60 disabled:opacity-50 ${
+                  c.id === conversationId ? "border-primary/50 bg-primary/5" : "bg-background"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs font-medium leading-5 line-clamp-2 break-words">{c.title || "گفتگو"}</span>
+                  {c.id === conversationId && (
+                    <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">فعلی</span>
+                  )}
+                </div>
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                  <span>{formatConversationDate(c.updatedAt || c.createdAt)}</span>
+                  <span className="flex items-center gap-1.5">
+                    {c.status === "handoff" && <span className="text-amber-700">نیازمند اپراتور</span>}
+                    {c.status === "closed" && <span>بسته شده</span>}
+                    {c.messageCount > 0 && <span>{toFa(c.messageCount)} پیام</span>}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Messages */}
       <div className="relative flex-1 min-h-0">
@@ -607,7 +870,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             <AlertCircle className="size-4 inline ml-1" /> {sessionError}
           </div>
         )}
-        {messages.length === 0 && !sessionError && (
+        {messages.length === 0 && !sessionError && !conversationLoading && (
           <>
             <div className="flex justify-end">
               <div className="max-w-[86%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm text-sm leading-6 text-white" style={{ background: solidAccent }}>
@@ -632,7 +895,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
                     {faqButtons.map((f) => {
                       const action: ChatAction = { id: `faq:${f.id}`, label: f.question, kind: "faq", faqId: f.id };
                       return (
-                        <button key={f.id} type="button" onClick={() => handleAction(action)} disabled={loading} className={`${glassActionClass} disabled:opacity-50`}>
+                        <button key={f.id} type="button" onClick={() => handleAction(action)} disabled={loading || conversationLoading} className={`${glassActionClass} disabled:opacity-50`}>
                           {action.label}
                         </button>
                       );
@@ -642,6 +905,13 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               </div>
             )}
           </>
+        )}
+        {conversationLoading && (
+          <div className="flex justify-end">
+            <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl rounded-tl-sm text-xs text-white" style={{ background: solidAccent }}>
+              <Loader2 className="size-3.5 animate-spin" /> در حال بارگذاری گفتگو…
+            </div>
+          </div>
         )}
         {messages.map((m, idx) => (
           <div key={m.id} className={`flex ${m.role === "user" ? "justify-start" : "justify-end"}`}>
@@ -695,7 +965,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           <button
             type="button"
             onClick={startNewChat}
-            disabled={loading}
+            disabled={loading || conversationLoading}
             className="flex items-center justify-center gap-1.5 rounded-xl border border-primary/20 bg-background/80 backdrop-blur-sm px-3 py-2 text-[11px] font-medium shadow-sm hover:bg-accent hover:border-primary/40 transition disabled:opacity-50"
           >
             <Plus className="size-3.5" /> گفتگوی جدید
@@ -703,7 +973,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           <button
             type="button"
             onClick={() => handleAction({ id: "operator", label: "اتصال به اپراتور", kind: "handoff" })}
-            disabled={loading || handoff}
+            disabled={loading || conversationLoading || handoff}
             className="flex items-center justify-center gap-1.5 rounded-xl border border-primary/20 bg-background/80 backdrop-blur-sm px-3 py-2 text-[11px] font-medium shadow-sm hover:bg-accent hover:border-primary/40 transition disabled:opacity-50"
           >
             <Headphones className="size-3.5" /> {handoff ? "متصل به اپراتور" : "اتصال به اپراتور"}
@@ -743,10 +1013,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       </div>
 
       {/* Quick questions */}
-      {messages.length === 0 && session && quickQuestions.length > 0 && (
+      {messages.length === 0 && session && quickQuestions.length > 0 && !conversationLoading && (
         <div className="px-3 pb-2 flex flex-wrap gap-1.5 shrink-0">
           {quickQuestions.map((q) => (
-            <button key={q} onClick={() => sendText(q)} className={`${glassActionClass} text-[11px] px-3 py-1.5 rounded-full`}>{q}</button>
+            <button key={q} onClick={() => sendText(q)} disabled={loading || conversationLoading} className={`${glassActionClass} text-[11px] px-3 py-1.5 rounded-full disabled:opacity-50`}>{q}</button>
           ))}
         </div>
       )}
@@ -768,9 +1038,9 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             placeholder="پیام خود را بنویسید…"
             rows={1}
             className="resize-none min-h-[40px] max-h-24 text-sm"
-            disabled={loading}
+            disabled={loading || conversationLoading}
           />
-          <Button size="icon" onClick={send} disabled={loading || !input.trim()} style={{ background: solidAccent }} className="shrink-0" aria-label="ارسال">
+          <Button size="icon" onClick={send} disabled={loading || conversationLoading || !input.trim()} style={{ background: solidAccent }} className="shrink-0" aria-label="ارسال">
             <Send className="size-4" />
           </Button>
         </div>

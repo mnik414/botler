@@ -323,3 +323,71 @@ test("e2e 9: legacy installed snippets (/widget.js and old hashed URL + AIRecept
     assert.equal(cdp.exceptions.filter((e) => e.includes("ReferenceError")).length, 0, host);
   }
 });
+
+test("e2e 10: widget conversation history lists previous chats after 'new chat' and reopens the selected one", async () => {
+  // Open the widget and start from a clean active chat (localStorage shared by the test profile).
+  await openHost("async.html");
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+  const ctx = (await childFrameContextId(cdp, "embed=1")).contextId;
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("کافه آزمون"), 15000);
+  await cdp.evaluate(`(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('گفتگوی جدید'));
+    if (btn) btn.click();
+  })()`, ctx);
+  await sleep(150);
+  const sendMessage = async (text: string) => {
+    await cdp.evaluate(`(() => {
+      const el = document.querySelector('textarea');
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(el, ${JSON.stringify(text)});
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`, ctx);
+    await sleep(120);
+    await cdp.evaluate("document.querySelector('button[aria-label=\"ارسال\"]').click()", ctx);
+  };
+  await sendMessage("اولین گفتگو - ساعات کاری کافه آزمون چیست؟");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("پاسخ آزمایشی mocked برای: اولین"), 15000);
+
+  // Start a fresh chat: welcome is shown again, old messages are no longer active.
+  await cdp.evaluate(`(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('گفتگوی جدید'));
+    if (!btn) throw new Error('new chat button not found');
+    btn.click();
+  })()`, ctx);
+  await waitUntil(async () => {
+    const txt = await cdp.evaluate("document.body.innerText", ctx);
+    return txt.includes("خوش آمدید") && !txt.includes("پاسخ آزمایشی mocked");
+  }, 10000);
+
+  // Second conversation.
+  await sendMessage("دومین گفتگو - ساعات کاری کافه آزمون چیست؟");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("پاسخ آزمایشی mocked برای: دومین"), 15000);
+
+  // Open conversation history from the header.
+  await cdp.evaluate("document.querySelector('button[aria-label=\"گفتگوهای قبلی\"]').click()", ctx);
+  await waitUntil(async () => {
+    const res = await cdp.evaluate(`(() => {
+      const txt = document.body.innerText;
+      const buttons = [...document.querySelectorAll('button')];
+      return {
+        title: txt.includes("گفتگوهای قبلی"),
+        first: buttons.some((b) => b.textContent.includes("اولین گفتگو")),
+        second: buttons.some((b) => b.textContent.includes("دومین گفتگو")),
+      };
+    })()`, ctx);
+    return res.title && res.first && res.second;
+  }, 15000);
+
+  // Reopen the first conversation: its messages are restored from the server.
+  await cdp.evaluate(`(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('اولین گفتگو'));
+    if (!btn) throw new Error('history item not found');
+    btn.click();
+  })()`, ctx);
+  await waitUntil(async () => {
+    const txt = await cdp.evaluate("document.body.innerText", ctx);
+    return txt.includes("پاسخ آزمایشی mocked برای: اولین") && !txt.includes("گفتگوهای قبلی");
+  }, 15000);
+  assert.equal(cdp.exceptions.filter((e) => e.includes("ReferenceError")).length, 0);
+});

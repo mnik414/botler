@@ -7,7 +7,7 @@ import { checkQuota, reserveMessages, reserveConversations, releaseMessages, rel
 import { getTenantEntitlements } from "@/lib/entitlements";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
-import { verifyWidgetToken } from "@/lib/crypto";
+import { verifyWidgetToken, verifyWidgetVisitorToken } from "@/lib/crypto";
 import { getPlatformSettings } from "@/lib/config";
 import { parseWidgetSettings } from "@/lib/tenant-settings";
 import { LLMError } from "@/lib/llm-providers";
@@ -61,6 +61,9 @@ export async function POST(req: Request) {
     if (session.tenantId !== tenantId) {
       return NextResponse.json({ error: "نشست ویجت با این کسب‌وکار مطابقت ندارد", code: "WIDGET_TOKEN_MISMATCH" }, { status: 403 });
     }
+    const rawVisitorToken = typeof body.visitorToken === "string" ? body.visitorToken : "";
+    const visitorPayload = rawVisitorToken ? verifyWidgetVisitorToken(rawVisitorToken) : null;
+    const visitorId = visitorPayload && visitorPayload.tenantId === tenantId ? visitorPayload.visitorId : null;
 
     const tenantLimit = await rateLimit(`chat-tenant:${tenantId}`, settings.limits.chatPerTenantPerMin, 60_000);
     if (!tenantLimit.ok) return tooManyRequests(tenantLimit.retryAfterSec);
@@ -95,6 +98,15 @@ export async function POST(req: Request) {
       const providedToken = typeof body.trackToken === "string" ? body.trackToken : "";
       if (!providedToken || providedToken.length < 16 || convo.trackToken !== providedToken) {
         return NextResponse.json({ error: "برای ادامه گفتگو، شناسه گفتگو نامعتبر است", code: "INVALID_TRACK_TOKEN" }, { status: 403 });
+      }
+      if (visitorId && !convo.visitorId) {
+        // Attach legacy conversations to this visitor once they prove possession
+        // of the conversation's secret trackToken.
+        await db.conversation.updateMany({
+          where: { id: convo.id, tenantId, visitorId: null },
+          data: { visitorId },
+        });
+        convo = { ...convo, visitorId };
       }
     }
     const isNewConversation = !convo;
@@ -268,6 +280,7 @@ export async function POST(req: Request) {
             status: "ai",
             endUserName: "مهمان",
             trackToken: randomBytes(16).toString("hex"),
+            ...(visitorId ? { visitorId } : {}),
             clientIp: ip,
           },
         });
@@ -401,6 +414,7 @@ export async function POST(req: Request) {
           status: "ai",
           endUserName: "مهمان",
           trackToken: randomBytes(16).toString("hex"),
+          ...(visitorId ? { visitorId } : {}),
           clientIp: ip,
         },
       });

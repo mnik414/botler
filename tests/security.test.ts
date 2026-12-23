@@ -7,7 +7,7 @@ import path from "node:path";
 import { clientIp } from "../src/lib/rate-limit";
 import { normalizePersian, tokenize, buildChunks } from "../src/lib/text";
 import { detectInjection, looksLikeCodingRequest, looksLikeSmallTalk, sanitizeUntrusted } from "../src/lib/ai-engine";
-import { signWidgetToken, verifyWidgetToken, generateTotpSecret, totpAt, verifyTotp, hashToken, randomToken } from "../src/lib/crypto";
+import { signWidgetToken, verifyWidgetToken, signWidgetVisitorToken, verifyWidgetVisitorToken, newWidgetVisitorId, generateTotpSecret, totpAt, verifyTotp, hashToken, randomToken } from "../src/lib/crypto";
 import { normalizeDomain, normalizeDomainList, hostAllowed, parseAllowedDomains, createPowChallenge, verifyPow, frameAncestorsForDomains } from "../src/lib/tenant-settings";
 import { buildWidgetSnippet, WIDGET_VERSION, WIDGET_FILE, WIDGET_CONTENT_HASH, LEGACY_WIDGET_FILES } from "../src/lib/widget-snippet";
 import { chunkText } from "../src/lib/channel-adapters";
@@ -89,6 +89,32 @@ test("widget session token signing/expiry and tamper detection", () => {
   assert.equal(verifyWidgetToken(ok.slice(0, -2) + "xx"), null);
   const expired = signWidgetToken({ tenantId: "t1", origin: "example.com", exp: Math.floor(Date.now() / 1000) - 5, mode: "restricted" });
   assert.equal(verifyWidgetToken(expired), null);
+});
+
+test("widget visitor token is tenant-scoped, domain-separated, expires, and rejects tampering", () => {
+  process.env.WIDGET_SIGNING_KEY = "test-widget-signing-key-0123456789abcdef";
+  const visitorId = newWidgetVisitorId();
+  const token = signWidgetVisitorToken({ v: 1, tenantId: "t1", visitorId, exp: Math.floor(Date.now() / 1000) + 3600 });
+  const payload = verifyWidgetVisitorToken(token);
+  assert.equal(payload?.tenantId, "t1");
+  assert.equal(payload?.visitorId, visitorId);
+  assert.equal(payload?.v, 1);
+  // Tampering with the payload or signature is rejected.
+  assert.equal(verifyWidgetVisitorToken(token.slice(0, -2) + "xx"), null);
+  const [body, sig] = token.split(".");
+  const forgedBody = Buffer.from(JSON.stringify({ v: 1, tenantId: "t2", visitorId, exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
+  assert.equal(verifyWidgetVisitorToken(`${forgedBody}.${sig}`), null);
+  assert.equal(verifyWidgetVisitorToken(`${body}.${sig.slice(0, -2)}xx`), null);
+  // Expired tokens are rejected.
+  const expired = signWidgetVisitorToken({ v: 1, tenantId: "t1", visitorId, exp: Math.floor(Date.now() / 1000) - 5 });
+  assert.equal(verifyWidgetVisitorToken(expired), null);
+  // Short-lived widget session tokens can never be replayed as visitor tokens.
+  const sessionToken = signWidgetToken({ tenantId: "t1", origin: "example.com", exp: Math.floor(Date.now() / 1000) + 60, mode: "unrestricted" });
+  assert.equal(verifyWidgetVisitorToken(sessionToken), null);
+  assert.equal(verifyWidgetToken(token), null);
+  // Invalid/truncated visitor ids are rejected even with a valid signature.
+  const badVisitorId = signWidgetVisitorToken({ v: 1, tenantId: "t1", visitorId: "short", exp: Math.floor(Date.now() / 1000) + 3600 });
+  assert.equal(verifyWidgetVisitorToken(badVisitorId), null);
 });
 
 test("TOTP codes verify within window and reject wrong codes", () => {

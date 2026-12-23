@@ -105,6 +105,54 @@ export function verifyWidgetToken(token: string): WidgetSessionPayload | null {
   }
 }
 
+// Stable, tenant-scoped visitor identity for the widget conversation history.
+// Signed with the same widget HMAC secret but domain-separated from session
+// tokens so a short-lived session token can never be replayed as a visitor
+// token. Stored in the browser (localStorage) and renewed on each session.
+export const WIDGET_VISITOR_TTL_SEC = 400 * 24 * 60 * 60;
+
+export interface WidgetVisitorPayload {
+  v: 1;
+  tenantId: string;
+  visitorId: string;
+  exp: number;
+}
+
+function visitorTokenSig(body: string): string {
+  return createHmac("sha256", widgetKey()).update(`widget-visitor:${body}`).digest("base64url");
+}
+
+export function newWidgetVisitorId(): string {
+  return randomBytes(18).toString("base64url");
+}
+
+export function signWidgetVisitorToken(payload: WidgetVisitorPayload): string {
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  return `${body}.${visitorTokenSig(body)}`;
+}
+
+export function verifyWidgetVisitorToken(token: string): WidgetVisitorPayload | null {
+  if (!token || typeof token !== "string" || token.length > 2000) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  if (!body || !sig) return null;
+  const expected = visitorTokenSig(body);
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as WidgetVisitorPayload;
+    if (!payload || payload.v !== 1) return null;
+    if (typeof payload.tenantId !== "string" || !payload.tenantId) return null;
+    if (typeof payload.visitorId !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(payload.visitorId)) return null;
+    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
 // TOTP (RFC 6238) — base32 secret, SHA1, 6 digits, 30s step.
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 export function generateTotpSecret(bytes = 20): string {

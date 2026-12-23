@@ -4,7 +4,7 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { originHostFromRequest, platformHost, parseAllowedDomains, parseWidgetSettings, hostAllowed, createPowChallenge, verifyPow } from "@/lib/tenant-settings";
 import { getPlatformSettings } from "@/lib/config";
-import { signWidgetToken } from "@/lib/crypto";
+import { signWidgetToken, signWidgetVisitorToken, verifyWidgetVisitorToken, newWidgetVisitorId, WIDGET_VISITOR_TTL_SEC } from "@/lib/crypto";
 import { getStartChatPayload } from "@/lib/chat-flows";
 
 async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
@@ -109,9 +109,20 @@ export async function POST(req: Request) {
       exp,
       mode: restrictionEnabled ? "restricted" : "unrestricted",
     });
+    // Reuse the browser's signed visitor identity when valid; otherwise mint a
+    // new one. Re-signing renews its long-lived expiry without changing the id.
+    const existingVisitor = typeof body.visitorToken === "string" ? verifyWidgetVisitorToken(body.visitorToken) : null;
+    const visitorId = existingVisitor && existingVisitor.tenantId === tenantId ? existingVisitor.visitorId : newWidgetVisitorId();
+    const visitorToken = signWidgetVisitorToken({
+      v: 1,
+      tenantId,
+      visitorId,
+      exp: Math.floor(Date.now() / 1000) + WIDGET_VISITOR_TTL_SEC,
+    });
 
     return NextResponse.json({
       token,
+      visitorToken,
       expiresAt: new Date(exp * 1000).toISOString(),
       mode: restrictionEnabled ? "restricted" : "unrestricted",
       tenant: { id: tenant.id, slug: tenant.slug, name: tenant.name, accentColor: tenant.accentColor, logoUrl: tenant.logoUrl, language: tenant.language },

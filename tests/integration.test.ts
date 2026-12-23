@@ -1759,3 +1759,108 @@ test("20. guided flows: FAQ start buttons, branching tree actions, deterministic
   await owner.delete(`/api/flows/${flowId}?tenantId=${tid}`);
   await owner.patch("/api/flows/faq-buttons", { tenantId: tid, faqIds: [] });
 });
+
+test("21. widget visitor history: lists own conversations, isolates visitors, claims legacy chats, validates tokens", async () => {
+  const tid = mainTenant.tenant.id;
+  const c = new TestClient(env.base, nextIp());
+  const sess = await widgetSession(c, tid, { origin: env.base });
+  assert.equal(sess.status, 200, sess.text);
+  const visitorToken = sess.json.visitorToken;
+  assert.ok(typeof visitorToken === "string" && visitorToken.length > 20, "widget session must issue a signed visitor token");
+  const visitorIdOf = (t: string) => JSON.parse(Buffer.from(t.split(".")[0], "base64url").toString("utf8")).visitorId as string;
+  const visitorId = visitorIdOf(visitorToken);
+
+  // Reusing the visitor token keeps the same identity while issuing a fresh session.
+  const renewed = await c.post("/api/widget/session", { tenantId: tid, visitorToken }, { headers: { origin: env.base } });
+  assert.equal(renewed.status, 200, renewed.text);
+  assert.equal(visitorIdOf(renewed.json.visitorToken), visitorId);
+  assert.ok(renewed.json.token);
+
+  // Two chats by the same visitor become two separately listed conversations.
+  const first = await chat(c, tid, sess.json.token, "ساعات کاری کافه آزمون چیست؟", { extra: { visitorToken } });
+  assert.equal(first.status, 200, first.text);
+  const second = await chat(c, tid, sess.json.token, "پارکینگ دارید؟", { extra: { visitorToken } });
+  assert.equal(second.status, 200, second.text);
+  assert.notEqual(first.json.conversationId, second.json.conversationId);
+  assert.equal((await env.prisma.conversation.findUniqueOrThrow({ where: { id: first.json.conversationId } })).visitorId, visitorId);
+
+  const listUrl = (widgetToken: string, vToken: string, extraQs = "") =>
+    `/api/widget/conversations?tenantId=${tid}&widgetToken=${encodeURIComponent(widgetToken)}&visitorToken=${encodeURIComponent(vToken)}${extraQs}`;
+  const list = await c.get(listUrl(sess.json.token, visitorToken));
+  assert.equal(list.status, 200, list.text);
+  const items = list.json.conversations;
+  assert.equal(items.length, 2);
+  const firstItem = items.find((x: any) => x.id === first.json.conversationId);
+  assert.ok(firstItem, "first conversation must be listed");
+  assert.equal(firstItem.title, "ساعات کاری کافه آزمون چیست؟");
+  assert.equal(firstItem.trackToken, first.json.trackToken);
+  assert.ok(items.every((x: any) => x.id && x.trackToken && x.title && typeof x.messageCount === "number"));
+  assert.ok(!items.some((x: any) => x.id === second.json.conversationId && x.title !== "پارکینگ دارید؟"));
+
+  // Another visitor's token sees an empty list (no cross-visitor leakage).
+  const other = new TestClient(env.base, nextIp());
+  const otherSess = await widgetSession(other, tid, { origin: env.base });
+  assert.equal(otherSess.status, 200, otherSess.text);
+  const otherVisitorId = visitorIdOf(otherSess.json.visitorToken);
+  assert.notEqual(otherVisitorId, visitorId);
+  const otherList = await other.get(listUrl(otherSess.json.token, otherSess.json.visitorToken));
+  assert.equal(otherList.status, 200, otherList.text);
+  assert.equal(otherList.json.conversations.length, 0);
+  assert.ok(!otherList.text.includes(firstItem.trackToken), "must not leak another visitor's trackToken");
+
+  // Token validation: missing/tampered visitor token, missing widget token, mismatched tenant.
+  assert.equal((await c.get(listUrl(sess.json.token, visitorToken.slice(0, -2) + "xx"))).status, 401);
+  assert.equal((await c.get(`/api/widget/conversations?tenantId=${tid}&visitorToken=${encodeURIComponent(visitorToken)}`)).status, 401);
+  assert.equal((await c.get(`/api/widget/conversations?tenantId=${tid}&widgetToken=${encodeURIComponent(sess.json.token)}`)).status, 401);
+  const bSess = await widgetSession(c, tenantB.tenant.id, { origin: env.base });
+  assert.equal(bSess.status, 200, bSess.text);
+  const cross = await c.get(listUrl(sess.json.token, bSess.json.visitorToken));
+  assert.equal(cross.status, 401);
+  assert.equal(cross.json.code, "VISITOR_TOKEN_INVALID");
+  const mismatch = await c.get(listUrl(bSess.json.token, visitorToken));
+  assert.equal(mismatch.status, 403);
+  assert.equal(mismatch.json.code, "WIDGET_TOKEN_MISMATCH");
+
+  // Legacy chat without visitorId is claimed only with the correct trackToken.
+  const legacyTrack = "legacy-" + Math.random().toString(36).slice(2, 10) + "0123456789";
+  const legacy = await env.prisma.conversation.create({
+    data: {
+      tenantId: tid, channel: "widget", status: "closed", trackToken: legacyTrack, messageCount: 2,
+      messages: {
+        create: [
+          { role: "user", content: "گفتگوی قدیمی من" },
+          { role: "assistant", content: "پاسخ قدیمی" },
+        ],
+      },
+    },
+  });
+  assert.equal(legacy.visitorId, null);
+  const goodClaim = await c.get(listUrl(sess.json.token, visitorToken, `&claimConversationId=${encodeURIComponent(legacy.id)}&claimTrackToken=${encodeURIComponent(legacyTrack)}`));
+  assert.equal(goodClaim.status, 200, goodClaim.text);
+  assert.ok(goodClaim.json.conversations.some((x: any) => x.id === legacy.id && x.title === "گفتگوی قدیمی من"));
+  assert.equal((await env.prisma.conversation.findUniqueOrThrow({ where: { id: legacy.id } })).visitorId, visitorId);
+
+  const legacyWrongTrack = "wrong-" + Math.random().toString(36).slice(2, 10) + "0123456789";
+  const legacy2 = await env.prisma.conversation.create({
+    data: { tenantId: tid, channel: "widget", status: "closed", trackToken: legacyWrongTrack, messageCount: 2,
+      messages: { create: [{ role: "user", content: "گفتگوی محافظت‌شده" }, { role: "assistant", content: "پاسخ" }] } },
+  });
+  const badClaim = await c.get(listUrl(sess.json.token, visitorToken, `&claimConversationId=${encodeURIComponent(legacy2.id)}&claimTrackToken=${encodeURIComponent("wrong-token-1234567890")}`));
+  assert.equal(badClaim.status, 200, badClaim.text);
+  assert.ok(!badClaim.json.conversations.some((x: any) => x.id === legacy2.id));
+  assert.equal((await env.prisma.conversation.findUniqueOrThrow({ where: { id: legacy2.id } })).visitorId, null);
+
+  // Continuing a legacy chat also attaches it to the verified visitor, and
+  // conversations created without a visitor token remain backwards compatible.
+  const cont = await chat(c, tid, sess.json.token, "ادامه گفتگوی قدیمی", {
+    conversationId: legacy2.id,
+    trackToken: legacyWrongTrack,
+    extra: { visitorToken },
+  });
+  assert.equal(cont.status, 200, cont.text);
+  assert.equal((await env.prisma.conversation.findUniqueOrThrow({ where: { id: legacy2.id } })).visitorId, visitorId);
+
+  const noVisitor = await chat(c, tid, sess.json.token, "پیام بدون شناسه بازدیدکننده");
+  assert.equal(noVisitor.status, 200, noVisitor.text);
+  assert.equal((await env.prisma.conversation.findUniqueOrThrow({ where: { id: noVisitor.json.conversationId } })).visitorId, null);
+});
