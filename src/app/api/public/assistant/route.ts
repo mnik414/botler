@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getBusinessType } from "@/lib/business-types";
 import { BOTLER_TENANT_SLUG } from "@/lib/botler";
+import { ensureBotlerAssistant } from "@/lib/botler-assistant";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
 // GET /api/public/assistant — public projection of Botler's own receptionist.
@@ -10,6 +11,11 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 export async function GET(req: Request) {
   const limit = await rateLimit(`assistant-public:${clientIp(req)}`, 120, 60_000);
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
+
+  // Self-heal/refresh Botler's own assistant tenant + complete knowledge base
+  // so the marketing site widget always works even on existing installs that
+  // predate the dedicated assistant seed/sync.
+  await ensureBotlerAssistant().catch(() => null);
 
   const tenant = await db.tenant.findUnique({
     where: { slug: BOTLER_TENANT_SLUG },

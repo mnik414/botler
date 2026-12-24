@@ -26,6 +26,7 @@ const TYPE_META: Record<string, { label: string; icon: LucideIcon; color: string
   excel: { label: "Excel", icon: FileSpreadsheet, color: "#16a34a" },
   csv: { label: "CSV", icon: FileSpreadsheet, color: "#f59e0b" },
   website: { label: "وب‌سایت", icon: Globe, color: "#06b6d4" },
+  page: { label: "بخش صفحه وب", icon: Globe, color: "#f97316" },
   text: { label: "متن", icon: FileCode, color: "#8b5cf6" },
 };
 const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
@@ -186,7 +187,7 @@ export function KnowledgeTab({ tenantId }: { tenantId: string }) {
                   <Select value={type} onValueChange={setType}>
                     <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {Object.entries(TYPE_META).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}
+                      {Object.entries(TYPE_META).filter(([k]) => k !== "page").map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
@@ -297,7 +298,7 @@ export function KnowledgeTab({ tenantId }: { tenantId: string }) {
           <div className="space-y-3">
             <div className="space-y-1.5"><Label>عنوان</Label><Input value={editForm.title} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} /></div>
             {editItem?.type === "faq" && <div className="space-y-1.5"><Label>سوال</Label><Input value={editForm.question} onChange={(e) => setEditForm({ ...editForm, question: e.target.value })} /></div>}
-            {editItem?.type === "website" && <div className="space-y-1.5"><Label>آدرس</Label><Input dir="ltr" value={editForm.url} onChange={(e) => setEditForm({ ...editForm, url: e.target.value })} /></div>}
+            {(editItem?.type === "website" || editItem?.type === "page") && <div className="space-y-1.5"><Label>{editItem?.type === "page" ? "آدرس صفحه" : "آدرس"}</Label><Input dir="ltr" value={editForm.url} onChange={(e) => setEditForm({ ...editForm, url: e.target.value })} /></div>}
             <div className="space-y-1.5"><Label>محتوا</Label><Textarea rows={7} value={editForm.content} onChange={(e) => setEditForm({ ...editForm, content: e.target.value })} /></div>
           </div>
           <DialogFooter>

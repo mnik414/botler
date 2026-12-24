@@ -276,23 +276,23 @@ export async function retrieveHybrid(tenantId: string, query: string, opts: Retr
   }
   // Owner-curated knowledge (FAQ / text) always outranks crawled website copy
   // when both are relevant. The base relevance still gates threshold/confidence.
-  const authority = (type: string) => (type === "faq" ? 1.12 : type === "website" ? 0.9 : 1.04);
+  const authority = (type: string) => (type === "faq" ? 1.12 : type === "page" ? 0.96 : type === "website" ? 0.9 : 1.04);
   const selected = Array.from(bestPerItem.values())
     .filter((s) => s.relevance >= threshold)
     .sort((a, b) => b.relevance * authority(b.chunk.type) - a.relevance * authority(a.chunk.type))
     .slice(0, topK);
   // Owner-curated knowledge (FAQ / manual text) is always ordered before
-  // crawled website content in the model context, even if the crawl matched
-  // more keywords. The prompt also states that official knowledge overrides.
+  // page snapshots and crawled website content in the model context.
+  const precedence = (type: string) => (type === "website" ? 2 : type === "page" ? 1 : 0);
   const passing = [...selected].sort((a, b) => {
-    const aw = a.chunk.type === "website" ? 1 : 0;
-    const bw = b.chunk.type === "website" ? 1 : 0;
+    const aw = precedence(a.chunk.type);
+    const bw = precedence(b.chunk.type);
     if (aw !== bw) return aw - bw;
     return b.relevance * authority(b.chunk.type) - a.relevance * authority(a.chunk.type);
   });
 
   const topRelevance = selected[0]?.relevance ?? 0;
-  const sourceLabel = (type: string) => type === "website" ? "وب‌سایت خزش‌شده — اولویت پایین‌تر" : type === "faq" ? "سوال متداول — منبع رسمی" : "دانش دستی — منبع رسمی";
+  const sourceLabel = (type: string) => type === "website" ? "وب‌سایت خزش‌شده — اولویت پایین‌تر" : type === "page" ? "بخش صفحه وب — مشاهده کاربر" : type === "faq" ? "سوال متداول — منبع رسمی" : "دانش دستی — منبع رسمی";
   const context = passing
     .map((s, i) => `[${i + 1}] (${sourceLabel(s.chunk.type)}) ${s.chunk.title}\n${s.chunk.text.slice(0, 1400)}`)
     .join("\n\n")

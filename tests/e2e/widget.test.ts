@@ -143,7 +143,7 @@ before(async () => {
       const tenant = await prisma.tenant.create({
         data: {
           slug: "e2e-cafe", name: "کافه آزمون", businessType: "restaurant", description: "کافه تست مرورگر", phone: "02100000002", address: "تهران", accentColor: "#10b981",
-          planId: plan.id, status: "active", category: "food",
+          planId: plan.id, status: "active", category: "food", widgetSettingsJson: JSON.stringify({ pageContextEnabled: true }),
           agent: { create: { name: "منشی کافه آزمون", systemPrompt: "تو منشی کافه آزمون هستی.", greetingMessage: "سلام! به کافه آزمون خوش آمدید.", confidenceThreshold: 0.55, humanHandoff: true, growthLoop: false } },
           subscription: { create: { planId: plan.id, status: "active", renewsAt: new Date(Date.now() + 30 * 86400000) } },
           knowledge: { create: { type: "faq", title: "ساعات کاری", question: "ساعات کاری کافه آزمون چیست؟", content: faqContent, chunksJson: JSON.stringify(chunks), status: "ready", size: faqContent.length } },
@@ -390,4 +390,47 @@ test("e2e 10: widget conversation history lists previous chats after 'new chat' 
     return txt.includes("پاسخ آزمایشی mocked برای: اولین") && !txt.includes("گفتگوهای قبلی");
   }, 15000);
   assert.equal(cdp.exceptions.filter((e) => e.includes("ReferenceError")).length, 0);
+});
+
+test("e2e 11: visible page section context follows the viewport and is saved to knowledge when owner opts in", async () => {
+  await openHost("context.html");
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+  const ctx = (await childFrameContextId(cdp, "embed=1")).contextId;
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("کافه آزمون"), 15000);
+  await sleep(400);
+  const sendHostMessage = async (text: string) => {
+    await cdp.evaluate(`(() => {
+      const el = document.querySelector('textarea');
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(el, ${JSON.stringify(text)});
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`, ctx);
+    await sleep(120);
+    await cdp.evaluate("document.querySelector('button[aria-label=\"ارسال\"]').click()", ctx);
+  };
+
+  mockAi.state.requests.length = 0;
+  await sendHostMessage("قیمت این محصول چنده؟");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("پاسخ آزمایشی"), 15000);
+  await waitUntil(async () => mockAi.state.requests.length > 0, 5000);
+  const firstPrompt = mockAi.state.requests[mockAi.state.requests.length - 1].messages[0].content;
+  assert.ok(firstPrompt.includes("قیمت محصول ویژه: ۴۵۰ هزار تومان"), "currently visible section must reach the model");
+  assert.ok(!firstPrompt.includes("OFFSCREEN999"), "offscreen section must not be captured");
+  const pageItem = await env.prisma.knowledgeItem.findFirst({ where: { tenantId, type: "page", url: { contains: "context.html" } } });
+  assert.ok(pageItem && pageItem.url.includes("context.html"));
+  assert.ok(pageItem.content.includes("قیمت محصول ویژه: ۴۵۰ هزار تومان"));
+
+  await cdp.evaluate("window.scrollTo(0, document.body.scrollHeight)");
+  await sleep(300);
+  mockAi.state.requests.length = 0;
+  await sendHostMessage("این بخش چه خدماتی دارد؟");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("پاسخ آزمایشی mocked برای: این بخش"), 15000);
+  await waitUntil(async () => mockAi.state.requests.length > 0, 5000);
+  const secondPrompt = mockAi.state.requests[mockAi.state.requests.length - 1].messages[0].content;
+  assert.ok(secondPrompt.includes("OFFSCREEN999"), "newly visible section must be captured after scrolling");
+  assert.ok(!secondPrompt.includes("قیمت محصول ویژه: ۴۵۰ هزار تومان"), "scrolled-out section must not be captured");
+  assert.equal(await env.prisma.knowledgeItem.count({ where: { tenantId, type: "page", url: pageItem.url } }), 1);
+  const updated = await env.prisma.knowledgeItem.findUniqueOrThrow({ where: { id: pageItem.id } });
+  assert.ok(updated.content.includes("OFFSCREEN999"));
 });

@@ -10,6 +10,9 @@ export interface WidgetSettings {
   quickQuestions: string[];
   greeting: string;
   accentColor: string;
+  // Owner permission: allow the widget to read the currently visible page
+  // section and add it to the tenant's knowledge/context for accurate answers.
+  pageContextEnabled: boolean;
 }
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
@@ -21,6 +24,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   quickQuestions: [],
   greeting: "",
   accentColor: "",
+  pageContextEnabled: false,
 };
 
 function safeJson<T>(raw: string | null | undefined, fallback: T): T {
@@ -44,6 +48,7 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
     if (Array.isArray(obj.quickQuestions)) out.quickQuestions = obj.quickQuestions.filter((q: any) => typeof q === "string" && q.trim()).slice(0, 8).map((q: string) => q.trim().slice(0, 80));
     if (typeof obj.greeting === "string") out.greeting = obj.greeting.slice(0, 500);
     if (typeof obj.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(obj.accentColor)) out.accentColor = obj.accentColor;
+    if (typeof obj.pageContextEnabled === "boolean") out.pageContextEnabled = obj.pageContextEnabled;
   }
   return out;
 }
@@ -60,6 +65,7 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
   if (Array.isArray(patch.quickQuestions)) next.quickQuestions = patch.quickQuestions.filter((q: any) => typeof q === "string" && q.trim()).slice(0, 8).map((q: string) => q.trim().slice(0, 80));
   if (typeof patch.greeting === "string") next.greeting = patch.greeting.slice(0, 500);
   if (typeof patch.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(patch.accentColor)) next.accentColor = patch.accentColor;
+  if (typeof patch.pageContextEnabled === "boolean") next.pageContextEnabled = patch.pageContextEnabled;
   return next as WidgetSettings;
 }
 

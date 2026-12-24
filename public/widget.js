@@ -1,11 +1,11 @@
-/*! Botler Widget Loader v2.1.1 — tiny launcher, lazy iframe, Shadow DOM isolation */
+/*! Botler Widget Loader v2.2.0 — tiny launcher, lazy iframe, Shadow DOM isolation */
 (function (w, d) {
   "use strict";
-  var VERSION = "2.1.1";
+  var VERSION = "2.2.0";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
-  var state = { tenantId: null, accentColor: "#10b981", position: "left", bubbleText: "", logoUrl: "", loaded: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null, base: "", waitingForBody: false, pendingOpen: false };
+  var state = { tenantId: null, accentColor: "#10b981", position: "left", bubbleText: "", logoUrl: "", loaded: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null, base: "", waitingForBody: false, pendingOpen: false, pageContext: false };
 
   function detectBase() {
     var scripts = d.getElementsByTagName("script");
@@ -126,6 +126,109 @@
     if (!ev || !ev.data || ev.data.type !== "ai-receptionist:close") return;
     if (ev.origin && state.base && ev.origin !== state.base) return;
     setOpen(false);
+  });
+
+  function baseOrigin() {
+    try {
+      var a = d.createElement("a");
+      a.href = state.base;
+      return a.origin || (a.protocol + "//" + a.host);
+    } catch (e) { return state.base; }
+  }
+
+  // Capture only the text actually visible in the current viewport. Runs only
+  // after the widget iframe tells us the tenant owner enabled page context.
+  function captureVisibleContext() {
+    if (!d.body) return null;
+    var vw = w.innerWidth || d.documentElement.clientWidth || 0;
+    var vh = w.innerHeight || d.documentElement.clientHeight || 0;
+    if (vw < 10 || vh < 10) return null;
+    var MAX_TEXT = 6000;
+    var parts = [];
+    var total = 0;
+    var visited = 0;
+    var walker = d.createTreeWalker(d.body, 4, null, false);
+    var node = null;
+    var styleCache = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+    function intersects(r) {
+      return !!r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
+    }
+    function hiddenStyle(el) {
+      if (!w.getComputedStyle) return false;
+      var cs = styleCache ? styleCache.get(el) : null;
+      if (!cs) {
+        try { cs = w.getComputedStyle(el); } catch (e) { cs = null; }
+        if (styleCache && cs) styleCache.set(el, cs);
+      }
+      return !!(cs && (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse" || cs.opacity === "0"));
+    }
+    while ((node = walker.nextNode()) && visited < 4000 && total < MAX_TEXT) {
+      visited++;
+      var raw = node.nodeValue || "";
+      if (!raw || !/\S/.test(raw)) continue;
+      var el = node.parentElement;
+      if (!el) continue;
+      var tag = el.tagName ? el.tagName.toUpperCase() : "";
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEMPLATE" || tag === "SVG" || tag === "CANVAS" || tag === "IFRAME" || tag === "OBJECT") continue;
+      var elem = el;
+      var skip = false;
+      while (elem && elem !== d.body) {
+        var etag = elem.tagName ? elem.tagName.toUpperCase() : "";
+        if (etag === "SCRIPT" || etag === "STYLE" || etag === "NOSCRIPT" || etag === "TEMPLATE" || etag === "SVG") { skip = true; break; }
+        if (elem.id === "ai-receptionist-host" || elem.hidden || elem.getAttribute("aria-hidden") === "true" || elem.getAttribute("contenteditable") === "true") { skip = true; break; }
+        elem = elem.parentElement;
+      }
+      if (skip) continue;
+      var rect = el.getBoundingClientRect();
+      if (!intersects(rect)) continue;
+      if (hiddenStyle(el)) continue;
+      if (rect.top < 0 || rect.bottom > vh) {
+        try {
+          var range = d.createRange();
+          range.selectNodeContents(node);
+          var rr = range.getBoundingClientRect();
+          if (!intersects(rr)) continue;
+        } catch (e) {}
+      }
+      var txt = raw.replace(/\s+/g, " ").trim();
+      if (!txt) continue;
+      if (total + txt.length + 1 > MAX_TEXT) txt = txt.slice(0, Math.max(0, MAX_TEXT - total - 1));
+      if (txt) { parts.push(txt); total += txt.length + 1; }
+    }
+    var text = parts.join(" ").replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
+    if (text.length < 20) return null;
+    var title = (d.title || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    var href = "";
+    try { href = w.location.href; } catch (e) {}
+    if (!href) return null;
+    return { url: href, title: title, text: text };
+  }
+
+  function sendToIframe(payload) {
+    try {
+      if (state.iframe && state.iframe.contentWindow) state.iframe.contentWindow.postMessage(payload, baseOrigin());
+    } catch (e) {}
+  }
+
+  // Bridge page-context requests from the widget iframe. None of this runs
+  // unless the owner-enabled session told the iframe to opt in.
+  w.addEventListener("message", function (ev) {
+    if (!ev || !ev.data || !state.iframe || ev.source !== state.iframe.contentWindow) return;
+    var origin = baseOrigin();
+    if (ev.origin && ev.origin !== origin) return;
+    var type = ev.data.type;
+    if (type === "ai-receptionist:page-context-config") {
+      state.pageContext = ev.data.enabled === true;
+      return;
+    }
+    if (type === "ai-receptionist:page-context-request") {
+      var requestId = typeof ev.data.requestId === "string" ? ev.data.requestId : "";
+      var context = null;
+      if (state.pageContext) {
+        try { context = captureVisibleContext(); } catch (e) { context = null; }
+      }
+      sendToIframe({ type: "ai-receptionist:page-context", requestId: requestId, context: context });
+    }
   });
 
   function applyConfig(opts) {

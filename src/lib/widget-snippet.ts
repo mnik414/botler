@@ -1,10 +1,10 @@
 // Single source of truth for the widget embed snippet (Dashboard, onboarding,
 // admin, docs and widget demo all use this generator).
-export const WIDGET_VERSION = "2.1.1";
-export const WIDGET_CONTENT_HASH = "eec81eaaf4";
+export const WIDGET_VERSION = "2.2.0";
+export const WIDGET_CONTENT_HASH = "2a110963f9";
 export const WIDGET_FILE = `widget-${WIDGET_CONTENT_HASH}.js`;
 // Legacy content-hashed loader URLs that customers may already have installed.
-export const LEGACY_WIDGET_FILES = ["widget-517d840926.js", "widget-1d46821a73.js", "widget-cb02be1ab3.js"];
+export const LEGACY_WIDGET_FILES = ["widget-eec81eaaf4.js", "widget-517d840926.js", "widget-1d46821a73.js", "widget-cb02be1ab3.js"];
 
 export interface WidgetSnippetOptions {
   origin: string;

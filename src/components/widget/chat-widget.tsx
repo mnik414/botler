@@ -22,6 +22,73 @@ interface FloatingWidgetProps {
   variant?: "floating" | "panel";
   accentColor?: string;
   businessName?: string;
+  disablePageContext?: boolean;
+}
+
+interface PageContextPayload {
+  url: string;
+  title: string;
+  text: string;
+}
+
+function captureVisiblePageContext(): PageContextPayload | null {
+  if (typeof window === "undefined" || typeof document === "undefined" || !document.body) return null;
+  const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+  if (vw < 10 || vh < 10) return null;
+  const MAX_TEXT = 6000;
+  const parts: string[] = [];
+  let total = 0;
+  let visited = 0;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const styleCache = new WeakMap<Element, CSSStyleDeclaration>();
+  const intersects = (r: DOMRect | undefined) => !!r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
+  const skipTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "CANVAS", "IFRAME", "OBJECT"]);
+  let node: Node | null;
+  while ((node = walker.nextNode()) && visited < 4000 && total < MAX_TEXT) {
+    visited++;
+    const raw = node.nodeValue || "";
+    if (!raw || !/\S/.test(raw)) continue;
+    const el = node.parentElement;
+    if (!el) continue;
+    if (skipTags.has(el.tagName.toUpperCase())) continue;
+    let skip = false;
+    let elem: Element | null = el;
+    while (elem && elem !== document.body) {
+      if (skipTags.has(elem.tagName.toUpperCase())) { skip = true; break; }
+      if (elem.id === "ai-receptionist-host" || elem.hasAttribute("data-botler-widget") || elem.hasAttribute("hidden") || elem.getAttribute("aria-hidden") === "true" || elem.getAttribute("contenteditable") === "true") {
+        skip = true;
+        break;
+      }
+      elem = elem.parentElement;
+    }
+    if (skip) continue;
+    const rect = el.getBoundingClientRect();
+    if (!intersects(rect)) continue;
+    let cs = styleCache.get(el);
+    if (!cs) {
+      try { cs = window.getComputedStyle(el); styleCache.set(el, cs); } catch {}
+    }
+    if (cs && (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse" || cs.opacity === "0")) continue;
+    if (rect.top < 0 || rect.bottom > vh) {
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        if (!intersects(range.getBoundingClientRect())) continue;
+      } catch {}
+    }
+    let txt = raw.replace(/\s+/g, " ").trim();
+    if (!txt) continue;
+    if (total + txt.length + 1 > MAX_TEXT) txt = txt.slice(0, Math.max(0, MAX_TEXT - total - 1));
+    if (txt) { parts.push(txt); total += txt.length + 1; }
+  }
+  const text = parts.join(" ").replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
+  if (text.length < 20) return null;
+  return {
+    url: window.location.href,
+    title: (document.title || "").replace(/\s+/g, " ").trim().slice(0, 200),
+    text,
+  };
 }
 
 interface WidgetMsg {
@@ -40,7 +107,7 @@ interface WidgetSessionInfo {
   visitorToken?: string;
   tenant: { id: string; slug: string; name: string; accentColor: string; logoUrl?: string };
   agent: { name: string; greetingMessage: string };
-  widgetSettings: { position: "left" | "right"; bubbleText: string; logoUrl: string; showSources: boolean; showConfidence: boolean; quickQuestions: string[]; greeting: string; accentColor: string };
+  widgetSettings: { position: "left" | "right"; bubbleText: string; logoUrl: string; showSources: boolean; showConfidence: boolean; quickQuestions: string[]; greeting: string; accentColor: string; pageContextEnabled?: boolean };
   startFlow?: ChatStartFlow | null;
   faqButtons?: ChatFaqButton[];
 }
@@ -131,7 +198,7 @@ async function fetchWidgetSession(
   };
 }
 
-export function FloatingWidget({ tenantId, initialOpen = false, variant = "floating", accentColor }: FloatingWidgetProps) {
+export function FloatingWidget({ tenantId, initialOpen = false, variant = "floating", accentColor, disablePageContext = false }: FloatingWidgetProps) {
   const [open, setOpen] = useState(initialOpen);
   const [messages, setMessages] = useState<WidgetMsg[]>([]);
   const [input, setInput] = useState("");
@@ -158,6 +225,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const visitorTokenRef = useRef<string>("");
   const initPromiseRef = useRef<Promise<WidgetSessionInfo | null> | null>(null);
   const conversationRef = useRef<{ id: string | null; token: string | null }>({ id: null, token: null });
+  const pageContextEnabledRef = useRef(false);
   const loadingRef = useRef(false);
   const ratedRef = useRef(false);
   const stickRef = useRef(true);
@@ -167,6 +235,61 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const setBusy = useCallback((v: boolean) => { loadingRef.current = v; setLoading(v); }, []);
 
   useEffect(() => { setInIframe(typeof window !== "undefined" && window.parent !== window); }, []);
+
+  useEffect(() => {
+    pageContextEnabledRef.current = !!session?.widgetSettings?.pageContextEnabled;
+  }, [session?.widgetSettings?.pageContextEnabled]);
+
+  // Tell the host loader whether the tenant owner allowed visible page context.
+  useEffect(() => {
+    if (!inIframe) return;
+    try {
+      window.parent.postMessage(
+        { type: "ai-receptionist:page-context-config", enabled: !!session?.widgetSettings?.pageContextEnabled },
+        "*"
+      );
+    } catch {}
+  }, [inIframe, session?.widgetSettings?.pageContextEnabled]);
+
+  const getPageContext = useCallback(async (): Promise<PageContextPayload | null> => {
+    if (disablePageContext || !pageContextEnabledRef.current) return null;
+    if (!inIframe) {
+      const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+      if (params?.get("embed") === "1") return null;
+      return captureVisiblePageContext();
+    }
+    const requestId = `pc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const finish = (ctx: PageContextPayload | null) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener("message", onMessage);
+        if (timer) clearTimeout(timer);
+        resolve(ctx);
+      };
+      const onMessage = (ev: MessageEvent) => {
+        if (ev.source !== window.parent || !ev.data || ev.data.type !== "ai-receptionist:page-context" || ev.data.requestId !== requestId) return;
+        const raw = ev.data.context;
+        if (!raw || typeof raw.text !== "string") { finish(null); return; }
+        const text = raw.text.replace(/\s+/g, " ").trim().slice(0, 6000);
+        if (text.length < 20) { finish(null); return; }
+        finish({
+          url: typeof raw.url === "string" ? raw.url.slice(0, 500) : "",
+          title: typeof raw.title === "string" ? raw.title.slice(0, 200) : "",
+          text,
+        });
+      };
+      timer = setTimeout(() => finish(null), 900);
+      window.addEventListener("message", onMessage);
+      try {
+        window.parent.postMessage({ type: "ai-receptionist:page-context-request", requestId }, "*");
+      } catch {
+        finish(null);
+      }
+    });
+  }, [disablePageContext, inIframe]);
 
   // Keep refs for polling callbacks
   useEffect(() => {
@@ -311,6 +434,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     stickRef.current = true;
     autoScrollRef.current = "instant";
     initPromiseRef.current = null;
+    pageContextEnabledRef.current = false;
     visitorTokenRef.current = "";
     try { visitorTokenRef.current = localStorage.getItem(visitorStorageKey(tenantId)) || ""; } catch {}
     recognitionRef.current?.stop?.();
@@ -500,6 +624,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     const cid = conversationRef.current.id;
     const tok = conversationRef.current.token;
     if (!sessionTokenRef.current) await initSession();
+    const pageContext = await getPageContext().catch(() => null);
 
     const cleanupFailure = (msg: string) => {
       setInput((prev) => (prev ? prev : text));
@@ -513,7 +638,11 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json", ...csrfHeader() },
-          body: JSON.stringify({ tenantId, conversationId: cid, trackToken: tok, message: text, clientMessageId, widgetToken: sessionTokenRef.current, visitorToken: visitorTokenRef.current || undefined }),
+          body: JSON.stringify({
+            tenantId, conversationId: cid, trackToken: tok, message: text, clientMessageId,
+            widgetToken: sessionTokenRef.current, visitorToken: visitorTokenRef.current || undefined,
+            ...(pageContext ? { pageContext } : {}),
+          }),
         });
         return res;
       };
@@ -594,7 +723,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     } finally {
       setBusy(false);
     }
-  }, [tenantId, initSession, finishReply, setBusy, conversationLoading]);
+  }, [tenantId, initSession, getPageContext, finishReply, setBusy, conversationLoading]);
 
   const sendAction = useCallback(async (action: ChatAction) => {
     if (loadingRef.current || conversationLoading) return;
@@ -752,7 +881,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   };
 
   const panel = (
-    <div dir="rtl" className="relative flex flex-col h-full bg-card rounded-2xl overflow-hidden shadow-2xl border" style={{ ["--w-accent" as any]: accent }}>
+    <div dir="rtl" data-botler-widget="1" className="relative flex flex-col h-full bg-card rounded-2xl overflow-hidden shadow-2xl border" style={{ ["--w-accent" as any]: accent }}>
       {/* Header */}
       <div className="px-4 py-3 flex items-center justify-between text-white shrink-0" style={{ background: `linear-gradient(135deg, ${solidAccent}, ${accent})` }}>
         <div className="flex items-center gap-3 min-w-0">
@@ -1079,12 +1208,13 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   return (
     <>
       {open && (
-        <div className="fixed bottom-5 left-5 z-50 w-[calc(100vw-2.5rem)] max-w-sm h-[min(600px,80dvh)] shadow-2xl" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>
+        <div data-botler-widget="1" className="fixed bottom-5 left-5 z-50 w-[calc(100vw-2.5rem)] max-w-sm h-[min(600px,80dvh)] shadow-2xl" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>
           {panel}
         </div>
       )}
       {!open && (
         <button
+          data-botler-widget="1"
           onClick={() => setOpen(true)}
           className="fixed bottom-5 left-5 z-50 flex items-center gap-2 rounded-full text-white pl-4 pr-3 py-3 shadow-2xl hover:scale-105 transition"
           style={{ background: accent, marginBottom: "env(safe-area-inset-bottom, 0px)" }}

@@ -269,7 +269,7 @@ export function DashboardView() {
                 <SheetContent side="left" className="p-0 w-full sm:max-w-md">
                   <SheetTitle className="sr-only">گفتگو با منشی</SheetTitle>
                   <div className="h-full">
-                    <FloatingWidget tenantId={tenant.id} variant="panel" initialOpen />
+                    <FloatingWidget tenantId={tenant.id} variant="panel" initialOpen disablePageContext />
                   </div>
                 </SheetContent>
               </Sheet>

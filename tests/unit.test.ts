@@ -14,6 +14,8 @@ import { expandFinglish } from "../src/lib/text";
 import { detectSocialIntent, looksLikeOffTopic } from "../src/lib/ai-engine";
 import { validateFlowDefinition, travelRoleTemplate, flowNodeActions } from "../src/lib/flow-definition";
 import { findPlanByKey, requiresPaidCheckout } from "../src/lib/plans";
+import { parsePageContext, pageContextIsRelevant, pageContextAllowedForTenant, PAGE_CONTEXT_MAX_TEXT } from "../src/lib/page-context";
+import { buildBotlerKnowledge, buildBotlerKnowledgeFingerprint, BOTLER_SYSTEM_PROMPT } from "../src/lib/botler-knowledge";
 
 test("toEn converts Persian and Arabic-Indic digits", () => {
   assert.equal(toEn("۰۹۱۲۳۴۵۶۷۸۹"), "09123456789");
@@ -177,6 +179,64 @@ test("plan selection helpers resolve by code/slug and decide direct checkout", (
   assert.equal(requiresPaidCheckout(plans[3]), true, "legacy trialEnabled flag no longer blocks checkout");
   assert.equal(requiresPaidCheckout(plans[4]), false, "non-self-serve plan cannot be bought online");
   assert.equal(requiresPaidCheckout(plans[5]), false, "free plan needs no payment");
+});
+
+test("visible page context is sanitized, bounded, domain-checked and matched to the current section", () => {
+  const parsed = parsePageContext({
+    url: "https://shop.example/products/1#reviews",
+    title: "  محصول <ویژه>  ",
+    text: "  <h1>محصول ویژه</h1><script>alert('x')</script><style>.x{}</style>\n\nقیمت: ۴۵۰ هزار تومان &nbsp; ارسال رایگان " + "ا".repeat(PAGE_CONTEXT_MAX_TEXT + 500),
+  });
+  assert.ok(parsed);
+  assert.equal(parsed!.host, "shop.example");
+  assert.ok(!parsed!.url.includes("#reviews"));
+  assert.ok(!parsed!.text.includes("alert("));
+  assert.ok(!parsed!.text.includes("<h1>"));
+  assert.ok(parsed!.text.includes("قیمت: ۴۵۰ هزار تومان"));
+  assert.equal(parsed!.text.length, PAGE_CONTEXT_MAX_TEXT);
+  assert.equal(parsePageContext({ url: "javascript:alert(1)", text: "متن قابل مشاهده کافی" }), null);
+  assert.equal(parsePageContext({ url: "https://shop.example/", text: "کوتاه" }), null);
+  assert.equal(parsePageContext(null), null);
+
+  const signal = pageContextIsRelevant("قیمت این محصول چنده؟", "محصول ویژه: قیمت ۴۵۰ هزار تومان و ارسال رایگان");
+  assert.equal(signal.relevant, true);
+  assert.ok(signal.score > 0);
+  assert.equal(pageContextIsRelevant("اینجا چیه؟", "ساعات کاری: هر روز ۹ تا ۲۲").relevant, true);
+  assert.equal(pageContextIsRelevant("پایتخت فرانسه کجاست؟", "قیمت ۴۵۰ هزار تومان و ارسال رایگان").relevant, false);
+  assert.equal(pageContextAllowedForTenant({ host: "shop.example" }, []), true);
+  assert.equal(pageContextAllowedForTenant({ host: "shop.example" }, ["*.example", "shop.example"]), true);
+  assert.equal(pageContextAllowedForTenant({ host: "evil.example" }, ["shop.example"]), false);
+});
+
+test("Botler's own assistant knowledge base is complete, unique and plan-aware", () => {
+  const plans = [
+    { code: "trial", name: "دوره آزمایشی", priceMonthly: 0, isPublic: false, isActive: true, selfServe: false, trialEnabled: true, featuresJson: "[]", messageLimit: 1000, conversationLimit: 200, tokenLimit: 200000, voiceMinutes: 0 },
+    { code: "starter", name: "استارتر", priceMonthly: 290000, isPublic: true, isActive: true, selfServe: true, billingPeriod: "monthly", featuresJson: JSON.stringify(["۱ منشی"]), messageLimit: 1000, conversationLimit: 200, tokenLimit: 200000, voiceMinutes: 0 },
+    { code: "business", name: "بیزینس", priceMonthly: 1990000, isPublic: true, isActive: true, selfServe: true, billingPeriod: "monthly", featuresJson: JSON.stringify(["۳ منشی"]), messageLimit: 20000, conversationLimit: 5000, tokenLimit: 6000000, voiceMinutes: 600 },
+  ];
+  const settings = { currency: "toman", trialDays: 14, verifiedTrialDays: 30 };
+  const items = buildBotlerKnowledge(plans, settings);
+  assert.ok(items.length >= 25, `expected complete KB, got ${items.length}`);
+  assert.equal(new Set(items.map((i) => i.id)).size, items.length, "knowledge ids must be unique");
+  assert.equal(new Set(items.map((i) => i.key)).size, items.length, "knowledge keys must be unique");
+  for (const item of items) {
+    assert.ok(item.title && item.question && item.content.length >= 20, item.key);
+    assert.equal(item.type, "faq");
+  }
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  assert.ok(byKey.get("plans")!.content.includes("استارتر"));
+  assert.ok(byKey.get("plans")!.content.includes("بیزینس"));
+  assert.ok(byKey.get("plans")!.content.includes("۲۹۰٬۰۰۰ تومان"));
+  assert.ok(!byKey.get("plans")!.content.includes("• دوره آزمایشی:"), "hidden trial plan must not appear as a purchasable plan");
+  assert.ok(byKey.get("trial")!.content.includes("۱۴ روز"));
+  assert.ok(byKey.get("page-context")!.content.includes("پیش‌فرض خاموش"));
+  assert.ok(byKey.get("guide-add-ai-chatbot-to-website"));
+  assert.ok(BOTLER_SYSTEM_PROMPT.includes("باتلر"));
+  const fp1 = buildBotlerKnowledgeFingerprint(plans, settings);
+  const fp2 = buildBotlerKnowledgeFingerprint([plans[0], { ...plans[1], priceMonthly: 390000 }, plans[2]], settings);
+  assert.notEqual(fp1, fp2, "fingerprint must change when plan pricing changes");
+  const rial = buildBotlerKnowledge(plans, { ...settings, currency: "rial" });
+  assert.ok(rial.find((i) => i.key === "plans")!.content.includes("۲٬۹۰۰٬۰۰۰ ریال"));
 });
 
 test("guided flow validation and option mapping", () => {

@@ -15,7 +15,14 @@ import { BUSINESS_TYPES } from "../src/lib/business-types";
 import { PLAN_SEED as PLANS } from "./seed-data";
 import { BOTLER_TENANT_SLUG } from "../src/lib/botler";
 import { buildChunks } from "../src/lib/text";
-import { SUPPORT_EMAIL, SUPPORT_PHONE } from "../src/lib/branding";
+import { SUPPORT_EMAIL } from "../src/lib/branding";
+import {
+  BOTLER_AGENT_NAME,
+  BOTLER_GREETING,
+  BOTLER_SYSTEM_PROMPT,
+  buildBotlerKnowledge,
+  buildBotlerKnowledgeFingerprint,
+} from "../src/lib/botler-knowledge";
 
 // Determine the DB path — look for .env or use default
 const envPath = path.resolve(process.cwd(), ".env");
@@ -119,128 +126,114 @@ const DEMO_TENANTS = [
 
 // ────────────────────────────────────────────────────────────
 // Botler's own assistant — the platform's own receptionist shown on the
-// marketing site (floating widget / live demo). It only answers questions
-// about Botler itself and is excluded from the public marketplace.
-// Keep the slug in sync with BOTLER_TENANT_SLUG in src/lib/botler.ts.
+// marketing site (floating widget / live demo). Complete knowledge base is
+// generated from the site's marketing content + DB plans by the shared
+// builder, then synced idempotently so existing installs get updates too.
 // ────────────────────────────────────────────────────────────
-
-const BOTLER_KNOWLEDGE = [
-  {
-    type: "faq",
-    title: "باتلر چیست؟",
-    question: "باتلر چیست و چه کاری انجام می‌دهد؟",
-    content: "باتلر یک پلتفرم منشی هوش مصنوعی چندمستاجری است که به کسب‌وکارها امکان می‌دهد در چند دقیقه یک منشی اختصاصی بسازند. منشی باتلر ۲۴ ساعته به سوالات مشتریان پاسخ می‌دهد، رزرو و سفارش ثبت می‌کند، اطلاعات تماس مشتری (لید) را جمع می‌کند و در موارد حساس گفتگو را به اپراتور انسانی ارجاع می‌دهد.",
-  },
-  {
-    type: "faq",
-    title: "امکانات و قابلیت‌ها",
-    question: "امکانات و قابلیت‌های پلتفرم باتلر چیست؟",
-    content: "امکانات باتلر: پایگاه دانش RAG (سوالات متداول، PDF، فایل اکسل و وب‌سایت)، سازنده منشی با پرامپت آماده هر کسب‌وکار، اتصال چندکاناله (ویجت وب‌سایت، اینستاگرام، واتساپ، تلگرام و بله)، ثبت خودکار لید و CRM، ثبت سفارش و رزرو، انتقال گفتگو به اپراتور، امتیاز اطمینان برای هر پاسخ، داشبورد تحلیلی و سیستم ارجاع دوستان.",
-  },
-  {
-    type: "faq",
-    title: "پلن‌ها و قیمت",
-    question: "پلن‌ها و هزینه اشتراک باتلر چقدر است؟",
-    content: "",
-  },
-  {
-    type: "faq",
-    title: "ساخت منشی در ۴ قدم",
-    question: "چطور می‌توانم منشی هوشمند بسازم؟",
-    content: "برای ساخت منشی هوشمند: ۱) ثبت‌نام رایگان در پلتفرم؛ ۲) وارد کردن دانش کسب‌وکار (سوالات متداول، فایل یا آدرس وب‌سایت)؛ ۳) دریافت منشی اختصاصی با پرامپت آماده؛ ۴) اتصال به کانال‌های مشتری مثل ویجت وب‌سایت، اینستاگرام و واتساپ. کل فرآیند کمتر از ۱۰ دقیقه زمان می‌برد و نیازی به دانش فنی ندارد.",
-  },
-  {
-    type: "faq",
-    title: "اتصال ویجت به سایت",
-    question: "چطور ویجت منشی را در سایت خودم قرار دهم؟",
-    content: "پس از ساخت منشی، از داشبورد کد امبد را کپی کنید و در سایت خود قرار دهید؛ با یک اسکریپت ساده ویجت گفتگو روی سایت شما فعال می‌شود. اتصال به اینستاگرام، واتساپ، تلگرام و بله نیز از بخش کانال‌ها انجام می‌شود.",
-  },
-  {
-    type: "faq",
-    title: "امنیت و حریم خصوصی",
-    question: "امنیت و حریم خصوصی اطلاعات چگونه است؟",
-    content: "داده‌های هر کسب‌وکار به صورت مستقل (چندمستاجری) نگهداری می‌شود، کلیدهای API به‌صورت رمزنگاری‌شده ذخیره می‌شوند، وب‌هوک‌ها با امضا اعتبارسنجی می‌شوند و دسترسی‌ها بر اساس نقش کاربران کنترل می‌شود.",
-  },
-  {
-    type: "faq",
-    title: "تماس و پشتیبانی",
-    question: "چطور با پشتیبانی باتلر تماس بگیرم؟",
-    content: "برای ارتباط با تیم باتلر می‌توانید از همین گفتگو استفاده کنید، به support@botler.help ایمیل بزنید یا با شماره ۰۲۱-۹۱۰۰۲۰۳۰ تماس بگیرید. برای شروع ساخت منشی رایگان، در پلتفرم ثبت‌نام کنید.",
-  },
-];
-
-const BOTLER_SYSTEM_PROMPT = `تو «منشی هوشمند باتلر» هستی؛ دستیار و راهنمای رسمی پلتفرم باتلر.
-وظیفه تو راهنمایی کاربران درباره خود پلتفرم باتلر است: امکانات، پلن‌ها و قیمت‌ها، نحوه ساخت منشی هوشمند، اتصال کانال‌ها (ویجت سایت، اینستاگرام، واتساپ، تلگرام، بله)، ثبت لید، رزرو و سفارش، امنیت و پشتیبانی.
-فقط درباره باتلر و خدمات آن صحبت کن؛ اگر کاربر سوال بی‌ربط پرسید، محترمانه توضیح بده که فقط راهنمای باتلر هستی و موضوع را به باتلر برگردان.
-از دانش ارائه‌شده پاسخ بده؛ اگر پاسخ را نمی‌دانی صادقانه بگو و کاربر را به ثبت‌نام یا پشتیبانی ارجاع بده.
-پاسخ‌ها کوتاه، فارسی، صمیمی و دقیق باشند. برای دعوت به اقدام، کاربر را به دکمه «ساخت منشی رایگان» یا صفحه پلن‌ها راهنمایی کن.`;
 
 function getBusinessType(code: string) {
   return BUSINESS_TYPES.find((bt) => bt.code === code) || BUSINESS_TYPES[BUSINESS_TYPES.length - 1];
 }
 
-// Idempotent: creates Botler's own tenant/agent/knowledge if missing. Runs on
-// every `npm run db:seed` (even when the demo data already exists) so existing
-// installs get the platform assistant without a destructive --force reseed.
-// Never overwrites an existing tenant/agent, so admin edits are preserved.
+// Idempotent: creates Botler's own tenant/agent and syncs its complete
+// knowledge base (matched by title for legacy rows, deterministic ids for new
+// items). Runs on every `npm run db:seed` (even when demo data exists).
 async function ensureBotlerTenant() {
-  const existing = await db.tenant.findUnique({
+  const settings = { currency: "toman", trialDays: 14, verifiedTrialDays: 30, supportEmail: SUPPORT_EMAIL };
+  const knowledge = buildBotlerKnowledge(PLANS as any, settings);
+  const fingerprint = buildBotlerKnowledgeFingerprint(PLANS as any, settings);
+
+  let tenant = await db.tenant.findUnique({
     where: { slug: BOTLER_TENANT_SLUG },
     include: { agent: true },
   });
-  if (existing) {
-    console.log("ℹ️  Botler assistant tenant already exists — skipping.");
-    return existing;
+  if (!tenant) {
+    tenant = await db.tenant.create({
+      data: {
+        slug: BOTLER_TENANT_SLUG,
+        name: "باتلر",
+        businessType: "other",
+        description: "پلتفرم ساخت منشی هوشمند هوش مصنوعی اختصاصی برای کسب‌وکارها",
+        website: process.env.NEXT_PUBLIC_BASE_URL || "https://botler.help",
+        phone: "021-91002030",
+        accentColor: "#10b981",
+        category: "service",
+        status: "active",
+      },
+      include: { agent: true },
+    });
+    console.log("  🤖 Botler assistant tenant created (slug: botler)");
   }
 
-  const tenant = await db.tenant.create({
-    data: {
-      slug: BOTLER_TENANT_SLUG,
-      name: "باتلر",
-      businessType: "other",
-      description: "پلتفرم ساخت منشی هوش مصنوعی اختصاصی برای کسب‌وکارها",
-      website: process.env.NEXT_PUBLIC_BASE_URL || "",
-      phone: "021-91002030",
-      accentColor: "#10b981",
-      category: "service",
-      status: "active",
-    },
-  });
-
-  await db.agent.create({
-    data: {
-      tenantId: tenant.id,
-      name: "منشی هوشمند باتلر",
-      systemPrompt: BOTLER_SYSTEM_PROMPT,
-      greetingMessage:
-        "سلام! 👋 من منشی هوشمند باتلر هستم. درباره امکانات، پلن‌ها و نحوه ساخت منشی هوشمند بپرسید تا راهنمایی‌تان کنم.",
-      channelsJson: JSON.stringify(["website", "widget"]),
-      voiceEnabled: false,
-      // Botler's own assistant is a guide, not a sales funnel.
-      humanHandoff: false,
-      growthLoop: false,
-    },
-  });
-
-  const plansText = PLANS.map((p) => `${p.name}: ${Number(p.priceMonthly).toLocaleString("fa-IR")} تومان در ماه با ${Number(p.messageLimit).toLocaleString("fa-IR")} پیام`).join("؛ ") + ". برای شروع می‌توانید ثبت‌نام کنید و دوره آزمایشی را فعال کنید.";
-  for (const k of BOTLER_KNOWLEDGE) {
-    const content = k.title === "پلن‌ها و قیمت" ? plansText : k.content.replaceAll("support@botler.help", SUPPORT_EMAIL).replaceAll("۰۲۱-۹۱۰۰۲۰۳۰", SUPPORT_PHONE);
-    const chunks = buildChunks(content, k.question);
-    await db.knowledgeItem.create({
+  const agentData = {
+    name: BOTLER_AGENT_NAME,
+    systemPrompt: BOTLER_SYSTEM_PROMPT,
+    greetingMessage: BOTLER_GREETING,
+    channelsJson: JSON.stringify(["website", "widget"]),
+  };
+  if (!tenant.agent) {
+    await db.agent.create({
       data: {
         tenantId: tenant.id,
-        type: k.type,
-        title: k.title,
-        question: k.question,
-        content,
-        chunksJson: JSON.stringify(chunks),
-        status: "ready",
-        size: content.length,
+        ...agentData,
+        voiceEnabled: false,
+        // Botler's own assistant is a guide, not a sales funnel.
+        humanHandoff: false,
+        growthLoop: false,
       },
     });
+  } else {
+    await db.agent.update({ where: { tenantId: tenant.id }, data: agentData }).catch(() => {});
   }
 
-  console.log("  🤖 Botler assistant tenant created (slug: botler)");
+  const existing = await db.knowledgeItem.findMany({
+    where: { tenantId: tenant.id },
+    select: { id: true, title: true },
+  });
+  const byTitle = new Map(existing.map((item) => [item.title, item.id]));
+  for (const entry of knowledge) {
+    const chunks = buildChunks(entry.content, entry.question);
+    const chunksJson = JSON.stringify(chunks);
+    const legacyId = byTitle.get(entry.title);
+    if (legacyId) {
+      await db.knowledgeItem.update({
+        where: { id: legacyId },
+        data: {
+          type: entry.type,
+          title: entry.title,
+          question: entry.question,
+          content: entry.content,
+          chunksJson,
+          status: "ready",
+          errorMessage: "",
+          size: entry.content.length,
+          progress: 100,
+          version: { increment: 1 },
+        },
+      });
+    } else {
+      await db.knowledgeItem.create({
+        data: {
+          id: entry.id,
+          tenantId: tenant.id,
+          type: entry.type,
+          title: entry.title,
+          question: entry.question,
+          content: entry.content,
+          chunksJson,
+          status: "ready",
+          size: entry.content.length,
+          progress: 100,
+        },
+      });
+    }
+  }
+  await db.platformConfig.upsert({
+    where: { key: "botler_kb_fingerprint" },
+    create: { key: "botler_kb_fingerprint", valueJson: JSON.stringify({ value: fingerprint }) },
+    update: { valueJson: JSON.stringify({ value: fingerprint }) },
+  });
+  console.log(`  🤖 Botler assistant ready (${knowledge.length} knowledge items)`);
   return tenant;
 }
 

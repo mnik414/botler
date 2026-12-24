@@ -32,6 +32,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [quickText, setQuickText] = React.useState("");
   const [showSources, setShowSources] = React.useState(false);
   const [showConfidence, setShowConfidence] = React.useState(false);
+  const [pageContextEnabled, setPageContextEnabled] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
 
@@ -45,6 +46,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setQuickText((tenant.widgetSettings?.quickQuestions || []).join("\n"));
     setShowSources(!!tenant.widgetSettings?.showSources);
     setShowConfidence(!!tenant.widgetSettings?.showConfidence);
+    setPageContextEnabled(!!tenant.widgetSettings?.pageContextEnabled);
   }, [tenant]);
 
   if (loading) return <LoadingBlock lines={4} />;
@@ -82,7 +84,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
         body: JSON.stringify({
           accentColor: safeAccent,
           allowedDomains: domainsText,
-          widgetSettings: { position, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, accentColor: safeAccent },
+          widgetSettings: { position, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent },
         }),
       });
       toast.success("تنظیمات ویجت ذخیره شد.");
@@ -225,6 +227,15 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                 </div>
                 <Switch checked={showConfidence} onCheckedChange={setShowConfidence} />
               </div>
+              <div className="flex items-start justify-between gap-3 rounded-lg border border-primary/25 bg-primary/5 p-3">
+                <div>
+                  <div className="text-sm font-medium">خواندن بخش قابل مشاهده صفحه و افزودن به دانش</div>
+                  <div className="text-[11px] text-muted-foreground leading-5 mt-1">
+                    با فعال‌کردن این گزینه (اجازه صاحب کسب‌وکار)، ویجت هنگام پرسیدن سوال، متن بخشی از صفحه سایت را که کاربر در همان لحظه می‌بیند می‌خواند و به دانش منشی اضافه می‌کند تا به سوالات مربوط به همان بخش (مثل «قیمت این محصول چنده؟» یا «این بخش چیه؟») پاسخ مرتبط بدهد. این قابلیت فقط روی دامنه‌های مجاز و به‌صورت پیش‌فرض خاموش است.
+                  </div>
+                </div>
+                <Switch checked={pageContextEnabled} onCheckedChange={setPageContextEnabled} aria-label="اجازه خواندن بخش قابل مشاهده صفحه" />
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <Button onClick={save} disabled={saving} className="gap-1.5">
@@ -241,7 +252,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
             <div className="mx-auto w-full max-w-[280px]">
               <div className="rounded-[2rem] border-4 border-foreground/80 p-2 bg-foreground/80 shadow-2xl">
                 <div className="rounded-[1.6rem] overflow-hidden bg-background relative" style={{ height: 500 }}>
-                  <FloatingWidget tenantId={tenantId} variant="panel" initialOpen accentColor={safeAccent} businessName={session?.tenant?.name} />
+                  <FloatingWidget tenantId={tenantId} variant="panel" initialOpen accentColor={safeAccent} businessName={session?.tenant?.name} disablePageContext />
                 </div>
               </div>
             </div>
