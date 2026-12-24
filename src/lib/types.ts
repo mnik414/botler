@@ -14,7 +14,7 @@ export type BusinessType =
 
 export type Role = "super_admin" | "business_owner" | "operator" | "end_user";
 
-export type PlanCode = "starter" | "growth" | "business" | "enterprise";
+export type PlanCode = "trial" | "starter" | "growth" | "business" | "enterprise";
 
 export interface BusinessTypeInfo {
   code: BusinessType;

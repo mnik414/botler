@@ -93,7 +93,7 @@ export function AdminTenants() {
         </Select>
         <Select value={planFilter} onValueChange={setPlanFilter}>
           <SelectTrigger className="w-36 h-9"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">همه پلن‌ها</SelectItem>{["starter", "growth", "business", "enterprise"].map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+          <SelectContent><SelectItem value="all">همه پلن‌ها</SelectItem>{["trial", "starter", "growth", "business", "enterprise"].map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
         </Select>
         <Button variant="outline" size="sm" onClick={reload}>تازه‌سازی</Button>
       </Card>

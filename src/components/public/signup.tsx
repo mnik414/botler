@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useApp } from "@/store/app-store";
 import { api, type Plan, type Session } from "@/lib/api-client";
 import { BUSINESS_TYPES, getBusinessType } from "@/lib/business-types";
-import { formatCurrencyAmount, formatPlanLimit, planLimitKind, BILLING_PERIOD_LABELS, FEATURE_FLAG_LABELS } from "@/lib/plans";
+import { formatCurrencyAmount, formatPlanLimit, planLimitKind, BILLING_PERIOD_LABELS, FEATURE_FLAG_LABELS, findPlanByKey, requiresPaidCheckout } from "@/lib/plans";
 import { toFa, toEn, formatCompact } from "@/lib/format";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -94,6 +94,8 @@ export function SignupPage() {
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [redirectingToCheckout, setRedirectingToCheckout] = useState(false);
+  const [checkoutPlanName, setCheckoutPlanName] = useState("");
   const [currency, setCurrency] = useState("toman");
 
   // Phone validation (Iranian phone-like)
@@ -121,9 +123,8 @@ export function SignupPage() {
         const usable = selfServe.length ? selfServe : planData;
         setPlans(usable);
         setCurrency(settings.currency || "toman");
-        const preferred = (() => { try { return sessionStorage.getItem("selected-plan") || localStorage.getItem("selected-plan") || ""; } catch { return ""; } })();
         const fromUrl = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("plan") || "" : "";
-        const chosen = usable.find((p) => p.code === (fromUrl || preferred)) || usable[0];
+        const chosen = findPlanByKey(usable, fromUrl);
         if (chosen) setForm((f) => f.planCode ? f : { ...f, planCode: chosen.code });
       } catch {
         // ignore
@@ -139,7 +140,8 @@ export function SignupPage() {
   const canNext = () => {
     if (step === 1) return !!form.businessType;
     if (step === 2) return form.name.trim().length >= 2 && phoneValid(form.phone);
-    if (step === 3) return !!form.planCode;
+    // Empty planCode is a valid explicit choice: start the free trial only.
+    if (step === 3) return true;
     if (step === 4) return emailValid(form.ownerEmail) && form.ownerName.trim().length >= 2 && form.ownerPassword.length >= 8;
     return false;
   };
@@ -163,7 +165,7 @@ export function SignupPage() {
     }
     setSubmitting(true);
     try {
-      await api("/api/tenants", {
+      const created = await api<{ tenant?: { id?: string }; checkoutInvoiceId?: string | null }>("/api/tenants", {
         method: "POST",
         body: JSON.stringify({
           businessType: form.businessType,
@@ -180,8 +182,17 @@ export function SignupPage() {
           ...(referralCode ? { referralCode } : {}),
         }),
       });
+      const chosenPlan = form.planCode ? findPlanByKey(plans, form.planCode) : undefined;
+      try { sessionStorage.removeItem("selected-plan"); } catch {}
+      try { localStorage.removeItem("selected-plan"); } catch {}
+      setCheckoutPlanName(chosenPlan?.name || "");
+      setRedirectingToCheckout(!!created?.checkoutInvoiceId);
       setDone(true);
-      toast.success("منشی شما ساخته شد! در حال ورود…");
+      toast.success(
+        created?.checkoutInvoiceId
+          ? "حساب شما ساخته شد! در حال انتقال به صفحه پرداخت…"
+          : "منشی شما ساخته شد! در حال ورود…"
+      );
       // Auto-login with user's password
       try {
         const session = await api<Session>("/api/auth/login", {
@@ -189,10 +200,33 @@ export function SignupPage() {
           body: JSON.stringify({ email: form.ownerEmail.toLowerCase(), password: form.ownerPassword }),
           skipAuthEvent: true,
         });
-        // small delay for celebration
-        timerRef.current = setTimeout(() => setSession(session), 1400);
+        let invoiceId = created?.checkoutInvoiceId || null;
+        // Fallback: if signup did not return an invoice for the chosen paid
+        // plan, create/reuse it now that the session cookie is active.
+        if (!invoiceId && session.tenant && chosenPlan && requiresPaidCheckout(chosenPlan)) {
+          try {
+            const r = await api<{ invoiceId: string }>("/api/billing/checkout", {
+              method: "POST",
+              body: JSON.stringify({ tenantId: session.tenant.id, planId: chosenPlan.id }),
+            });
+            invoiceId = r.invoiceId || null;
+          } catch {}
+        }
+        if (invoiceId) {
+          // Send the user straight to payment instead of dropping them on the
+          // dashboard where they would have to hunt for the billing page.
+          setRedirectingToCheckout(true);
+          timerRef.current = setTimeout(() => window.location.assign(`/checkout/${invoiceId}`), 1400);
+        } else {
+          // small delay for celebration
+          timerRef.current = setTimeout(() => setSession(session), 1400);
+        }
       } catch (e: any) {
-        toast.error("ورود خودکار ناموفق بود. لطفاً دستی وارد شوید.");
+        toast.error(
+          created?.checkoutInvoiceId
+            ? "حساب شما ساخته شد، اما ورود خودکار ناموفق بود. پس از ورود، فاکتور پرداخت در پنل نمایش داده می‌شود."
+            : "ورود خودکار ناموفق بود. لطفاً دستی وارد شوید."
+        );
         timerRef.current = setTimeout(() => setView("login"), 1800);
       }
     } catch (e: any) {
@@ -236,12 +270,22 @@ export function SignupPage() {
               </div>
               <h2 className="text-2xl font-black">منشی شما ساخته شد!</h2>
               <p className="text-muted-foreground leading-7">
-                تبریک! منشی هوشمند <span className="font-semibold text-foreground">{form.name}</span> با
-                موفقیت ساخته شد. در حال ورود به پنل مدیریت…
+                {redirectingToCheckout ? (
+                  <>
+                    تبریک! حساب شما ساخته شد و فاکتور پلن{" "}
+                    {checkoutPlanName && <span className="font-semibold text-foreground">«{checkoutPlanName}»</span>}{" "}
+                    صادر شد. برای فعال‌سازی پلن، پرداخت را در صفحه بعد تکمیل کنید.
+                  </>
+                ) : (
+                  <>
+                    تبریک! منشی هوشمند <span className="font-semibold text-foreground">{form.name}</span> با
+                    موفقیت ساخته شد. در حال ورود به پنل مدیریت…
+                  </>
+                )}
               </p>
               <div className="flex items-center justify-center gap-2 text-sm text-primary">
                 <Loader2 className="size-4 animate-spin" />
-                در حال انتقال به داشبورد
+                {redirectingToCheckout ? "در حال انتقال به صفحه پرداخت" : "در حال انتقال به داشبورد"}
               </div>
             </CardContent>
           </Card>
@@ -457,9 +501,29 @@ export function SignupPage() {
                   <div>
                     <h2 className="text-lg font-bold">پلن خود را انتخاب کنید</h2>
                     <p className="text-sm text-muted-foreground mt-1">
-                      می‌توانید بعداً پلن خود را تغییر دهید. دوره آزمایشی رایگان فعال است.
+                      برای فعال‌سازی فوری پلن، آن را انتخاب و پرداخت کنید؛ یا فعلاً دوره آزمایشی رایگان را شروع کنید.
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => update("planCode", "")}
+                    className={`w-full text-right rounded-xl border p-4 transition-all relative ${
+                      form.planCode === ""
+                        ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                        : "border-border hover:border-primary/40 hover:bg-accent/50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-bold flex items-center gap-2">
+                        <Sparkles className="size-4 text-amber-600" />
+                        فقط شروع دوره آزمایشی رایگان
+                      </div>
+                      {form.planCode === "" && <Check className="size-4 text-primary shrink-0" />}
+                    </div>
+                    <div className="text-sm text-muted-foreground mt-1">
+                      بدون نیاز به پرداخت؛ بعداً می‌توانید از پنل، پلن موردنظر را فعال کنید.
+                    </div>
+                  </button>
                   {loadingPlans ? (
                     <div className="grid sm:grid-cols-2 gap-3">
                       {Array.from({ length: 4 }).map((_, i) => (
@@ -473,6 +537,7 @@ export function SignupPage() {
                         return (
                           <button
                             key={plan.id}
+                            type="button"
                             onClick={() => update("planCode", plan.code)}
                             className={`text-right rounded-xl border p-4 transition-all relative ${
                               selected
@@ -608,9 +673,16 @@ export function SignupPage() {
                     <div className="flex justify-between gap-2">
                       <span className="text-muted-foreground">پلن:</span>
                       <span className="font-medium">
-                        {plans.find((p) => p.code === form.planCode)?.name || form.planCode}
+                        {form.planCode
+                          ? (findPlanByKey(plans, form.planCode)?.name || form.planCode)
+                          : "دوره آزمایشی رایگان"}
                       </span>
                     </div>
+                    {form.planCode && (
+                      <div className="rounded-lg border border-primary/30 bg-primary/5 p-2.5 text-xs leading-5 text-primary">
+                        پس از ساخت حساب، برای پرداخت و فعال‌سازی پلن «{findPlanByKey(plans, form.planCode)?.name || form.planCode}» مستقیم به صفحه پرداخت منتقل می‌شوید.
+                      </div>
+                    )}
                   </div>
                 </motion.div>
               )}

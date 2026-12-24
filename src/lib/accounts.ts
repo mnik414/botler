@@ -4,6 +4,7 @@ import { randomToken, hashToken } from "@/lib/crypto";
 import { addDays } from "@/lib/date";
 import { getPlatformSettings } from "@/lib/config";
 import { planToSnapshot } from "@/lib/plans";
+import { resolveTrialPlan } from "@/lib/trial-plan";
 
 export async function createOneTimeToken(userId: string, type: "verify_email" | "reset_password", ttlMs: number): Promise<string> {
   const token = randomToken(32);
@@ -28,21 +29,15 @@ export async function consumeOneTimeToken(token: string, type: "verify_email" | 
 }
 
 // After email verification: verified businesses move from the short unverified
-// trial to the configured verified trial duration. Business trial only when the
-// admin "trial_plan" setting allows it (default starter).
+// trial to the configured verified trial duration. The verified trial uses the
+// admin "trial_plan" setting when configured, otherwise the dedicated trial plan.
 export async function applyVerifiedTrial(tenantId: string): Promise<void> {
   try {
     const settings = await getPlatformSettings();
     const tenant = await db.tenant.findUnique({ where: { id: tenantId }, include: { subscription: true } });
     if (!tenant || !tenant.subscription) return;
     if (tenant.subscription.status !== "trial") return;
-    // After email verification the trial switches to the admin-configured
-    // trial plan; if unset, the first active trial-enabled plan (lowest order).
-    let plan = settings.trialPlan
-      ? await db.plan.findFirst({ where: { OR: [{ code: settings.trialPlan }, { slug: settings.trialPlan }], archivedAt: null, isActive: true } })
-      : null;
-    if (!plan) plan = await db.plan.findFirst({ where: { archivedAt: null, isActive: true, trialEnabled: true }, orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }] });
-    if (!plan) plan = await db.plan.findFirst({ where: { archivedAt: null, isActive: true }, orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }] });
+    const plan = await resolveTrialPlan({ useConfigured: true, settings });
     if (!plan) return;
     const now = new Date();
     const normalEnd = addDays(now, settings.verifiedTrialDays);

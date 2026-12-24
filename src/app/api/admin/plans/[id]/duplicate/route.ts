@@ -27,6 +27,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       isActive: false,
       isPublic: false,
       selfServe: false,
+      // Only the dedicated internal plan may be the trial plan.
+      trialEnabled: false,
       popular: false,
       sortOrder: source.sortOrder + 1,
     },

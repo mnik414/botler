@@ -144,16 +144,20 @@ export async function startTestEnv(opts: { mockAi: MockAi; mockSite?: { url: str
   // Seed base plans from the seed catalogue (runtime reads plans only from DB).
   const { PLAN_SEED } = await import("../../prisma/seed-data");
   for (const p of PLAN_SEED) {
-    await prisma.plan.create({ data: {
-      code: p.code, slug: p.slug, name: p.name, nameEn: p.nameEn, description: p.description,
-      priceMonthly: p.priceMonthly, originalPrice: p.originalPrice, billingPeriod: p.billingPeriod,
-      customPeriodDays: p.customPeriodDays, trialEnabled: p.trialEnabled, isActive: p.isActive,
-      isPublic: p.isPublic, selfServe: p.selfServe, sortOrder: p.sortOrder, ctaText: p.ctaText,
-      messageLimit: p.messageLimit, conversationLimit: p.conversationLimit, voiceMinutes: p.voiceMinutes,
-      tokenLimit: p.tokenLimit, knowledgeItemsLimit: p.knowledgeItemsLimit, knowledgeStorageMb: p.knowledgeStorageMb,
-      channelsLimit: p.channelsLimit, operatorsLimit: p.operatorsLimit, domainsLimit: p.domainsLimit,
-      uploadSizeMb: p.uploadSizeMb, featuresJson: p.featuresJson, featureFlagsJson: p.featureFlagsJson, popular: p.popular,
-    } });
+    await prisma.plan.upsert({
+      where: { code: p.code },
+      create: {
+        code: p.code, slug: p.slug, name: p.name, nameEn: p.nameEn, description: p.description,
+        priceMonthly: p.priceMonthly, originalPrice: p.originalPrice, billingPeriod: p.billingPeriod,
+        customPeriodDays: p.customPeriodDays, trialEnabled: p.trialEnabled, isActive: p.isActive,
+        isPublic: p.isPublic, selfServe: p.selfServe, sortOrder: p.sortOrder, ctaText: p.ctaText,
+        messageLimit: p.messageLimit, conversationLimit: p.conversationLimit, voiceMinutes: p.voiceMinutes,
+        tokenLimit: p.tokenLimit, knowledgeItemsLimit: p.knowledgeItemsLimit, knowledgeStorageMb: p.knowledgeStorageMb,
+        channelsLimit: p.channelsLimit, operatorsLimit: p.operatorsLimit, domainsLimit: p.domainsLimit,
+        uploadSizeMb: p.uploadSizeMb, featuresJson: p.featuresJson, featureFlagsJson: p.featureFlagsJson, popular: p.popular,
+      },
+      update: {},
+    });
   }
   if (opts.setupDb) await opts.setupDb(prisma, { receiptsDir, dbPath });
 

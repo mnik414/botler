@@ -13,6 +13,7 @@ import { parsePagination } from "../src/lib/pagination";
 import { expandFinglish } from "../src/lib/text";
 import { detectSocialIntent, looksLikeOffTopic } from "../src/lib/ai-engine";
 import { validateFlowDefinition, travelRoleTemplate, flowNodeActions } from "../src/lib/flow-definition";
+import { findPlanByKey, requiresPaidCheckout } from "../src/lib/plans";
 
 test("toEn converts Persian and Arabic-Indic digits", () => {
   assert.equal(toEn("۰۹۱۲۳۴۵۶۷۸۹"), "09123456789");
@@ -155,6 +156,27 @@ test("social intents are recognized naturally (including Finglish) without swall
   assert.equal(detectSocialIntent("رزرو میز میخوام"), null);
   assert.equal(looksLikeOffTopic("پایتخت فرانسه کجاست؟"), true);
   assert.equal(looksLikeOffTopic("قیمت رزرو ون چقدر است؟"), false);
+});
+
+test("plan selection helpers resolve by code/slug and decide direct checkout", () => {
+  const plans = [
+    { code: "trial", slug: "trial", priceMonthly: 0, trialEnabled: true, selfServe: false },
+    { code: "starter", slug: "starter", priceMonthly: 290000, trialEnabled: false, selfServe: true },
+    { code: "growth", slug: "growth-plan", priceMonthly: 890000, trialEnabled: false, selfServe: true },
+    { code: "legacy", slug: "legacy", priceMonthly: 100000, trialEnabled: true, selfServe: true },
+    { code: "enterprise", slug: "enterprise", priceMonthly: 4990000, trialEnabled: false, selfServe: false },
+    { code: "free", slug: "free", priceMonthly: 0, trialEnabled: false, selfServe: true },
+  ];
+  assert.equal(findPlanByKey(plans, "growth-plan")?.code, "growth");
+  assert.equal(findPlanByKey(plans, "growth")?.code, "growth");
+  assert.equal(findPlanByKey(plans, "missing"), undefined);
+  assert.equal(findPlanByKey(plans, ""), undefined);
+  assert.equal(requiresPaidCheckout(plans[0]), false, "internal trial plan needs no checkout");
+  assert.equal(requiresPaidCheckout(plans[1]), true, "paid starter plan goes straight to checkout");
+  assert.equal(requiresPaidCheckout(plans[2]), true, "paid self-serve plan goes straight to checkout");
+  assert.equal(requiresPaidCheckout(plans[3]), true, "legacy trialEnabled flag no longer blocks checkout");
+  assert.equal(requiresPaidCheckout(plans[4]), false, "non-self-serve plan cannot be bought online");
+  assert.equal(requiresPaidCheckout(plans[5]), false, "free plan needs no payment");
 });
 
 test("guided flow validation and option mapping", () => {

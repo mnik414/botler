@@ -291,3 +291,17 @@ export function parseFeaturesList(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
   return input.map((x) => String(x).trim()).filter(Boolean).slice(0, 40).map((x) => x.slice(0, 200));
 }
+
+// Find a plan by either its stable code or public slug. Signup/checkout links
+// may carry either form depending on where the user picked the plan.
+export function findPlanByKey<T extends { code: string; slug?: string | null }>(plans: T[], key: string | null | undefined): T | undefined {
+  const k = (key || "").trim();
+  if (!k) return undefined;
+  return plans.find((p) => p.code === k || (p.slug || "") === k);
+}
+
+// True when choosing this plan should lead straight to a payment invoice:
+// paid, self-serve plans. The trial plan is internal/hidden and handled separately.
+export function requiresPaidCheckout(plan: { priceMonthly: number; selfServe?: boolean | null }): boolean {
+  return plan.priceMonthly > 0 && plan.selfServe !== false;
+}

@@ -18,7 +18,9 @@ import {
 import bcrypt from "bcryptjs";
 import { randomBytes } from "crypto";
 
-import { planToSnapshot } from "@/lib/plans";
+import { planToSnapshot, requiresPaidCheckout } from "@/lib/plans";
+import { createOrReuseCheckoutInvoice } from "@/lib/checkout";
+import { resolveTrialPlan } from "@/lib/trial-plan";
 
 function slugify(name: string): string {
   const base = name
@@ -117,22 +119,23 @@ export async function POST(req: Request) {
 
     const bt = getBusinessType(businessType);
     const settingsForSignup = await getPlatformSettings();
-    // Plan selection is DB-driven: match by code or slug; must be active/public/self-serve.
-    const requestedPlan = typeof planCode === "string" && planCode.trim()
-      ? await db.plan.findFirst({ where: { OR: [{ code: planCode.trim() }, { slug: planCode.trim() }], archivedAt: null } })
-      : await db.plan.findFirst({ where: { archivedAt: null, isActive: true, isPublic: true, selfServe: true }, orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }] });
-    if (!requestedPlan) return NextResponse.json({ error: "پلن انتخاب‌شده یافت نشد" }, { status: 400 });
-    if (!requestedPlan.isActive || requestedPlan.archivedAt || (!requestedPlan.selfServe && !requestedPlan.isPublic)) {
+    // Plan selection is DB-driven and optional: empty means trial-only signup.
+    // Only active public self-serve (paid) plans can be chosen for purchase; the
+    // internal trial plan is never selectable as a requested plan.
+    const planKey = typeof planCode === "string" ? planCode.trim() : "";
+    const requestedPlan = planKey
+      ? await db.plan.findFirst({ where: { OR: [{ code: planKey }, { slug: planKey }], archivedAt: null } })
+      : null;
+    if (planKey && !requestedPlan) return NextResponse.json({ error: "پلن انتخاب‌شده یافت نشد" }, { status: 400 });
+    if (requestedPlan && (!requestedPlan.isActive || requestedPlan.archivedAt || !requestedPlan.isPublic || !requestedPlan.selfServe)) {
       return NextResponse.json({ error: "این پلن از طریق ثبت‌نام آنلاین قابل انتخاب نیست" }, { status: 400 });
     }
-    // New signups start on the configured trial plan (or first trial-enabled plan) until email is verified.
-    const configuredTrial = settingsForSignup.trialPlan
-      ? await db.plan.findFirst({ where: { OR: [{ code: settingsForSignup.trialPlan }, { slug: settingsForSignup.trialPlan }], archivedAt: null, isActive: true } })
-      : null;
-    const starterTrialPlan = configuredTrial
-      || (await db.plan.findFirst({ where: { archivedAt: null, isActive: true, trialEnabled: true }, orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }] }))
-      || requestedPlan;
-    const requestedPlanCodeSaved = requestedPlan.code;
+    // Every new signup starts on the dedicated hidden trial plan until payment.
+    const starterTrialPlan = await resolveTrialPlan({ settings: settingsForSignup });
+    if (!starterTrialPlan) {
+      return NextResponse.json({ error: "پلن دوره آزمایشی پیکربندی نشده است. لطفاً با پشتیبانی تماس بگیرید." }, { status: 500 });
+    }
+    const requestedPlanCodeSaved = requestedPlan?.code || "";
 
     const slug = await uniqueSlug(slugify(name));
     const referralCodeToUse = await uniqueReferralCode(slug);
@@ -156,7 +159,7 @@ export async function POST(req: Request) {
     const passwordHash = await bcrypt.hash(ownerPassword, 12);
     const now = new Date();
 
-    const { tenant, agent } = await db.$transaction(async (tx) => {
+    const { tenant, agent, owner } = await db.$transaction(async (tx) => {
       const tenant = await tx.tenant.create({
         data: {
           slug,
@@ -181,7 +184,7 @@ export async function POST(req: Request) {
         },
       });
 
-      await tx.user.create({
+      const owner = await tx.user.create({
         data: {
           email: ownerEmail.toLowerCase().trim(),
           name: typeof ownerName === "string" && ownerName.trim() ? ownerName.trim().slice(0, 200) : `مدیر ${tenant.name}`,
@@ -248,12 +251,28 @@ export async function POST(req: Request) {
         });
       }
 
-      return { tenant, agent };
+      return { tenant, agent, owner };
     });
+
+    // Paid (non-trial) plan chosen at signup: issue the checkout invoice right
+    // away so the client can take the user straight to the payment page (and
+    // the dashboard can still show it as pending if they drop off).
+    let checkoutInvoiceId: string | null = null;
+    if (requestedPlan && requiresPaidCheckout(requestedPlan)) {
+      try {
+        const { invoice } = await createOrReuseCheckoutInvoice({
+          tenantId: tenant.id,
+          plan: requestedPlan,
+          actor: { role: "owner", id: owner.id },
+        });
+        checkoutInvoiceId = invoice.id;
+      } catch (invoiceErr) {
+        console.error("[tenants/POST] signup checkout invoice failed", invoiceErr);
+      }
+    }
 
     // Email verification token + mail (dev outbox fallback).
     try {
-      const owner = await db.user.findFirst({ where: { tenantId: tenant.id, role: "business_owner" }, select: { id: true, email: true } });
       if (owner) {
         const token = await createOneTimeToken(owner.id, "verify_email", 24 * 3600_000);
         const settings = await getPlatformSettings();
@@ -268,7 +287,7 @@ export async function POST(req: Request) {
       console.error("[tenants/POST] verification mail failed", mailErr);
     }
     return NextResponse.json(
-      { tenant, agent, requiresVerification: true, message: "ثبت‌نام انجام شد. برای فعال‌سازی کامل دوره آزمایشی، ایمیل خود را تأیید کنید." },
+      { tenant, agent, requiresVerification: true, checkoutInvoiceId, message: "ثبت‌نام انجام شد. برای فعال‌سازی کامل دوره آزمایشی، ایمیل خود را تأیید کنید." },
       { status: 201 }
     );
   } catch (e: any) {

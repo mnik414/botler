@@ -20,7 +20,7 @@ const FAQS = [
 ];
 
 export function PricingPage() {
-  const { setView, session } = useApp();
+  const { session } = useApp();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
   const [currency, setCurrency] = useState("toman");
@@ -54,9 +54,10 @@ export function PricingPage() {
       }
       return;
     }
-    try { sessionStorage.setItem("selected-plan", plan.code); } catch {}
-    try { localStorage.setItem("selected-plan", plan.code); } catch {}
-    setView("signup");
+    // Every public plan is a paid plan: send the visitor to signup with the
+    // plan in the URL so the flow goes straight to checkout after account creation.
+    const key = plan.slug || plan.code;
+    window.location.assign(`/signup?plan=${encodeURIComponent(key)}`);
   };
 
   return (
@@ -120,7 +121,6 @@ export function PricingPage() {
                       {Object.entries(plan.featureFlags || {}).filter(([, v]) => v).map(([k]) => (
                         <li key={k} className="flex items-start gap-2 text-xs text-muted-foreground"><Check className="size-3.5 text-emerald-500 shrink-0 mt-0.5" /><span>{FEATURE_FLAG_LABELS[k] || k}</span></li>
                       ))}
-                      {plan.trialEnabled && <li className="flex items-start gap-2 text-xs text-amber-700"><Sparkles className="size-3.5 shrink-0 mt-0.5" /><span>دارای دوره آزمایشی رایگان</span></li>}
                     </ul>
                   </div>
                 </CardContent>

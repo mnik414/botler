@@ -190,11 +190,49 @@ test("2. signup trial policy + email verification + forgot/reset + sessions + op
   assert.equal(signup.status, 201, signup.text);
   assert.equal(signup.json.requiresVerification, true);
   const tenantId = signup.json.tenant.id;
+  assert.ok(signup.json.checkoutInvoiceId, "paid plan signup should issue a checkout invoice");
+  const signupInvoice = await env.prisma.invoice.findUniqueOrThrow({ where: { id: signup.json.checkoutInvoiceId } });
+  assert.equal(signupInvoice.tenantId, tenantId);
+  assert.equal(signupInvoice.status, "pending_payment");
+  const businessPlan = await env.prisma.plan.findUniqueOrThrow({ where: { code: "business" } });
+  assert.equal(signupInvoice.planId, businessPlan.id);
+  assert.ok(signupInvoice.amount > businessPlan.priceMonthly, "invoice amount includes tax");
   const tenant = await env.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, include: { subscription: { include: { plan: true } } } });
-  assert.equal(tenant.subscription!.plan.code, "starter", "unverified signup must start on Starter-size trial");
+  assert.equal(tenant.subscription!.plan.code, "trial", "unverified signup must start on the dedicated internal trial plan");
   assert.equal(tenant.subscription!.status, "trial");
+  assert.equal(tenant.requestedPlanCode, "business");
+  const trialPlanRow = await env.prisma.plan.findUniqueOrThrow({ where: { code: "trial" } });
+  assert.equal(trialPlanRow.priceMonthly, 0);
+  assert.equal(trialPlanRow.isPublic, false);
+  assert.equal(trialPlanRow.selfServe, false);
+  assert.equal((await env.prisma.plan.findUniqueOrThrow({ where: { code: "starter" } })).trialEnabled, false);
   const approxDays = (tenant.subscription!.renewsAt.getTime() - Date.now()) / 86400000;
   assert.ok(approxDays > 11.5 && approxDays <= 12.1, `trial should follow configured 12 days, got ${approxDays}`);
+  // The internal trial plan is not part of the public purchasable catalogue.
+  const publicPlans = (await c.get("/api/plans")).json;
+  assert.ok(publicPlans.every((p: any) => p.code !== "trial" && p.isPublic));
+  // Hidden trial plan cannot be selected as a purchase plan for signup.
+  const hiddenPick = await new TestClient(env.base, nextIp()).post("/api/tenants", {
+    businessType: "store", name: "انتخاب پلن مخفی", phone: "02100000001",
+    planCode: "trial", ownerEmail: `hidden-${Date.now()}@test.local`, ownerName: "کاربر", ownerPassword: "HiddenPass123!",
+  });
+  assert.equal(hiddenPick.status, 400, hiddenPick.text);
+  // Free trial-only signup: no requested plan, no invoice, starts on the trial plan.
+  const trialEmail = `trial-${Date.now()}@test.local`;
+  const trialOnly = await new TestClient(env.base, nextIp()).post("/api/tenants", {
+    businessType: "store", name: "فقط دوره آزمایشی", phone: "02100000002",
+    ownerEmail: trialEmail, ownerName: "کاربر آزمایشی", ownerPassword: "TrialPass123!",
+  });
+  assert.equal(trialOnly.status, 201, trialOnly.text);
+  assert.equal(trialOnly.json.checkoutInvoiceId, null);
+  const trialTenant = await env.prisma.tenant.findUniqueOrThrow({
+    where: { id: trialOnly.json.tenant.id },
+    include: { subscription: { include: { plan: true } }, invoices: true },
+  });
+  assert.equal(trialTenant.subscription!.plan.code, "trial");
+  assert.equal(trialTenant.subscription!.status, "trial");
+  assert.equal(trialTenant.requestedPlanCode, "");
+  assert.equal(trialTenant.invoices.length, 0);
   const user = await env.prisma.user.findUniqueOrThrow({ where: { email } });
   assert.equal(user.emailVerifiedAt, null);
   // Outbox email has verification token
@@ -205,7 +243,7 @@ test("2. signup trial policy + email verification + forgot/reset + sessions + op
   const verify = await c.post("/api/auth/verify-email", { token: decodeURIComponent(token!) });
   assert.equal(verify.status, 200, verify.text);
   const tenantAfter = await env.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, include: { subscription: { include: { plan: true } } } });
-  // Admin trial_plan setting is starter → even requested business stays starter after verification, with configured 20-day trial
+  // Verified trial uses the admin trial_plan setting (starter here) → stays on starter after verification, with configured 20-day trial
   assert.equal(tenantAfter.subscription!.plan.code, "starter");
   const daysAfter = (tenantAfter.subscription!.renewsAt.getTime() - Date.now()) / 86400000;
   assert.ok(daysAfter > 19.5 && daysAfter <= 20.1, `verified trial should follow configured 20 days, got ${daysAfter}`);

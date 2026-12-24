@@ -245,9 +245,12 @@ async function ensureBotlerTenant() {
 }
 
 async function seedDatabase(force = false) {
+  // A fresh migrate deploy already inserts the dedicated trial plan, so only
+  // treat the DB as seeded once real seed data (users) exists.
   const existing = await db.plan.count();
-  if (existing > 0 && !force) {
-    console.log("✅ Database already seeded (found existing plans). Use --force to re-seed.");
+  const existingUsers = await db.user.count();
+  if (existing > 0 && existingUsers > 0 && !force) {
+    console.log("✅ Database already seeded (found existing data). Use --force to re-seed.");
     return { seeded: false };
   }
 
@@ -278,7 +281,7 @@ async function seedDatabase(force = false) {
   // Plans
   const planMap: Record<string, string> = {};
   for (const p of PLANS) {
-    const plan = await db.plan.create({ data: p });
+    const plan = await db.plan.upsert({ where: { code: p.code }, create: p, update: {} });
     planMap[p.code] = plan.id;
     console.log(`  📋 Plan: ${p.name} (${p.code})`);
   }
@@ -388,6 +391,23 @@ async function seedDatabase(force = false) {
   return { seeded: true, plans: PLANS.length, tenants: DEMO_TENANTS.length, totalRevenue };
 }
 
+// Ensure the dedicated internal trial plan exists on databases migrated from
+// older versions (where Starter doubled as the trial plan).
+async function ensureTrialPlan() {
+  const trialSeed = PLANS.find((p) => p.code === "trial");
+  if (trialSeed) {
+    const existing = await db.plan.findFirst({
+      where: { OR: [{ code: trialSeed.code }, { slug: trialSeed.slug }] },
+      select: { id: true },
+    });
+    if (!existing) {
+      await db.plan.create({ data: trialSeed });
+      console.log(`  📋 Plan: ${trialSeed.name} (${trialSeed.code})`);
+    }
+  }
+  await db.plan.updateMany({ where: { code: "starter", trialEnabled: true }, data: { trialEnabled: false } });
+}
+
 // Run as CLI
 async function main() {
   const force = process.argv.includes("--force");
@@ -404,7 +424,9 @@ async function main() {
 
   try {
     await seedDatabase(force);
-    // Always ensure the platform's own assistant exists (idempotent).
+    // Always ensure the dedicated trial plan and the platform's own assistant
+    // exist (both idempotent).
+    await ensureTrialPlan();
     await ensureBotlerTenant();
   } catch (e: any) {
     console.error("❌ Seed failed:", e.message);

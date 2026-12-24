@@ -40,6 +40,7 @@ import { FlowsTab } from "./flows";
 import { OperatorsTab } from "./operators";
 import { ChannelsTab } from "./channels";
 import { ProfileTab, BookingsTab, UnansweredTab, NotificationsTab, SecurityTab } from "./extras";
+import { PaymentAlert } from "./payment-alert";
 
 interface NavItem {
   key: string;
@@ -279,6 +280,7 @@ export function DashboardView() {
         {/* Tab content */}
         <main id="main-content" className="flex-1 overflow-y-auto">
           <div className="container mx-auto px-4 lg:px-6 py-5 lg:py-6 max-w-7xl">
+            <PaymentAlert tenantId={tenant.id} />
             <Banners session={session} />
             <AnimatePresence mode="wait">
               <motion.div

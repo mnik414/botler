@@ -185,7 +185,7 @@ export function AdminSettings() {
             <Select value={form.trialPlan || "__auto__"} onValueChange={(v) => set("trialPlan", v === "__auto__" ? "" : v)}>
               <SelectTrigger id="settings-trial-plan" aria-label="پلن دوره آزمایشی"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="__auto__">خودکار (اولین پلن دارای دوره آزمایشی)</SelectItem>
+                <SelectItem value="__auto__">خودکار (پلن داخلی دوره آزمایشی)</SelectItem>
                 {data.plans.map((p: any) => <SelectItem key={p.code} value={p.code}>{p.name} ({p.code})</SelectItem>)}
               </SelectContent>
             </Select>

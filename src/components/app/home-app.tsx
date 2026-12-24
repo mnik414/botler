@@ -68,8 +68,6 @@ export function HomeApp() {
     // Embed mode intentionally does NOT persist activeTenantId in the visitor's
     // localStorage — it must not leak into their later browsing session.
 
-    const planParam = params.get("plan");
-    if (planParam) { try { sessionStorage.setItem("selected-plan", planParam); localStorage.setItem("selected-plan", planParam); } catch {} }
     const { view: initialView, tenantSlug } = parseViewFromUrl();
     if (initialView === "referral") {
       const ref = params.get("ref");
