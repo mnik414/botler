@@ -303,7 +303,7 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
             </div>
             <div className="space-y-3">
               <ToggleRow icon={Sparkles} title="ثبت خودکار لید" description="وقت تشخیص شماره/ایمیل/نام در گفتگو، لید در CRM ثبت شود" checked={form.captureLeads !== false} onChange={(v) => set("captureLeads", v)} />
-              <ToggleRow icon={Mic} title="پاسخگویی صوتی" description="پاسخگویی تلفنی در نسخه فعلی پیاده‌سازی نشده است" checked={form.voiceEnabled} onChange={(v) => set("voiceEnabled", v)} />
+              <ToggleRow icon={Mic} title="پاسخگویی صوتی" description="گفتگوی صوتی ویجت (نگه داشتن دکمه و صحبت کردن) از تب «نصب ویجت» → بخش دستیار صفحه و گفتگوی صوتی فعال می‌شود" checked={form.voiceEnabled} onChange={(v) => set("voiceEnabled", v)} />
               <ToggleRow icon={Headphones} title="انتقال به اپراتور" description="در صورت پایین بودن اطمینان، گفتگو به اپراتور انسانی ارجاع شود" checked={form.humanHandoff} onChange={(v) => set("humanHandoff", v)} />
               <ToggleRow icon={TrendingUp} title="حلقه رشد (Growth Loop)" description="تشخیص صاحبان کسب‌وکار در میان مشتریان" checked={form.growthLoop} onChange={(v) => set("growthLoop", v)} />
             </div>

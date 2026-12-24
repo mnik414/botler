@@ -2224,3 +2224,237 @@ test("25. admin manually verifies business owner email without outbound mail and
   assert.equal(me.status, 200, me.text);
   assert.equal(me.json.emailVerified, true);
 });
+
+test("26. page assistant: opt-in policy, structured action replies, confirmation, continuation, commit, stream and HTML-edit gating", async () => {
+  const plat = await admin.patch("/api/admin/settings", {
+    assistant: { actionsEnabled: true, allowHtmlEdits: true, maxActionsPerTurn: 4, maxStepsPerAction: 12, timeoutMs: 6000, maxSnapshotChars: 18000, maxTextChars: 6000 },
+  });
+  assert.equal(plat.status, 200, plat.text);
+  assert.equal(plat.json.settings.assistant.actionsEnabled, true);
+
+  const growth = await env.prisma.plan.findUniqueOrThrow({ where: { code: "growth" } });
+  const growthFlags = JSON.parse(growth.featureFlagsJson || "{}");
+  growthFlags.pageActions = true;
+  await env.prisma.plan.update({ where: { id: growth.id }, data: { featureFlagsJson: JSON.stringify(growthFlags) } });
+
+  const pa = await createTenantWithOwner("qa-page-assistant", "فروشگاه دستیار صفحه", { planCode: "growth" });
+  const paOwner = new TestClient(env.base);
+  assert.equal((await paOwner.login(pa.email, pa.password)).status, 200);
+
+  const anon = new TestClient(env.base);
+  const sessDefault = await widgetSession(anon, pa.tenant.id, { origin: "https://pa.test" });
+  assert.equal(sessDefault.status, 200, sessDefault.text);
+  assert.equal(sessDefault.json.assistantPolicy.actionsEnabled, false);
+  assert.equal(sessDefault.json.assistantPolicy.voiceInputEnabled, false);
+
+  const cfg = await paOwner.patch(`/api/tenants/${pa.tenant.id}`, {
+    allowedDomains: ["pa.test"],
+    widgetSettings: { assistantActionsEnabled: true, assistantAllowHtmlEdits: true, assistantVoiceEnabled: true, assistantReadAloudEnabled: true, assistantVoiceLang: "fa-IR" },
+  });
+  assert.equal(cfg.status, 200, cfg.text);
+  assert.equal(cfg.json.widgetSettings.assistantActionsEnabled, true);
+  const sess = await widgetSession(anon, pa.tenant.id, { origin: "https://pa.test" });
+  assert.equal(sess.json.assistantPolicy.actionsEnabled, true);
+  assert.equal(sess.json.assistantPolicy.allowHtmlEdits, true);
+  assert.equal(sess.json.assistantPolicy.voiceInputEnabled, true);
+  const token = sess.json.token;
+
+  const snapshot = {
+    title: "فروشگاه", url: "https://pa.test/",
+    viewport: { width: 800, height: 600, scrollX: 0, scrollY: 0, pageHeight: 1600 },
+    visibleHtml: '<main><h1>محصول ویژه</h1><button aria-label="افزودن">افزودن به سبد</button><input name="qty" value="۱"></main>',
+    controls: ['<button aria-label="افزودن">افزودن به سبد</button>', '<input name="qty" value="۱">'],
+    scrollables: [], text: "محصول ویژه ۴۵۰ هزار تومان", truncated: false,
+  };
+  const actionReply = {
+    reply: "", summary: "اسکرول به پایین", replyLanguage: "fa-IR",
+    action: { summary: "اسکرول به پایین صفحه", steps: [{ op: "scroll", dy: 600 }], done: true, requiresConfirmation: false, confirmationMessage: "" },
+  };
+  mockAi.state.requests.length = 0;
+  mockAi.state.replyOverride = JSON.stringify(actionReply);
+  const r1 = await chat(anon, pa.tenant.id, token, "صفحه را پایین بکش", { extra: { assistant: { snapshot, voiceMode: true } } });
+  assert.equal(r1.status, 200, r1.text);
+  assert.equal(r1.json.assistantAction.steps[0].op, "scroll");
+  assert.equal(r1.json.summary, "اسکرول به پایین");
+  assert.equal(r1.json.replyLanguage, "fa-IR");
+  assert.equal(r1.json.assistantPolicy.actionsEnabled, true);
+  const prompt1 = mockAi.state.requests.at(-1).messages[0].content;
+  assert.ok(prompt1.includes("<page_dom>"));
+  assert.ok(prompt1.includes("محصول ویژه"));
+  assert.ok(prompt1.includes("voiceMode: true"));
+  const convId = r1.json.conversationId;
+  const trackToken = r1.json.trackToken;
+  let msgs = await env.prisma.message.findMany({ where: { conversationId: convId }, orderBy: { createdAt: "asc" } });
+  assert.equal(msgs.length, 1, "only the user message is stored before the action is finalized");
+
+  const commit = await anon.post("/api/chat", { tenantId: pa.tenant.id, widgetToken: token, conversationId: convId, trackToken, commit: { assistantText: "اسکرول به پایین" } });
+  assert.equal(commit.status, 200, commit.text);
+  assert.equal(commit.json.committed, true);
+  msgs = await env.prisma.message.findMany({ where: { conversationId: convId }, orderBy: { createdAt: "asc" } });
+  assert.equal(msgs.length, 2);
+  assert.equal(msgs[1].content, "اسکرول به پایین");
+  assert.equal(JSON.stringify(msgs).includes("scroll"), false, "action plans are never persisted");
+
+  const twoStep = { reply: "", summary: "باز کردن تب", replyLanguage: "fa-IR", action: { summary: "باز کردن تب مشخصات", steps: [{ op: "click", selector: "button", text: "مشخصات" }], done: false } };
+  mockAi.state.replyOverride = JSON.stringify(twoStep);
+  const r2 = await chat(anon, pa.tenant.id, token, "تب مشخصات را باز کن", { extra: { assistant: { snapshot } } });
+  assert.equal(r2.status, 200, r2.text);
+  assert.equal(r2.json.assistantAction.done, false);
+
+  mockAi.state.requests.length = 0;
+  mockAi.state.replyOverride = JSON.stringify({ reply: "تب مشخصات باز شد.", summary: "تب مشخصات باز شد", replyLanguage: "fa-IR", action: null });
+  const cont = await anon.post("/api/chat", {
+    tenantId: pa.tenant.id, widgetToken: token, conversationId: r2.json.conversationId, trackToken: r2.json.trackToken, message: "",
+    assistant: { continuation: { previousSteps: [{ summary: "تب مشخصات باز شد", ok: true }] }, snapshot: { ...snapshot, text: "مشخصات محصول" } },
+  });
+  assert.equal(cont.status, 200, cont.text);
+  assert.equal(cont.json.reply, "تب مشخصات باز شد.");
+  assert.equal(cont.json.assistantAction, null);
+  const contPrompt = mockAi.state.requests.at(-1).messages[0].content;
+  assert.ok(contPrompt.includes("continuation: true"));
+  assert.ok(contPrompt.includes("stepsRemaining: 3"));
+  const convMsgs = await env.prisma.message.findMany({ where: { conversationId: r2.json.conversationId }, orderBy: { createdAt: "asc" } });
+  assert.equal(convMsgs.filter((m) => m.role === "user").length, 1, "continuation must not create another user message");
+  assert.equal(convMsgs.filter((m) => m.role === "assistant").length, 1);
+  const usageBeforeCont = (await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: pa.tenant.id } })).messageUsage;
+  const contAgain = await anon.post("/api/chat", {
+    tenantId: pa.tenant.id, widgetToken: token, conversationId: r2.json.conversationId, trackToken: r2.json.trackToken, message: "",
+    assistant: { continuation: { previousSteps: [{ summary: "x", ok: true }] }, snapshot },
+  });
+  assert.equal(contAgain.status, 200, contAgain.text);
+  const usageAfterCont = (await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: pa.tenant.id } })).messageUsage;
+  assert.equal(usageAfterCont, usageBeforeCont, "continuations must not consume message quota");
+
+  // SSE stream keeps the action out of deltas and includes it in done.
+  mockAi.state.replyOverride = JSON.stringify(actionReply);
+  const streamRes = await fetch(`${env.base}/api/chat/stream`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": nextIp() },
+    body: JSON.stringify({ tenantId: pa.tenant.id, widgetToken: token, message: "پایین برو", assistant: { snapshot } }),
+  });
+  assert.equal(streamRes.status, 200);
+  const sseText = await streamRes.text();
+  assert.ok(sseText.includes("event: done"));
+  assert.ok(!sseText.includes("event: delta"), "action-only replies must not stream script/plan deltas");
+  assert.ok(sseText.includes('"assistantAction"'));
+  mockAi.state.replyOverride = null;
+
+  mockAi.state.replyOverride = JSON.stringify({ reply: "", summary: "ثبت سفارش", replyLanguage: "fa-IR", action: { summary: "ثبت سفارش", steps: [{ op: "click", selector: "button", text: "ثبت سفارش" }], done: true, requiresConfirmation: true, confirmationMessage: "سفارش ثبت شود؟" } });
+  const confirmRes = await chat(anon, pa.tenant.id, token, "سفارش را ثبت کن", { extra: { assistant: { snapshot } } });
+  assert.equal(confirmRes.status, 200, confirmRes.text);
+  assert.equal(confirmRes.json.assistantAction.requiresConfirmation, true);
+  assert.equal(confirmRes.json.assistantAction.confirmationMessage, "سفارش ثبت شود؟");
+
+  // HTML edits are gated separately (tenant opt-out).
+  await paOwner.patch(`/api/tenants/${pa.tenant.id}`, { widgetSettings: { assistantAllowHtmlEdits: false } });
+  const sessNoHtml = await widgetSession(anon, pa.tenant.id, { origin: "https://pa.test" });
+  assert.equal(sessNoHtml.json.assistantPolicy.allowHtmlEdits, false);
+  mockAi.state.replyOverride = JSON.stringify({ reply: "", summary: "رنگ متن", replyLanguage: "fa-IR", action: { summary: "قرمز کردن عنوان", steps: [{ op: "styleSet", selector: "h1", property: "color", value: "red" }], done: true } });
+  const rHtml = await chat(anon, pa.tenant.id, sessNoHtml.json.token, "عنوان را قرمز کن", { extra: { assistant: { snapshot } } });
+  assert.equal(rHtml.status, 200, rHtml.text);
+  assert.equal(rHtml.json.assistantAction, null);
+  assert.ok(rHtml.json.reply.includes("غیرفعال"));
+
+  await paOwner.patch(`/api/tenants/${pa.tenant.id}`, { widgetSettings: { assistantAllowHtmlEdits: true } });
+  mockAi.state.replyOverride = JSON.stringify({ reply: "", summary: "تزریق", replyLanguage: "fa-IR", action: { summary: "x", steps: [{ op: "htmlSet", selector: "h1", html: "<script>alert(1)</script>" }], done: true } });
+  const rBad = await chat(anon, pa.tenant.id, token, "کد تزریق کن", { extra: { assistant: { snapshot } } });
+  assert.equal(rBad.json.assistantAction, null);
+
+  // Plan without pageActions cannot enable actions even when tenant opts in.
+  const starterT = await createTenantWithOwner("qa-no-actions", "فروشگاه بدون دستیار", { planCode: "starter" });
+  const stOwner = new TestClient(env.base);
+  assert.equal((await stOwner.login(starterT.email, starterT.password)).status, 200);
+  await stOwner.patch(`/api/tenants/${starterT.tenant.id}`, { widgetSettings: { assistantActionsEnabled: true } });
+  const stSess = await widgetSession(anon, starterT.tenant.id, { origin: "https://st.test" });
+  assert.equal(stSess.json.assistantPolicy.actionsEnabled, false);
+  assert.equal(stSess.json.assistantPolicy.voiceInputEnabled, false);
+  mockAi.state.requests.length = 0;
+  mockAi.state.replyOverride = JSON.stringify(actionReply);
+  const stChat = await chat(anon, starterT.tenant.id, stSess.json.token, "میخوام سفارش بدم و پایین برو", { extra: { assistant: { snapshot } } });
+  assert.equal(stChat.status, 200, stChat.text);
+  assert.equal(stChat.json.assistantAction, undefined);
+  assert.ok(mockAi.state.requests.length >= 1, "normal receptionist flow still calls the model for order intent");
+  const stPrompt = mockAi.state.requests.at(-1).messages[0].content;
+  assert.equal(stPrompt.includes("<page_dom>"), false, "disabled tenants must not receive snapshot/page-assistant mode");
+  assert.equal(stPrompt.includes("pageActionPolicy"), false);
+
+  // Platform kill switch overrides tenant + plan.
+  await admin.patch("/api/admin/settings", { assistant: { actionsEnabled: false } });
+  const sessKilled = await widgetSession(anon, pa.tenant.id, { origin: "https://pa.test" });
+  assert.equal(sessKilled.json.assistantPolicy.actionsEnabled, false);
+  mockAi.state.replyOverride = null;
+});
+
+test("27. widget speech-to-text: private provider config, auth/origin checks, voice quota charging and audio discard", async () => {
+  const cfg = await admin.patch("/api/admin/settings", { assistant: { sttProviderId: globalProviderId, sttModel: "mock-whisper" } });
+  assert.equal(cfg.status, 200, cfg.text);
+
+  const st = await createTenantWithOwner("qa-voice", "فروشگاه صوتی", { planCode: "growth" });
+  const stOwner = new TestClient(env.base);
+  assert.equal((await stOwner.login(st.email, st.password)).status, 200);
+  await stOwner.patch(`/api/tenants/${st.tenant.id}`, { allowedDomains: ["voice.test"], widgetSettings: { assistantVoiceEnabled: true } });
+  const anon = new TestClient(env.base);
+  const sess = await widgetSession(anon, st.tenant.id, { origin: "https://voice.test" });
+  assert.equal(sess.status, 200, sess.text);
+  assert.equal(sess.json.serverStt, true);
+  assert.equal(sess.json.assistantPolicy.voiceInputEnabled, true);
+  const token = sess.json.token;
+
+  const makeForm = (opts: { token?: string; tenantId?: string; audio?: Blob; durationSec?: string } = {}) => {
+    const form = new FormData();
+    form.append("tenantId", opts.tenantId ?? st.tenant.id);
+    form.append("widgetToken", opts.token ?? token);
+    form.append("durationSec", opts.durationSec ?? "12");
+    form.append("audio", opts.audio ?? new Blob([new Uint8Array(1200).fill(7)], { type: "audio/webm" }), "voice.webm");
+    return form;
+  };
+
+  assert.equal((await anon.get("/api/widget/transcribe")).json.serverStt, true);
+  const noAuth = await anon.raw("/api/widget/transcribe", { method: "POST", form: makeForm({ token: "bad" }), headers: { origin: "https://voice.test" } });
+  assert.equal(noAuth.status, 401, noAuth.text);
+  const wrongOrigin = await anon.raw("/api/widget/transcribe", { method: "POST", form: makeForm(), headers: { origin: "https://evil.test" } });
+  assert.equal(wrongOrigin.status, 403, wrongOrigin.text);
+  const tooSmall = await anon.raw("/api/widget/transcribe", { method: "POST", form: makeForm({ audio: new Blob([new Uint8Array(10)], { type: "audio/webm" }) }), headers: { origin: "https://voice.test" } });
+  assert.equal(tooSmall.status, 400, tooSmall.text);
+
+  mockAi.state.sttCalls.length = 0;
+  const beforeUsage = (await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: st.tenant.id } })).voiceUsage;
+  const ok = await anon.raw("/api/widget/transcribe", { method: "POST", form: makeForm(), headers: { origin: "https://voice.test" } });
+  assert.equal(ok.status, 200, ok.text);
+  assert.ok(ok.json.text.includes("آزمایشی"));
+  assert.equal(mockAi.state.sttCalls.length, 1);
+  const afterUsage = (await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: st.tenant.id } })).voiceUsage;
+  assert.equal(afterUsage, beforeUsage + 1);
+
+  mockAi.state.failStt = true;
+  const fail = await anon.raw("/api/widget/transcribe", { method: "POST", form: makeForm(), headers: { origin: "https://voice.test" } });
+  assert.equal(fail.status, 502, fail.text);
+  assert.equal((await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: st.tenant.id } })).voiceUsage, afterUsage, "failed transcription must not charge voice quota");
+  mockAi.state.failStt = false;
+
+  const starter = await createTenantWithOwner("qa-voice-zero", "فروشگاه صوتی صفر", { planCode: "starter" });
+  const sOwner = new TestClient(env.base);
+  assert.equal((await sOwner.login(starter.email, starter.password)).status, 200);
+  await sOwner.patch(`/api/tenants/${starter.tenant.id}`, { allowedDomains: ["zero.test"], widgetSettings: { assistantVoiceEnabled: true } });
+  const sSess = await widgetSession(anon, starter.tenant.id, { origin: "https://zero.test" });
+  assert.equal(sSess.json.assistantPolicy.voiceInputEnabled, false);
+  const zeroForm = new FormData();
+  zeroForm.append("tenantId", starter.tenant.id);
+  zeroForm.append("widgetToken", sSess.json.token);
+  zeroForm.append("audio", new Blob([new Uint8Array(1200).fill(7)], { type: "audio/webm" }), "voice.webm");
+  const zero = await anon.raw("/api/widget/transcribe", { method: "POST", form: zeroForm, headers: { origin: "https://zero.test" } });
+  assert.equal(zero.status, 429, zero.text);
+  assert.equal(zero.json.code, "QUOTA_VOICE_DISABLED");
+
+  // Tenant without voice opt-in cannot call the transcription endpoint even with a valid widget token.
+  const noVoiceT = await createTenantWithOwner("qa-voice-off", "فروشگاه بی‌صدا", { planCode: "growth" });
+  const nvSess = await widgetSession(anon, noVoiceT.tenant.id, { origin: "https://nv.test" });
+  assert.equal(nvSess.json.assistantPolicy.voiceInputEnabled, false);
+  const nvForm = new FormData();
+  nvForm.append("tenantId", noVoiceT.tenant.id);
+  nvForm.append("widgetToken", nvSess.json.token);
+  nvForm.append("audio", new Blob([new Uint8Array(1200).fill(7)], { type: "audio/webm" }), "voice.webm");
+  const nv = await anon.raw("/api/widget/transcribe", { method: "POST", form: nvForm, headers: { origin: "https://nv.test" } });
+  assert.equal(nv.status, 403, nv.text);
+  assert.equal(nv.json.code, "VOICE_DISABLED");
+});

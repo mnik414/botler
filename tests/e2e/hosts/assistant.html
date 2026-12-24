@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>صفحه دستیار آزمایشی</title>
+  <style>
+    body { margin: 0; font-family: sans-serif; line-height: 1.8; }
+    .panel { display: none; padding: 12px; border: 1px solid #ccc; margin: 12px; }
+    .panel.opened { display: block; }
+    main { padding: 24px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="hero">عنوان اولیه</h1>
+    <p id="info">این یک متن آزمایشی برای دستیار صفحه است و درviewport قابل مشاهده است.</p>
+    <button id="open-panel" type="button" aria-label="باز کردن پنل">باز کردن پنل</button>
+    <div id="panel" class="panel">محتوای پنل مخفی</div>
+    <label for="full-name">نام</label>
+    <input id="full-name" name="name" placeholder="نام شما" value="">
+    <button id="danger-btn" type="button">ثبت نهایی</button>
+    <div id="banner">بنر اولیه</div>
+    <div style="height: 1800px" aria-hidden="true"></div>
+    <section id="bottom"><h2>پایین صفحه</h2><p>محتوای پایین صفحه</p></section>
+  </main>
+  <script>
+    var panel = document.getElementById("panel");
+    document.getElementById("open-panel").addEventListener("click", function () {
+      panel.classList.add("opened");
+    });
+    document.getElementById("danger-btn").addEventListener("click", function () {
+      document.body.setAttribute("data-saved", "yes");
+    });
+  </script>
+  {{ASSISTANT_SNIPPET}}
+</body>
+</html>

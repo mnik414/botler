@@ -18,6 +18,19 @@ import { parsePageContext, pageContextIsRelevant, pageContextAllowedForTenant, P
 import { buildBotlerKnowledge, buildBotlerKnowledgeFingerprint, BOTLER_SYSTEM_PROMPT } from "../src/lib/botler-knowledge";
 import { buildWidgetTitle } from "../src/lib/widget-title";
 import { invoiceTaxPercent } from "../src/lib/plans";
+import {
+  DEFAULT_ASSISTANT_POLICY,
+  normalizeAssistantPolicy,
+  validateActionPlan,
+  sanitizeDomSnapshot,
+  sanitizeStepResults,
+  parseAssistantReplyPlan,
+  htmlIsSafe,
+} from "../src/lib/assistant-protocol";
+import { resolveAssistantPolicy } from "../src/lib/assistant-policy";
+import { buildSpeechSessionTranscript, mergeSpeechBoundary, toSpeechText, normalizeSpeechLang } from "../src/lib/speech-transcript";
+import { buildWidgetSnippet, WIDGET_FILE } from "../src/lib/widget-snippet";
+import fs from "node:fs";
 
 test("toEn converts Persian and Arabic-Indic digits", () => {
   assert.equal(toEn("۰۹۱۲۳۴۵۶۷۸۹"), "09123456789");
@@ -285,4 +298,152 @@ test("guided flow validation and option mapping", () => {
     ],
   });
   assert.equal(duplicate.ok, false);
+});
+
+test("assistant policy: every layer (platform, plan, tenant, voice quota) can only tighten", () => {
+  const platform = {
+    assistant: {
+      actionsEnabled: true,
+      allowHtmlEdits: true,
+      maxActionsPerTurn: 8,
+      maxStepsPerAction: 20,
+      timeoutMs: 9000,
+      maxSnapshotChars: 20000,
+      maxTextChars: 8000,
+      sttProviderId: "",
+      sttModel: "",
+    },
+  };
+  const tenant = { assistantActionsEnabled: true, assistantAllowHtmlEdits: true, assistantVoiceEnabled: true, assistantReadAloudEnabled: true };
+  const on = resolveAssistantPolicy({ platform, planFlags: { pageActions: true }, voiceMinutesLimit: 120, widgetSettings: tenant });
+  assert.equal(on.actionsEnabled, true);
+  assert.equal(on.allowHtmlEdits, true);
+  assert.equal(on.voiceInputEnabled, true);
+  assert.equal(on.voiceReadAloudEnabled, true);
+  assert.equal(on.maxActionsPerTurn, 8);
+  assert.equal(on.maxStepsPerAction, 20);
+  // Platform master switches off: all off regardless of plan/tenant.
+  const platformOff = { assistant: { ...platform.assistant, actionsEnabled: false, allowHtmlEdits: false } };
+  const off = resolveAssistantPolicy({ platform: platformOff, planFlags: { pageActions: true }, voiceMinutesLimit: 120, widgetSettings: tenant });
+  assert.equal(off.actionsEnabled, false);
+  assert.equal(off.allowHtmlEdits, false);
+  // Plan flag required and defaults closed.
+  assert.equal(resolveAssistantPolicy({ platform, planFlags: {}, voiceMinutesLimit: 120, widgetSettings: tenant }).actionsEnabled, false);
+  // Tenant opt-in required.
+  assert.equal(resolveAssistantPolicy({ platform, planFlags: { pageActions: true }, voiceMinutesLimit: 120, widgetSettings: { ...tenant, assistantActionsEnabled: false } }).actionsEnabled, false);
+  // HTML edits require platform + tenant (and actions enabled).
+  assert.equal(resolveAssistantPolicy({ platform, planFlags: { pageActions: true }, voiceMinutesLimit: 120, widgetSettings: { ...tenant, assistantAllowHtmlEdits: false } }).allowHtmlEdits, false);
+  // Voice disabled when plan voiceMinutes = 0; read-aloud defaults true when voice enabled.
+  const noVoice = resolveAssistantPolicy({ platform, planFlags: { pageActions: true }, voiceMinutesLimit: 0, widgetSettings: { ...tenant, assistantReadAloudEnabled: true } });
+  assert.equal(noVoice.voiceInputEnabled, false);
+  assert.equal(noVoice.voiceReadAloudEnabled, false);
+  const defaultRead = resolveAssistantPolicy({ platform, planFlags: { pageActions: true }, voiceMinutesLimit: -1, widgetSettings: { ...tenant, assistantReadAloudEnabled: true } });
+  assert.equal(defaultRead.voiceInputEnabled, true);
+  // Normalization clamps caps and defaults off.
+  const clamped = normalizeAssistantPolicy({ actionsEnabled: true, maxActionsPerTurn: 999, maxStepsPerAction: 0, timeoutMs: 5, maxSnapshotChars: 999999, maxTextChars: 1 });
+  assert.equal(clamped.actionsEnabled, true);
+  assert.equal(clamped.allowHtmlEdits, false);
+  assert.equal(clamped.maxActionsPerTurn, 10);
+  assert.equal(clamped.maxStepsPerAction, 1);
+  assert.equal(clamped.timeoutMs, 1000);
+  assert.equal(clamped.maxSnapshotChars, 30000);
+  assert.equal(clamped.maxTextChars, 1000);
+  assert.equal(DEFAULT_ASSISTANT_POLICY.actionsEnabled, false);
+});
+
+test("declarative action plan validation enforces allow-list, HTML safety and policy gates", () => {
+  const policy = normalizeAssistantPolicy({ actionsEnabled: true, allowHtmlEdits: false, maxStepsPerAction: 3 });
+  const scroll = validateActionPlan({ summary: "اسکرول", steps: [{ op: "scroll", dy: 500 }], done: true }, policy);
+  assert.equal(scroll.ok, true);
+  const fill = validateActionPlan({ summary: "پر کردن", steps: [{ op: "fill", selector: "input[name=name]", value: "علی" }, { op: "click", selector: "button", text: "ثبت" }] }, policy);
+  assert.equal(fill.ok, true);
+  assert.equal(validateActionPlan({ summary: "x", steps: [{ op: "fetch", url: "https://evil.test" }] }, policy).ok, false);
+  assert.equal(validateActionPlan({ summary: "x", steps: [{ op: "click", selector: "" }] }, policy).ok, false);
+  assert.equal(validateActionPlan({ summary: "x", steps: [{ op: "scroll" }, { op: "scroll" }, { op: "scroll" }, { op: "scroll" }] }, policy).ok, false);
+  // HTML edits disabled by policy.
+  const htmlBlocked = validateActionPlan({ summary: "x", steps: [{ op: "htmlSet", selector: "#hero", html: "<b>سلام</b>" }] }, policy);
+  assert.equal(htmlBlocked.ok, false);
+  const htmlPolicy = normalizeAssistantPolicy({ actionsEnabled: true, allowHtmlEdits: true });
+  const htmlOk = validateActionPlan({ summary: "x", steps: [{ op: "htmlSet", selector: "#hero", html: "<b>سلام</b>" }, { op: "styleSet", selector: "#hero", property: "color", value: "#f00" }] }, htmlPolicy);
+  assert.equal(htmlOk.ok, true);
+  const withUndo = validateActionPlan({ summary: "x", steps: [{ op: "click", selector: "#open" }], undoSteps: [{ op: "classRemove", selector: "#panel", value: "opened" }] }, htmlPolicy);
+  assert.equal(withUndo.ok, true);
+  if (withUndo.ok) assert.equal(withUndo.plan.undoSteps?.[0].op, "classRemove");
+  assert.equal(validateActionPlan({ summary: "x", steps: [{ op: "click", selector: "#open" }], undoSteps: [{ op: "htmlSet", selector: "#a", html: "<script>x</script>" }] }, htmlPolicy).ok, false);
+  // Unsafe HTML / CSS / attributes are rejected.
+  assert.equal(htmlIsSafe("<b>ok</b>"), true);
+  assert.equal(htmlIsSafe('<img src=x onerror="alert(1)">'), false);
+  assert.equal(htmlIsSafe("<script>alert(1)</script>"), false);
+  assert.equal(htmlIsSafe('<a href="javascript:alert(1)">x</a>'), false);
+  for (const step of [
+    { op: "htmlSet", selector: "#a", html: "<script>alert(1)</script>" },
+    { op: "htmlAppend", selector: "#a", html: '<iframe src="https://evil.test"></iframe>' },
+    { op: "styleSet", selector: "#a", property: "background", value: "url(https://evil.test/x.png)" },
+    { op: "styleSet", selector: "#a", property: "position", value: "fixed" },
+    { op: "attrSet", selector: "#a", name: "onclick", value: "alert(1)" },
+    { op: "attrSet", selector: "#a", name: "src", value: "https://evil.test/x" },
+  ]) {
+    assert.equal(validateActionPlan({ summary: "x", steps: [step] }, htmlPolicy).ok, false, `should reject ${JSON.stringify(step)}`);
+  }
+  // Actions globally disabled => any plan is rejected.
+  const off = normalizeAssistantPolicy({ actionsEnabled: false });
+  assert.equal(validateActionPlan({ summary: "x", steps: [{ op: "scroll", dy: 10 }] }, off).ok, false);
+});
+
+test("assistant reply parsing: fenced JSON, plain fallback, dropped invalid actions, snapshot sanitization", () => {
+  const policy = normalizeAssistantPolicy({ actionsEnabled: true, allowHtmlEdits: false });
+  const parsed = parseAssistantReplyPlan("```json\n{\"reply\":\"\",\"summary\":\"اسکرول شد\",\"replyLanguage\":\"fa-IR\",\"action\":{\"summary\":\"اسکرول\",\"steps\":[{\"op\":\"scroll\",\"dy\":300}],\"done\":false}}\n```", policy);
+  assert.ok(parsed);
+  assert.equal(parsed!.plan.summary, "اسکرول شد");
+  assert.equal(parsed!.plan.replyLanguage, "fa-IR");
+  assert.equal(parsed!.plan.action?.steps[0].op, "scroll");
+  assert.equal(parsed!.plan.action?.done, false);
+  assert.equal(parseAssistantReplyPlan("فقط یک پاسخ متنی معمولی", policy), null);
+  const dropped = parseAssistantReplyPlan(JSON.stringify({ reply: "", summary: "تغییر رنگ", replyLanguage: "fa", action: { summary: "x", steps: [{ op: "styleSet", selector: "#a", property: "color", value: "red" }] } }), policy);
+  assert.ok(dropped);
+  assert.equal(dropped!.plan.action, null);
+  assert.ok(dropped!.droppedActionError);
+  const offPolicy = normalizeAssistantPolicy({ actionsEnabled: false });
+  const disabled = parseAssistantReplyPlan(JSON.stringify({ reply: "سلام", summary: "", replyLanguage: "", action: { summary: "x", steps: [{ op: "scroll", dy: 10 }] } }), offPolicy);
+  assert.ok(disabled);
+  assert.equal(disabled!.plan.action, null);
+  assert.equal(disabled!.plan.reply, "سلام");
+  assert.ok(disabled!.droppedActionError);
+
+  const snap = sanitizeDomSnapshot({
+    title: "T", url: "https://x.test", viewport: { width: 800, height: 600, scrollX: 0, scrollY: 20, pageHeight: 2000 },
+    visibleHtml: "<main>سلام</main>", text: "متن", controls: Array.from({ length: 100 }, (_, i) => `<button>${i}</button>`),
+    scrollables: Array.from({ length: 20 }, (_, i) => `s${i}`), truncated: false,
+  }, 5000);
+  assert.ok(snap);
+  assert.equal(snap!.controls.length, 70);
+  assert.equal(snap!.scrollables.length, 8);
+  assert.equal(snap!.viewport.scrollY, 20);
+  assert.equal(sanitizeDomSnapshot({ controls: [], visibleHtml: "", text: "" }), null);
+  assert.equal(sanitizeStepResults([{ summary: "a", ok: true, output: "x".repeat(999) }], 1)[0].output!.length, 500);
+});
+
+test("speech transcript utilities merge overlaps, sessions and markdown-free speech text", () => {
+  assert.equal(mergeSpeechBoundary("سلام حالت چطوره", "چطوره خوبی"), "سلام حالت چطوره خوبی");
+  const built = buildSpeechSessionTranscript({
+    length: 2,
+    0: { isFinal: true, 0: { transcript: "سلام" } },
+    1: { isFinal: false, 0: { transcript: "سلام دنیا" } },
+  } as any);
+  assert.equal(built.text, "سلام دنیا");
+  assert.equal(built.interim, true);
+  assert.equal(toSpeechText("**سلام** [لینک](https://x.test)\n```js\nx()\n```"), "سلام لینک");
+  assert.equal(normalizeSpeechLang("fa"), "fa-IR");
+  assert.equal(normalizeSpeechLang("en-us"), "en-US");
+});
+
+test("widget loader mirrors the page-assistant protocol and snippet uses the new hashed file", () => {
+  const loader = fs.readFileSync("public/widget.js", "utf8");
+  assert.ok(fs.readFileSync(`public/${WIDGET_FILE}`, "utf8") === loader, "hashed loader must match public/widget.js");
+  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill"]) {
+    assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
+  }
+  assert.ok(!/new Function|eval\s*\(/.test(loader), "loader must not use eval/new Function (host CSP safe)");
+  const snippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t" });
+  assert.ok(snippet.includes(WIDGET_FILE));
 });

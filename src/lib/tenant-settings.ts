@@ -13,6 +13,12 @@ export interface WidgetSettings {
   // Owner permission: allow the widget to read the currently visible page
   // section and add it to the tenant's knowledge/context for accurate answers.
   pageContextEnabled: boolean;
+  // Page assistant (opt-in, plan-gated, and platform-capped).
+  assistantActionsEnabled: boolean;
+  assistantAllowHtmlEdits: boolean;
+  assistantVoiceEnabled: boolean;
+  assistantReadAloudEnabled: boolean;
+  assistantVoiceLang: string;
 }
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
@@ -25,6 +31,11 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   greeting: "",
   accentColor: "",
   pageContextEnabled: false,
+  assistantActionsEnabled: false,
+  assistantAllowHtmlEdits: false,
+  assistantVoiceEnabled: false,
+  assistantReadAloudEnabled: true,
+  assistantVoiceLang: "",
 };
 
 function safeJson<T>(raw: string | null | undefined, fallback: T): T {
@@ -49,6 +60,13 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
     if (typeof obj.greeting === "string") out.greeting = obj.greeting.slice(0, 500);
     if (typeof obj.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(obj.accentColor)) out.accentColor = obj.accentColor;
     if (typeof obj.pageContextEnabled === "boolean") out.pageContextEnabled = obj.pageContextEnabled;
+    if (typeof obj.assistantActionsEnabled === "boolean") out.assistantActionsEnabled = obj.assistantActionsEnabled;
+    if (typeof obj.assistantAllowHtmlEdits === "boolean") out.assistantAllowHtmlEdits = obj.assistantAllowHtmlEdits;
+    if (typeof obj.assistantVoiceEnabled === "boolean") out.assistantVoiceEnabled = obj.assistantVoiceEnabled;
+    if (typeof obj.assistantReadAloudEnabled === "boolean") out.assistantReadAloudEnabled = obj.assistantReadAloudEnabled;
+    if (typeof obj.assistantVoiceLang === "string" && /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?$/.test(obj.assistantVoiceLang.trim())) {
+      out.assistantVoiceLang = obj.assistantVoiceLang.trim().slice(0, 16);
+    }
   }
   return out;
 }
@@ -66,6 +84,14 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
   if (typeof patch.greeting === "string") next.greeting = patch.greeting.slice(0, 500);
   if (typeof patch.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(patch.accentColor)) next.accentColor = patch.accentColor;
   if (typeof patch.pageContextEnabled === "boolean") next.pageContextEnabled = patch.pageContextEnabled;
+  if (typeof patch.assistantActionsEnabled === "boolean") next.assistantActionsEnabled = patch.assistantActionsEnabled;
+  if (typeof patch.assistantAllowHtmlEdits === "boolean") next.assistantAllowHtmlEdits = patch.assistantAllowHtmlEdits;
+  if (typeof patch.assistantVoiceEnabled === "boolean") next.assistantVoiceEnabled = patch.assistantVoiceEnabled;
+  if (typeof patch.assistantReadAloudEnabled === "boolean") next.assistantReadAloudEnabled = patch.assistantReadAloudEnabled;
+  if (typeof patch.assistantVoiceLang === "string") {
+    const lang = patch.assistantVoiceLang.trim();
+    next.assistantVoiceLang = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?$/.test(lang) ? lang.slice(0, 16) : "";
+  }
   return next as WidgetSettings;
 }
 

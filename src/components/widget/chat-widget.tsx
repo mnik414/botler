@@ -1,13 +1,13 @@
 "use client";
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
-  MessageSquare, X, Send, Sparkles, FileText, Mic, Paperclip,
+  MessageSquare, X, Send, Sparkles, FileText, Mic, MicOff, Paperclip,
   ShieldCheck, AlertCircle, Bot, Wifi, Star, Headphones, Plus, ArrowDown,
-  History, ArrowRight, Loader2,
+  History, ArrowRight, Loader2, Volume2, Undo2, Check, AlertTriangle,
 } from "lucide-react";
 import { api, csrfHeader, type ChatResponse } from "@/lib/api-client";
 import type { ChatAction, ChatFaqButton, ChatStartFlow } from "@/lib/flow-definition";
@@ -16,6 +16,17 @@ import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import { buildWidgetTitle } from "@/lib/widget-title";
 import { toFa } from "@/lib/format";
 import { toast } from "sonner";
+import {
+  DEFAULT_ASSISTANT_POLICY,
+  normalizeAssistantPolicy,
+  type AssistantActionPlan,
+  type AssistantDomSnapshot,
+  type AssistantPolicy,
+  type AssistantStepResult,
+} from "@/lib/assistant-protocol";
+import { captureDomSnapshot, executeDomActionPlan } from "@/lib/widget-dom";
+import { toSpeechText, normalizeSpeechLang } from "@/lib/speech-transcript";
+import { useBrowserDictation } from "@/components/widget/use-widget-dictation";
 
 interface FloatingWidgetProps {
   tenantId: string;
@@ -24,6 +35,35 @@ interface FloatingWidgetProps {
   accentColor?: string;
   businessName?: string;
   disablePageContext?: boolean;
+}
+
+type AssistantPhase = "idle" | "recording" | "transcribing" | "thinking" | "speaking";
+type AssistantNoticeState = {
+  message: string;
+  tone: "info" | "error" | "action";
+  canUndo?: boolean;
+  undo?: () => Promise<void>;
+};
+type PendingConfirmationState = { message: string };
+type AssistantActionEnvelope = {
+  assistantAction?: AssistantActionPlan | null;
+  assistantPolicy?: AssistantPolicy | null;
+  summary?: string;
+  replyLanguage?: string;
+  conversationId?: string;
+  trackToken?: string;
+};
+
+const HOLD_TO_TALK_MS = 350;
+const SPEECH_LOCALE_FALLBACK: Record<string, string> = {
+  fa: "fa-IR", en: "en-US", ar: "ar-SA", tr: "tr-TR", de: "de-DE", fr: "fr-FR", es: "es-ES", ru: "ru-RU", zh: "zh-CN",
+};
+
+function resolveSpeechLocale(tenantLang: string | undefined, widgetLang: string | undefined): string {
+  const override = (widgetLang || "").trim();
+  if (override) return normalizeSpeechLang(override, "fa-IR");
+  const base = (tenantLang || "fa").toLowerCase();
+  return SPEECH_LOCALE_FALLBACK[base] || normalizeSpeechLang(base, "fa-IR");
 }
 
 interface PageContextPayload {
@@ -106,9 +146,16 @@ interface WidgetMsg {
 interface WidgetSessionInfo {
   token: string;
   visitorToken?: string;
-  tenant: { id: string; slug: string; name: string; accentColor: string; logoUrl?: string };
+  tenant: { id: string; slug: string; name: string; accentColor: string; logoUrl?: string; language?: string };
   agent: { name: string; greetingMessage: string };
-  widgetSettings: { position: "left" | "right"; bubbleText: string; logoUrl: string; showSources: boolean; showConfidence: boolean; quickQuestions: string[]; greeting: string; accentColor: string; pageContextEnabled?: boolean };
+  widgetSettings: {
+    position: "left" | "right"; bubbleText: string; logoUrl: string; showSources: boolean; showConfidence: boolean;
+    quickQuestions: string[]; greeting: string; accentColor: string; pageContextEnabled?: boolean;
+    assistantActionsEnabled?: boolean; assistantAllowHtmlEdits?: boolean; assistantVoiceEnabled?: boolean;
+    assistantReadAloudEnabled?: boolean; assistantVoiceLang?: string;
+  };
+  assistantPolicy?: AssistantPolicy;
+  serverStt?: boolean;
   startFlow?: ChatStartFlow | null;
   faqButtons?: ChatFaqButton[];
 }
@@ -209,8 +256,14 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const [session, setSession] = useState<WidgetSessionInfo | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [handoff, setHandoff] = useState(false);
-  const [listening, setListening] = useState(false);
   const [rated, setRated] = useState(false);
+  const [assistantPolicy, setAssistantPolicy] = useState<AssistantPolicy>(DEFAULT_ASSISTANT_POLICY);
+  const [hfPhase, setHfPhase] = useState<AssistantPhase>("idle");
+  const [hfTranscript, setHfTranscript] = useState("");
+  const [assistantNotice, setAssistantNotice] = useState<AssistantNoticeState | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmationState | null>(null);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [busyLabel, setBusyLabel] = useState("");
   const [inIframe, setInIframe] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showJump, setShowJump] = useState(false);
@@ -220,8 +273,32 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [conversationLoading, setConversationLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const recognitionRef = useRef<any>(null);
+  const inputValueRef = useRef("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const assistantPolicyRef = useRef<AssistantPolicy>(DEFAULT_ASSISTANT_POLICY);
+  const serverSttRef = useRef(false);
+  const hfPhaseRef = useRef<AssistantPhase>("idle");
+  const activeRunRef = useRef(false);
+  const voiceTurnRef = useRef(false);
+  const confirmResolverRef = useRef<((ok: boolean) => void) | null>(null);
+  const speakSeqRef = useRef(0);
+  const ttsWatchdogRef = useRef<number | null>(null);
+  const snapshotReqRef = useRef(new Map<string, { resolve: (v: AssistantDomSnapshot | null) => void; timer: number }>());
+  const actionReqRef = useRef(new Map<string, { resolve: (v: any) => void; timer: number }>());
+  const undoReqRef = useRef(new Map<string, { resolve: (v: { ok: boolean; error?: string }) => void; timer: number }>());
+  const pttModeRef = useRef<"idle" | "dictation" | "server">("idle");
+  const pttRecorderRef = useRef<MediaRecorder | null>(null);
+  const pttStreamRef = useRef<MediaStream | null>(null);
+  const pttChunksRef = useRef<Blob[]>([]);
+  const pttDiscardRef = useRef(false);
+  const pttStartedAtRef = useRef(0);
+  const pttHeldRef = useRef(false);
+  const pttFinalRef = useRef<(text: string) => void>(() => {});
+  const pttErrorRef = useRef<(message: string) => void>(() => {});
+  const parentHandlersRef = useRef<{ message: (ev: MessageEvent) => void }>({ message: () => {} });
+  const fabPointerRef = useRef<{ id: number; x: number; y: number; holding: boolean; cancel: boolean } | null>(null);
+  const fabHoldTimerRef = useRef<number | null>(null);
+  const fabSuppressClickRef = useRef(false);
   const sessionTokenRef = useRef<string>("");
   const visitorTokenRef = useRef<string>("");
   const initPromiseRef = useRef<Promise<WidgetSessionInfo | null> | null>(null);
@@ -235,6 +312,39 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const lastScrollSigRef = useRef("");
   const setBusy = useCallback((v: boolean) => { loadingRef.current = v; setLoading(v); }, []);
 
+  const dictationLanguage = resolveSpeechLocale(session?.tenant?.language, session?.widgetSettings?.assistantVoiceLang);
+
+  const applyAssistantPolicy = useCallback((raw: unknown) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+    const next = normalizeAssistantPolicy(raw as Partial<AssistantPolicy>);
+    assistantPolicyRef.current = next;
+    setAssistantPolicy(next);
+  }, []);
+
+  const setPhase = useCallback((phase: AssistantPhase) => {
+    hfPhaseRef.current = phase;
+    setHfPhase(phase);
+  }, []);
+
+  // Mic button dictation writes into the text input (PTT auto-sends separately).
+  const inputDictation = useBrowserDictation({
+    lang: dictationLanguage,
+    getBaseText: () => inputValueRef.current,
+    onUpdate: (text) => setInput(text),
+    onError: (message) => setVoiceError(message),
+  });
+  const listening = inputDictation.listening;
+
+  // Hold-to-talk browser dictation fallback (server STT is used when configured).
+  const pttDictation = useBrowserDictation({
+    lang: dictationLanguage,
+    getBaseText: () => "",
+    onUpdate: (text) => setHfTranscript(text),
+    onError: (message) => pttErrorRef.current(message),
+    onStop: (text) => pttFinalRef.current(text),
+  });
+
+  useEffect(() => { inputValueRef.current = input; }, [input]);
   useEffect(() => { setInIframe(typeof window !== "undefined" && window.parent !== window); }, []);
 
   useEffect(() => {
@@ -251,6 +361,66 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       );
     } catch {}
   }, [inIframe, session?.widgetSettings?.pageContextEnabled]);
+
+  // Announce readiness (after the session/policy is loaded) and send the effective policy to the host loader.
+  useEffect(() => {
+    if (!inIframe || !session) return;
+    try { window.parent.postMessage({ type: "assistant:widget-ready" }, "*"); } catch {}
+  }, [inIframe, session]);
+
+  useEffect(() => {
+    if (!inIframe) return;
+    try { window.parent.postMessage({ type: "assistant:policy", policy: assistantPolicy }, "*"); } catch {}
+  }, [inIframe, assistantPolicy]);
+
+  // Mirror voice/notice/confirmation state to the host HUD (plain cloneable data only).
+  useEffect(() => {
+    if (!inIframe) return;
+    try {
+      window.parent.postMessage(
+        {
+          type: "assistant:state",
+          state: {
+            phase: hfPhase,
+            transcript: hfTranscript,
+            notice: assistantNotice ? { message: assistantNotice.message, tone: assistantNotice.tone, canUndo: !!assistantNotice.undo } : null,
+            confirmation: pendingConfirmation ? { message: pendingConfirmation.message } : null,
+          },
+        },
+        "*"
+      );
+    } catch {}
+  }, [inIframe, hfPhase, hfTranscript, assistantNotice, pendingConfirmation]);
+
+  // Responses from the host loader (snapshots, action results, undo, PTT gestures).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onMessage = (ev: MessageEvent) => {
+      if (window.parent === window || ev.source !== window.parent) return;
+      const data = ev.data;
+      if (!data || typeof data !== "object") return;
+      if (data.type === "assistant:snapshot") {
+        const pending = snapshotReqRef.current.get(data.requestId);
+        if (pending) pending.resolve((data.snapshot as AssistantDomSnapshot | null) || null);
+        return;
+      }
+      if (data.type === "assistant:action-result") {
+        const pending = actionReqRef.current.get(data.requestId);
+        if (pending) pending.resolve(data);
+        return;
+      }
+      if (data.type === "assistant:undo-result") {
+        const pending = undoReqRef.current.get(data.requestId);
+        if (pending) pending.resolve({ ok: !!data.ok, error: typeof data.error === "string" ? data.error : undefined });
+        return;
+      }
+      if (typeof data.type === "string" && data.type.startsWith("assistant:")) {
+        parentHandlersRef.current.message(ev);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
   const getPageContext = useCallback(async (): Promise<PageContextPayload | null> => {
     if (disablePageContext || !pageContextEnabledRef.current) return null;
@@ -316,6 +486,8 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       setSession(r.data);
       setSessionError(null);
       sessionTokenRef.current = r.data.token;
+      applyAssistantPolicy(r.data.assistantPolicy);
+      serverSttRef.current = !!r.data.serverStt;
       if (r.data.visitorToken) {
         visitorTokenRef.current = r.data.visitorToken;
         try { localStorage.setItem(visitorStorageKey(tenantId), r.data.visitorToken); } catch {}
@@ -326,7 +498,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     });
     initPromiseRef.current = pending;
     return pending;
-  }, [tenantId]);
+  }, [tenantId, applyAssistantPolicy]);
 
   const loadHistory = useCallback(async (cid: string, tok: string, opts?: { initial?: boolean }) => {
     try {
@@ -438,7 +610,6 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     pageContextEnabledRef.current = false;
     visitorTokenRef.current = "";
     try { visitorTokenRef.current = localStorage.getItem(visitorStorageKey(tenantId)) || ""; } catch {}
-    recognitionRef.current?.stop?.();
     (async () => {
       await initSession();
       if (!mounted) return;
@@ -460,16 +631,13 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
         }
       } catch {}
     })();
-    return () => {
-      mounted = false;
-      recognitionRef.current?.stop?.();
-    };
+    return () => { mounted = false; };
   }, [tenantId, initSession, loadHistory]);
 
   // Smart auto-scroll: initial/restored history jumps instantly; sending a
   // message scrolls smoothly; streaming pins only when already at bottom.
   useEffect(() => {
-    if (!open) { recognitionRef.current?.stop?.(); setListening(false); return; }
+    if (!open) return;
     const el = scrollRef.current;
     if (!el) return;
     const last = messages[messages.length - 1];
@@ -514,7 +682,414 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     try { localStorage.setItem(storageKey(tenantId), JSON.stringify({ conversationId: cid, trackToken: tok })); } catch {}
   };
 
-  const finishReply = useCallback(async (reply: ChatResponse, optimistic: WidgetMsg | null, streamingId: string) => {
+  // ── Page assistant: TTS, notices, host bridge, action loop ──────────────
+  const assistantNoticeRef = useRef<AssistantNoticeState | null>(null);
+  useEffect(() => { assistantNoticeRef.current = assistantNotice; }, [assistantNotice]);
+
+  const showNotice = useCallback((notice: AssistantNoticeState) => setAssistantNotice(notice), []);
+  const dismissNotice = useCallback(() => setAssistantNotice(null), []);
+
+  const clearTtsWatchdog = useCallback(() => {
+    if (ttsWatchdogRef.current !== null) {
+      window.clearTimeout(ttsWatchdogRef.current);
+      ttsWatchdogRef.current = null;
+    }
+  }, []);
+
+  const stopSpeaking = useCallback(() => {
+    speakSeqRef.current += 1;
+    clearTtsWatchdog();
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch {}
+    }
+    if (hfPhaseRef.current === "speaking") setPhase("idle");
+  }, [clearTtsWatchdog, setPhase]);
+
+  const unlockSpeechSynthesis = useCallback(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return;
+      const warmup = new SpeechSynthesisUtterance("");
+      warmup.volume = 0;
+      window.speechSynthesis.speak(warmup);
+    } catch {}
+  }, []);
+
+  const speakReply = useCallback((text: string, requestedLang?: string, fallbackMessage = ""): boolean => {
+    const clean = toSpeechText(text);
+    if (!clean) return false;
+    if (typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      if (hfPhaseRef.current === "speaking") setPhase("idle");
+      if (fallbackMessage) showNotice({ message: fallbackMessage, tone: "info" });
+      return false;
+    }
+    try { window.speechSynthesis.cancel(); } catch {}
+    clearTtsWatchdog();
+    const seq = ++speakSeqRef.current;
+    const lang = normalizeSpeechLang(requestedLang || dictationLanguage, dictationLanguage);
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = lang;
+    utterance.rate = 1;
+    utterance.pitch = 1;
+    utterance.volume = 1;
+    try {
+      const voices = window.speechSynthesis.getVoices?.() ?? [];
+      const target = lang.toLowerCase();
+      const base = target.split("-")[0];
+      const match = voices.find((v) => (v.lang || "").replace("_", "-").toLowerCase() === target)
+        || voices.find((v) => (v.lang || "").replace("_", "-").toLowerCase().split("-")[0] === base);
+      if (match) utterance.voice = match;
+    } catch {}
+    setPhase("speaking");
+    const finish = () => {
+      if (speakSeqRef.current !== seq) return;
+      clearTtsWatchdog();
+      if (hfPhaseRef.current === "speaking") setPhase("idle");
+    };
+    utterance.onend = finish;
+    utterance.onerror = (event) => {
+      if (speakSeqRef.current !== seq) return;
+      const reason = (event as SpeechSynthesisErrorEvent).error;
+      finish();
+      if (reason !== "interrupted" && reason !== "canceled" && fallbackMessage) {
+        showNotice({ message: fallbackMessage, tone: "info" });
+      }
+    };
+    const watchdogMs = Math.min(90000, Math.max(15000, clean.length * 110));
+    ttsWatchdogRef.current = window.setTimeout(finish, watchdogMs);
+    try {
+      window.speechSynthesis.speak(utterance);
+      return true;
+    } catch {
+      finish();
+      if (fallbackMessage) showNotice({ message: fallbackMessage, tone: "info" });
+      return false;
+    }
+  }, [clearTtsWatchdog, dictationLanguage, setPhase, showNotice]);
+
+  const handleUndoNotice = useCallback(async () => {
+    const undo = assistantNoticeRef.current?.undo;
+    if (!undo) return;
+    try {
+      await undo();
+      showNotice({ message: "اقدام برگردانده شد.", tone: "info" });
+    } catch (e) {
+      showNotice({ message: e instanceof Error ? e.message : "بازگردانی اقدام ناموفق بود.", tone: "error" });
+    }
+  }, [showNotice]);
+
+  const askConfirmation = useCallback((message: string): Promise<boolean> => {
+    return new Promise<boolean>((resolve) => {
+      confirmResolverRef.current = resolve;
+      setPendingConfirmation({ message });
+    });
+  }, []);
+
+  const resolveConfirmation = useCallback((confirmed: boolean) => {
+    const resolver = confirmResolverRef.current;
+    confirmResolverRef.current = null;
+    setPendingConfirmation(null);
+    resolver?.(confirmed);
+  }, []);
+
+  const requestHostResponse = useCallback(<T,>(
+    type: string,
+    payload: Record<string, unknown>,
+    map: Map<string, { resolve: (v: T) => void; timer: number }>,
+    timeoutMs = 2500,
+  ): Promise<T> => {
+    return new Promise<T>((resolve, reject) => {
+      if (typeof window === "undefined" || window.parent === window) { reject(new Error("no-host")); return; }
+      const requestId = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const timer = window.setTimeout(() => {
+        map.delete(requestId);
+        reject(new Error("مهلت پاسخ صفحه میزبان تمام شد."));
+      }, timeoutMs);
+      map.set(requestId, {
+        resolve: (value: T) => {
+          window.clearTimeout(timer);
+          map.delete(requestId);
+          resolve(value);
+        },
+        timer,
+      });
+      try {
+        window.parent.postMessage({ type, requestId, ...payload }, "*");
+      } catch (e) {
+        window.clearTimeout(timer);
+        map.delete(requestId);
+        reject(e instanceof Error ? e : new Error("ارتباط با صفحه میزبان ناموفق بود."));
+      }
+    });
+  }, []);
+
+  const requestAssistantSnapshot = useCallback(async (): Promise<AssistantDomSnapshot | null> => {
+    const policy = assistantPolicyRef.current;
+    if (!policy.actionsEnabled || disablePageContext) return null;
+    if (inIframe) {
+      try {
+        const snap = await requestHostResponse<AssistantDomSnapshot | null>(
+          "assistant:snapshot-request", {}, snapshotReqRef.current as any, 2500,
+        );
+        return snap || null;
+      } catch {
+        return null;
+      }
+    }
+    try {
+      return captureDomSnapshot({ maxHtmlChars: policy.maxSnapshotChars, maxTextChars: policy.maxTextChars });
+    } catch {
+      return null;
+    }
+  }, [inIframe, disablePageContext, requestHostResponse]);
+
+  const executeAssistantAction = useCallback(async (plan: AssistantActionPlan): Promise<{
+    ok: boolean; summary: string; error?: string; output?: string; undo?: () => Promise<void>;
+  }> => {
+    const policy = assistantPolicyRef.current;
+    if (!policy.actionsEnabled || disablePageContext) {
+      return { ok: false, summary: plan.summary, error: "اقدامات صفحه غیرفعال است." };
+    }
+    if (inIframe) {
+      try {
+        const result = await requestHostResponse<any>(
+          "assistant:action-execute",
+          { plan },
+          actionReqRef.current as any,
+          Math.max(4000, policy.timeoutMs + 4000),
+        );
+        if (!result || !result.ok) {
+          return { ok: false, summary: (result && result.summary) || plan.summary, error: (result && result.error) || "اقدام ناموفق بود." };
+        }
+        const undo = result.hasUndo && result.undoId
+          ? async () => {
+              const u = await requestHostResponse<{ ok: boolean; error?: string }>(
+                "assistant:action-undo", { undoId: result.undoId }, undoReqRef.current as any, 5000,
+              );
+              if (!u || !u.ok) throw new Error((u && u.error) || "بازگردانی ناموفق بود.");
+            }
+          : undefined;
+        return { ok: true, summary: result.summary || plan.summary, output: result.output, undo };
+      } catch (e) {
+        return { ok: false, summary: plan.summary, error: e instanceof Error ? e.message : "ارتباط با صفحه میزبان ناموفق بود." };
+      }
+    }
+    const outcome = await executeDomActionPlan(plan, { allowHtmlEdits: policy.allowHtmlEdits, timeoutMs: policy.timeoutMs });
+    return { ok: outcome.ok, summary: outcome.summary, error: outcome.error, output: outcome.output, undo: outcome.ok ? outcome.undo : undefined };
+  }, [inIframe, disablePageContext, requestHostResponse]);
+
+  const commitAssistantText = useCallback(async (assistantText: string): Promise<{ conversationId?: string; trackToken?: string; answer: string }> => {
+    if (!sessionTokenRef.current) await initSession();
+    const cid = conversationRef.current.id;
+    const tok = conversationRef.current.token;
+    if (!cid || !tok) throw new Error("گفتگو یافت نشد.");
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", ...csrfHeader() },
+      body: JSON.stringify({
+        tenantId,
+        conversationId: cid,
+        trackToken: tok,
+        widgetToken: sessionTokenRef.current,
+        visitorToken: visitorTokenRef.current || undefined,
+        commit: { assistantText },
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || "ذخیره پاسخ ناموفق بود.");
+    if (data.conversationId) { setConversationId(data.conversationId); conversationRef.current.id = data.conversationId; }
+    if (data.trackToken) { setTrackToken(data.trackToken); conversationRef.current.token = data.trackToken; }
+    if (data.conversationId && data.trackToken) persistConversation(data.conversationId, data.trackToken);
+    return {
+      conversationId: data.conversationId,
+      trackToken: data.trackToken,
+      answer: typeof data.answer === "string" && data.answer.trim() ? data.answer.trim() : assistantText || "انجام شد.",
+    };
+  }, [tenantId, initSession]);
+
+  const postAssistantContinuation = useCallback(async (
+    previousSteps: AssistantStepResult[],
+    snapshot: AssistantDomSnapshot | null,
+    voiceMode: boolean,
+  ): Promise<any> => {
+    if (!sessionTokenRef.current) await initSession();
+    const cid = conversationRef.current.id;
+    const tok = conversationRef.current.token;
+    if (!cid || !tok) throw new Error("گفتگو یافت نشد.");
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", ...csrfHeader() },
+      body: JSON.stringify({
+        tenantId,
+        conversationId: cid,
+        trackToken: tok,
+        widgetToken: sessionTokenRef.current,
+        visitorToken: visitorTokenRef.current || undefined,
+        message: "",
+        assistant: { continuation: { previousSteps }, snapshot, voiceMode },
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || "ادامه اقدام ناموفق بود.");
+    if (data.assistantPolicy) applyAssistantPolicy(data.assistantPolicy);
+    return data;
+  }, [tenantId, initSession, applyAssistantPolicy]);
+
+  const handleAssistantActionLoop = useCallback(async (
+    firstPayload: any,
+    optimistic: WidgetMsg | null,
+    streamingId: string,
+    voiceMode: boolean,
+  ) => {
+    let payload = firstPayload;
+    const steps: AssistantStepResult[] = [];
+    const undoStack: Array<() => Promise<void>> = [];
+    let finalText = "";
+    let spokenReply = "";
+    let spokenLanguage = "";
+    const syncConversation = (data: any) => {
+      if (data?.conversationId) { setConversationId(data.conversationId); conversationRef.current.id = data.conversationId; }
+      if (data?.trackToken) { setTrackToken(data.trackToken); conversationRef.current.token = data.trackToken; }
+      if (data?.conversationId && data?.trackToken) {
+        persistConversation(data.conversationId, data.trackToken);
+        void loadConversations();
+      }
+    };
+    const combinedUndo = () => {
+      if (!undoStack.length) return undefined;
+      return async () => {
+        for (const u of [...undoStack].reverse()) {
+          try { await u(); } catch {}
+        }
+      };
+    };
+    setMessages((m) => m.filter((x) => x.id !== streamingId));
+    syncConversation(payload);
+    try {
+      while (true) {
+        if (payload.assistantPolicy) applyAssistantPolicy(payload.assistantPolicy);
+        const action: AssistantActionPlan | null = payload.assistantAction || null;
+        const reply = typeof payload.reply === "string" ? payload.reply.trim() : "";
+        const summary = typeof payload.summary === "string" ? payload.summary.trim() : "";
+        const lang = typeof payload.replyLanguage === "string" ? payload.replyLanguage.trim() : "";
+        if (!action) {
+          finalText = reply || summary || "انجام شد.";
+          spokenReply = reply;
+          spokenLanguage = lang;
+          break;
+        }
+        if (action.requiresConfirmation) {
+          const confirmMessage = action.confirmationMessage || `تأیید اقدام: ${action.summary}`;
+          if (voiceMode) {
+            stopSpeaking();
+            speakReply(confirmMessage, lang || undefined, "");
+          }
+          const confirmed = await askConfirmation(confirmMessage);
+          if (voiceMode) stopSpeaking();
+          if (!confirmed) {
+            finalText = `اقدام لغو شد: ${action.summary}`;
+            showNotice({ message: finalText, tone: "info" });
+            break;
+          }
+          if (voiceMode) setPhase("thinking");
+        }
+        setBusyLabel("در حال اجرای اقدام…");
+        const outcome = await executeAssistantAction(action);
+        steps.push({
+          summary: outcome.summary || action.summary,
+          ok: outcome.ok,
+          ...(outcome.error ? { error: outcome.error.slice(0, 500) } : {}),
+          ...(outcome.output ? { output: outcome.output.slice(0, 500) } : {}),
+        });
+        if (outcome.ok && outcome.undo) undoStack.push(outcome.undo);
+        const undo = combinedUndo();
+        const maxTurns = Math.max(1, assistantPolicyRef.current.maxActionsPerTurn || 4);
+        if (outcome.ok && action.done !== false) {
+          const noticeSummary = summary || outcome.summary || action.summary;
+          showNotice({ message: noticeSummary, tone: "action", canUndo: !!undo, undo });
+          finalText = reply || noticeSummary || "انجام شد.";
+          spokenReply = reply;
+          spokenLanguage = lang;
+          break;
+        }
+        if (!outcome.ok && steps.length >= maxTurns) {
+          finalText = `اقدام کامل نشد: ${outcome.error || "خطای نامشخص"}`;
+          showNotice({ message: finalText, tone: "error", canUndo: !!undo, undo });
+          break;
+        }
+        if (steps.length >= maxTurns) {
+          const fallbackSummary = summary || action.summary || "اقدام انجام شد.";
+          showNotice({
+            message: fallbackSummary,
+            tone: outcome.ok ? "action" : "error",
+            canUndo: outcome.ok && !!undo,
+            undo: outcome.ok ? undo : undefined,
+          });
+          finalText = reply || fallbackSummary;
+          spokenReply = reply;
+          spokenLanguage = lang;
+          break;
+        }
+        setBusyLabel("در حال بررسی صفحه…");
+        const snapshot = await requestAssistantSnapshot();
+        payload = await postAssistantContinuation(steps, snapshot, voiceMode);
+        syncConversation(payload);
+      }
+      setBusyLabel("");
+      let finalAnswer = finalText || "انجام شد.";
+      try {
+        const committed = await commitAssistantText(finalAnswer);
+        finalAnswer = committed.answer;
+        syncConversation({ conversationId: committed.conversationId, trackToken: committed.trackToken });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "ذخیره پاسخ ناموفق بود.");
+      }
+      setMessages((m) => [
+        ...m.filter((x) => x.id !== streamingId),
+        { id: `action-reply-${Date.now()}`, role: "assistant", content: finalAnswer, createdAt: new Date().toISOString() },
+      ]);
+      if (voiceMode && assistantPolicyRef.current.voiceReadAloudEnabled && spokenReply) {
+        speakReply(spokenReply, spokenLanguage || undefined);
+      }
+      const latestCid = conversationRef.current.id;
+      const latestTok = conversationRef.current.token;
+      if (latestCid && latestTok) {
+        setTimeout(() => {
+          if (conversationRef.current.id === latestCid) void loadHistory(latestCid, latestTok);
+        }, 350);
+      }
+      setShowFeedback(true);
+      setHandoff(false);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "اقدام ناموفق بود.";
+      const undo = combinedUndo();
+      showNotice({ message, tone: "error", canUndo: !!undo, undo });
+      setMessages((m) => m.filter((x) => x.id !== streamingId && x.id !== optimistic?.id));
+      if (voiceMode) {
+        stopSpeaking();
+        speakReply("نتوانستم این اقدام را کامل کنم.", dictationLanguage, "");
+      } else {
+        toast.error(message);
+      }
+    } finally {
+      setPhase("idle");
+      setBusyLabel("");
+    }
+  }, [
+    applyAssistantPolicy, askConfirmation, commitAssistantText, dictationLanguage, executeAssistantAction,
+    loadConversations, loadHistory, postAssistantContinuation, requestAssistantSnapshot, setPhase, showNotice,
+    speakReply, stopSpeaking,
+  ]);
+
+  const finishReply = useCallback(async (reply: ChatResponse, optimistic: WidgetMsg | null, streamingId: string, voiceMode = false) => {
+    const extra = reply as ChatResponse & AssistantActionEnvelope;
+    if (extra.assistantPolicy) applyAssistantPolicy(extra.assistantPolicy);
+    if (extra.assistantAction && !disablePageContext) {
+      await handleAssistantActionLoop(extra, optimistic, streamingId, voiceMode);
+      return;
+    }
     const newCid = reply.conversationId;
     const newTok = reply.trackToken || conversationRef.current.token || "";
     if (newCid) { setConversationId(newCid); conversationRef.current.id = newCid; }
@@ -560,7 +1135,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       if (conversationRef.current.id === newCid) loadHistory(newCid, newTok);
     }, 350);
     setShowFeedback(true);
-  }, [loadHistory, loadConversations]);
+    if (voiceMode && replyText && !reply.handoff && assistantPolicyRef.current.voiceReadAloudEnabled) {
+      speakReply(replyText, extra.replyLanguage || undefined, "خواندن پاسخ با صدای بلند در این مرورگر در دسترس نیست.");
+    }
+  }, [loadHistory, loadConversations, applyAssistantPolicy, disablePageContext, handleAssistantActionLoop, speakReply]);
 
   const startNewChat = useCallback(() => {
     if (loadingRef.current) return;
@@ -575,9 +1153,14 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     setHandoff(false); setRated(false); setShowFeedback(false); setInput(""); setShowJump(false);
     setHistoryOpen(false);
     setConversationLoading(false);
+    setAssistantNotice(null);
+    setPendingConfirmation(null);
+    setHfTranscript("");
+    setPhase("idle");
+    stopSpeaking();
     // Refresh session quietly so new FAQ buttons / start flow become visible.
     void initSession();
-  }, [tenantId, initSession]);
+  }, [tenantId, initSession, setPhase, stopSpeaking]);
 
   const openConversation = useCallback(async (conv: WidgetConversation) => {
     if (loadingRef.current) return;
@@ -610,9 +1193,12 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     }
   }, [loadHistory]);
 
-  const sendText = useCallback(async (raw: string) => {
+  const sendText = useCallback(async (raw: string, opts: { voice?: boolean } = {}) => {
     const text = raw.trim();
-    if (!text || loadingRef.current || conversationLoading) return;
+    if (!text || loadingRef.current || conversationLoading || activeRunRef.current) return;
+    const voiceMode = !!opts.voice;
+    voiceTurnRef.current = voiceMode;
+    activeRunRef.current = true;
     setInput("");
     const optimistic: WidgetMsg = { id: `local-${Date.now()}`, role: "user", content: text, createdAt: new Date().toISOString() };
     const streamingId = `stream-${Date.now()}`;
@@ -621,15 +1207,27 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     setShowJump(false);
     setMessages((m) => [...m, optimistic]);
     setBusy(true);
+    if (voiceMode) setPhase("thinking");
     const clientMessageId = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const cid = conversationRef.current.id;
     const tok = conversationRef.current.token;
     if (!sessionTokenRef.current) await initSession();
     const pageContext = await getPageContext().catch(() => null);
+    const activePolicy = assistantPolicyRef.current;
+    const assistantActive = !disablePageContext && (activePolicy.actionsEnabled || activePolicy.voiceInputEnabled || activePolicy.voiceReadAloudEnabled);
+    let assistantPayload: Record<string, unknown> | undefined;
+    if (assistantActive) {
+      const snapshot = activePolicy.actionsEnabled ? await requestAssistantSnapshot() : null;
+      assistantPayload = { voiceMode, ...(snapshot ? { snapshot } : {}) };
+    }
 
     const cleanupFailure = (msg: string) => {
       setInput((prev) => (prev ? prev : text));
       setMessages((m) => m.filter((x) => x.id !== optimistic.id && x.id !== streamingId));
+      if (voiceMode) {
+        setPhase("idle");
+        showNotice({ message: msg, tone: "error" });
+      }
       toast.error(msg);
     };
 
@@ -643,6 +1241,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             tenantId, conversationId: cid, trackToken: tok, message: text, clientMessageId,
             widgetToken: sessionTokenRef.current, visitorToken: visitorTokenRef.current || undefined,
             ...(pageContext ? { pageContext } : {}),
+            ...(assistantPayload ? { assistant: assistantPayload } : {}),
           }),
         });
         return res;
@@ -667,8 +1266,8 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       const contentType = res.headers.get("content-type") || "";
       if (!contentType.includes("text/event-stream")) {
         // Defensive fallback for JSON response
-        const reply: ChatResponse = await res.json();
-        await finishReply(reply, optimistic, streamingId);
+        const reply: ChatResponse & AssistantActionEnvelope = await res.json();
+        await finishReply(reply, optimistic, streamingId, voiceMode);
         return;
       }
 
@@ -706,9 +1305,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             if (payload.trackToken) { setTrackToken(payload.trackToken); conversationRef.current.token = payload.trackToken; }
             if (payload.conversationId && payload.trackToken) persistConversation(payload.conversationId, payload.trackToken);
             if (payload.handoff !== undefined) setHandoff(!!payload.handoff);
+            if (payload.assistantPolicy) applyAssistantPolicy(payload.assistantPolicy);
           } else if (eventName === "done") {
             finished = true;
-            await finishReply(payload, optimistic, streamingId);
+            await finishReply(payload, optimistic, streamingId, voiceMode);
           } else if (eventName === "error") {
             const msg = payload?.status === 503
               ? (payload?.body?.error || "سرویس پاسخ‌گویی هوشمند موقتاً در دسترس نیست. لطفاً کمی بعد دوباره تلاش کنید.")
@@ -722,9 +1322,12 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     } catch {
       cleanupFailure("ارتباط با سرور برقرار نشد. لطفاً دوباره تلاش کنید.");
     } finally {
+      activeRunRef.current = false;
       setBusy(false);
+      setBusyLabel("");
+      if (hfPhaseRef.current === "thinking" || hfPhaseRef.current === "transcribing") setPhase("idle");
     }
-  }, [tenantId, initSession, getPageContext, finishReply, setBusy, conversationLoading]);
+  }, [tenantId, initSession, getPageContext, finishReply, setBusy, conversationLoading, applyAssistantPolicy, disablePageContext, requestAssistantSnapshot, setPhase, showNotice]);
 
   const sendAction = useCallback(async (action: ChatAction) => {
     if (loadingRef.current || conversationLoading) return;
@@ -821,21 +1424,316 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   };
 
   const toggleVoice = () => {
-    if (listening) { recognitionRef.current?.stop(); setListening(false); return; }
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) { toast.error("مرورگر شما از ورودی صوتی پشتیبانی نمی‌کند"); return; }
-    const rec = new SR();
-    rec.lang = "fa-IR"; rec.interimResults = true; rec.continuous = false;
-    rec.onresult = (ev: any) => {
-      let txt = "";
-      for (let i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
-      setInput(txt);
+    setVoiceError(null);
+    if (inputDictation.listening) { inputDictation.stop(); return; }
+    if (!inputDictation.supported) {
+      setVoiceError("دیکته مرورگر در این مرورگر پشتیبانی نمی‌شود. برای گفتگوی صوتی، دکمه شناور را نگه دارید یا از Chrome/Edge استفاده کنید.");
+      return;
+    }
+    inputDictation.start();
+  };
+
+  // ── Push-to-talk (host loader gesture / floating button hold / parent bridge) ──
+  const sendTextAutoRef = useRef<(text: string, opts?: { voice?: boolean }) => void>(() => {});
+  useEffect(() => {
+    sendTextAutoRef.current = (text, opts) => { void sendText(text, opts); };
+  }, [sendText]);
+
+  const handlePttFinal = useCallback((text: string) => {
+    pttHeldRef.current = false;
+    const clean = text.trim();
+    setPhase("idle");
+    if (!clean) {
+      setHfTranscript("");
+      showNotice({ message: "صدایی تشخیص داده نشد. دکمه را نگه دارید، صحبت کنید و رها کنید.", tone: "error" });
+      return;
+    }
+    if (loadingRef.current || activeRunRef.current) {
+      setHfTranscript(clean);
+      showNotice({ message: "لطفاً تا پایان پاسخ فعلی صبر کنید.", tone: "info" });
+      return;
+    }
+    setHfTranscript(clean);
+    sendTextAutoRef.current(clean, { voice: true });
+  }, [setPhase, showNotice]);
+
+  const handlePttError = useCallback((message: string) => {
+    pttHeldRef.current = false;
+    pttModeRef.current = "idle";
+    setPhase("idle");
+    setHfTranscript("");
+    showNotice({ message, tone: "error" });
+  }, [setPhase, showNotice]);
+
+  useEffect(() => {
+    pttFinalRef.current = handlePttFinal;
+    pttErrorRef.current = handlePttError;
+  }, [handlePttFinal, handlePttError]);
+
+  const transcribeRecording = useCallback(async (blob: Blob, durationSec: number) => {
+    setPhase("transcribing");
+    try {
+      if (!sessionTokenRef.current) await initSession();
+      const doPost = async () => {
+        const fd = new FormData();
+        const ext = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
+        fd.append("audio", blob, `voice.${ext}`);
+        fd.append("tenantId", tenantId);
+        fd.append("widgetToken", sessionTokenRef.current);
+        if (visitorTokenRef.current) fd.append("visitorToken", visitorTokenRef.current);
+        fd.append("durationSec", String(Math.max(1, Math.round(durationSec))));
+        return fetch("/api/widget/transcribe", { method: "POST", credentials: "include", body: fd });
+      };
+      let res = await doPost();
+      if (res.status === 401) {
+        const d = await res.clone().json().catch(() => ({}));
+        if (d?.code === "WIDGET_TOKEN_INVALID") {
+          await initSession();
+          res = await doPost();
+        }
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "تبدیل گفتار به متن ناموفق بود.");
+      const text = typeof data.text === "string" ? data.text.trim() : "";
+      if (!text) throw new Error("صدایی تشخیص داده نشد.");
+      setHfTranscript(text);
+      handlePttFinal(text);
+    } catch (e) {
+      handlePttError(e instanceof Error ? e.message : "تبدیل گفتار به متن ناموفق بود.");
+    }
+  }, [handlePttError, handlePttFinal, initSession, tenantId, setPhase]);
+
+  const startPttDictation = pttDictation.start;
+  const stopPttDictation = pttDictation.stop;
+  const cancelPttDictation = pttDictation.cancel;
+  const pttDictationSupported = pttDictation.supported;
+
+  const startPtt = useCallback(() => {
+    if (hfPhaseRef.current === "recording" || hfPhaseRef.current === "transcribing") return;
+    if (activeRunRef.current || confirmResolverRef.current) {
+      showNotice({ message: "لطفاً تا پایان پاسخ فعلی صبر کنید.", tone: "info" });
+      return;
+    }
+    const policy = assistantPolicyRef.current;
+    if (!policy.voiceInputEnabled) {
+      setPhase("idle");
+      showNotice({ message: "گفتار صوتی برای این ویجت فعال نیست. مالک کسب‌وکار می‌تواند آن را در تنظیمات ویجت روشن کند.", tone: "error" });
+      return;
+    }
+    if (hfPhaseRef.current === "speaking") stopSpeaking();
+    dismissNotice();
+    setHfTranscript("");
+    setVoiceError(null);
+    pttHeldRef.current = true;
+    pttDiscardRef.current = false;
+    setPhase("recording");
+    if (serverSttRef.current) {
+      pttModeRef.current = "server";
+      void (async () => {
+        try {
+          if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+            throw new Error("ضبط صدا در این مرورگر پشتیبانی نمی‌شود.");
+          }
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          if (!pttHeldRef.current || pttDiscardRef.current) {
+            stream.getTracks().forEach((t) => t.stop());
+            if (!pttDiscardRef.current) {
+              pttHeldRef.current = false;
+              pttModeRef.current = "idle";
+              setPhase("idle");
+              showNotice({ message: "میکروفون آماده است؛ دوباره دکمه را نگه دارید و صحبت کنید.", tone: "info" });
+            }
+            return;
+          }
+          pttStreamRef.current = stream;
+          const recorder = new MediaRecorder(stream);
+          pttRecorderRef.current = recorder;
+          pttChunksRef.current = [];
+          pttStartedAtRef.current = Date.now();
+          recorder.ondataavailable = (ev) => { if (ev.data.size > 0) pttChunksRef.current.push(ev.data); };
+          recorder.onstop = () => {
+            stream.getTracks().forEach((t) => t.stop());
+            if (pttStreamRef.current === stream) pttStreamRef.current = null;
+            if (pttRecorderRef.current === recorder) pttRecorderRef.current = null;
+            const discarded = pttDiscardRef.current;
+            pttDiscardRef.current = false;
+            const chunks = pttChunksRef.current;
+            pttChunksRef.current = [];
+            if (discarded) {
+              setPhase("idle");
+              setHfTranscript("");
+              return;
+            }
+            const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+            if (blob.size < 400) {
+              handlePttError("ضبط صدا بسیار کوتاه بود. دکمه را نگه دارید و صحبت کنید.");
+              return;
+            }
+            void transcribeRecording(blob, (Date.now() - pttStartedAtRef.current) / 1000);
+          };
+          recorder.start();
+        } catch (e) {
+          pttHeldRef.current = false;
+          pttModeRef.current = "idle";
+          if (pttDiscardRef.current) { pttDiscardRef.current = false; return; }
+          handlePttError(e instanceof Error ? e.message : "دسترسی میکروفون رد شد یا در دسترس نیست.");
+        }
+      })();
+      return;
+    }
+    if (pttDictationSupported) {
+      pttModeRef.current = "dictation";
+      startPttDictation();
+      return;
+    }
+    pttHeldRef.current = false;
+    pttModeRef.current = "idle";
+    setPhase("idle");
+    showNotice({ message: "ورودی صوتی در دسترس نیست: ارائه‌دهنده تبدیل گفتار به متن پیکربندی نشده و این مرورگر دیکته ندارد.", tone: "error" });
+  }, [dismissNotice, handlePttError, pttDictationSupported, setPhase, showNotice, startPttDictation, stopSpeaking, transcribeRecording]);
+
+  const stopPtt = useCallback(() => {
+    const mode = pttModeRef.current;
+    pttModeRef.current = "idle";
+    pttHeldRef.current = false;
+    if (mode === "dictation") {
+      setPhase("transcribing");
+      stopPttDictation();
+      return;
+    }
+    if (mode === "server") {
+      const rec = pttRecorderRef.current;
+      if (rec && rec.state !== "inactive") {
+        try { rec.stop(); } catch { setPhase("idle"); }
+      } else if (hfPhaseRef.current === "recording") {
+        setPhase("idle");
+      }
+      return;
+    }
+  }, [setPhase, stopPttDictation]);
+
+  const cancelPtt = useCallback(() => {
+    const mode = pttModeRef.current;
+    pttModeRef.current = "idle";
+    pttHeldRef.current = false;
+    if (mode === "dictation") {
+      cancelPttDictation();
+      setHfTranscript("");
+      setPhase("idle");
+      return;
+    }
+    if (mode === "server") {
+      pttDiscardRef.current = true;
+      const rec = pttRecorderRef.current;
+      if (rec && rec.state !== "inactive") {
+        try { rec.stop(); } catch { /* ignore */ }
+      } else {
+        setPhase("idle");
+        setHfTranscript("");
+      }
+      return;
+    }
+    setPhase("idle");
+  }, [cancelPttDictation, setPhase]);
+
+  useEffect(() => {
+    return () => {
+      try { window.speechSynthesis?.cancel(); } catch {}
+      const rec = pttRecorderRef.current;
+      if (rec && rec.state !== "inactive") { try { rec.stop(); } catch {} }
+      try { pttStreamRef.current?.getTracks().forEach((t) => t.stop()); } catch {}
+      try { inputDictation.cancel(); } catch {}
+      try { pttDictation.cancel(); } catch {}
+      const resolver = confirmResolverRef.current;
+      confirmResolverRef.current = null;
+      resolver?.(false);
     };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => { setListening(false); toast.error("خطا در تشخیص صدا"); };
-    recognitionRef.current = rec;
-    rec.start();
-    setListening(true);
+  }, []);
+
+  // Keep the parent-message handler pointing at the latest closures.
+  useEffect(() => {
+    parentHandlersRef.current.message = (ev: MessageEvent) => {
+      const data = ev.data;
+      if (!data || typeof data !== "object") return;
+      switch (data.type) {
+        case "assistant:ptt-start": startPtt(); break;
+        case "assistant:ptt-stop": stopPtt(); break;
+        case "assistant:ptt-cancel": cancelPtt(); break;
+        case "assistant:confirm-action": resolveConfirmation(true); break;
+        case "assistant:cancel-action": resolveConfirmation(false); break;
+        case "assistant:undo": void handleUndoNotice(); break;
+        case "assistant:dismiss-notice": dismissNotice(); break;
+        case "assistant:stop-speaking": stopSpeaking(); break;
+        default: break;
+      }
+    };
+  }, [startPtt, stopPtt, cancelPtt, resolveConfirmation, handleUndoNotice, dismissNotice, stopSpeaking]);
+
+  const clearFabHold = () => {
+    if (fabHoldTimerRef.current !== null) {
+      window.clearTimeout(fabHoldTimerRef.current);
+      fabHoldTimerRef.current = null;
+    }
+  };
+
+  const onFabPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+    fabSuppressClickRef.current = true;
+    clearFabHold();
+    unlockSpeechSynthesis();
+    fabPointerRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, holding: false, cancel: false };
+    const pointerId = e.pointerId;
+    fabHoldTimerRef.current = window.setTimeout(() => {
+      fabHoldTimerRef.current = null;
+      const pointer = fabPointerRef.current;
+      if (!pointer || pointer.id !== pointerId || pointer.cancel) return;
+      if (hfPhaseRef.current === "recording" || hfPhaseRef.current === "transcribing") return;
+      pointer.holding = true;
+      fabSuppressClickRef.current = true;
+      startPtt();
+    }, HOLD_TO_TALK_MS);
+  };
+
+  const onFabPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const pointer = fabPointerRef.current;
+    if (!pointer || pointer.id !== e.pointerId || !pointer.holding || pointer.cancel) return;
+    if (Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) > 90) {
+      pointer.cancel = true;
+      pointer.holding = false;
+      clearFabHold();
+      cancelPtt();
+    }
+  };
+
+  const onFabPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const pointer = fabPointerRef.current;
+    fabPointerRef.current = null;
+    clearFabHold();
+    if (!pointer || pointer.id !== e.pointerId) return;
+    window.setTimeout(() => { if (!fabPointerRef.current) fabSuppressClickRef.current = false; }, 400);
+    if (pointer.holding) {
+      if (!pointer.cancel) stopPtt();
+      return;
+    }
+    if (pointer.cancel) return;
+    if (hfPhaseRef.current === "speaking") { stopSpeaking(); return; }
+    setOpen(true);
+  };
+
+  const onFabPointerCancel = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const pointer = fabPointerRef.current;
+    fabPointerRef.current = null;
+    clearFabHold();
+    window.setTimeout(() => { if (!fabPointerRef.current) fabSuppressClickRef.current = false; }, 400);
+    if (!pointer || pointer.id !== e.pointerId) return;
+    if (pointer.holding) cancelPtt();
+  };
+
+  const onFabClick = () => {
+    if (fabSuppressClickRef.current) { fabSuppressClickRef.current = false; return; }
+    if (hfPhaseRef.current === "speaking") { stopSpeaking(); return; }
+    setOpen(true);
   };
 
   const rawAccent = accentColor || session?.widgetSettings?.accentColor || session?.tenant?.accentColor || "#10b981";
@@ -1163,6 +2061,50 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
         </div>
       )}
 
+      {/* Page assistant status: voice phase, confirmation, notices */}
+      {(hfPhase !== "idle" || assistantNotice || pendingConfirmation || voiceError || (listening && inputDictation.supported)) && (
+        <div className="px-3 pb-2 space-y-2 shrink-0">
+          {hfPhase !== "idle" && (
+            <div className="flex items-center gap-2 rounded-xl border bg-background/90 px-3 py-2 text-[11px]" role="status" aria-live="polite">
+              {hfPhase === "recording" ? <Mic className="size-3.5 text-red-600 animate-pulse" /> : hfPhase === "speaking" ? <Volume2 className="size-3.5 text-primary" /> : <Loader2 className="size-3.5 animate-spin text-primary" />}
+              <span className="min-w-0 flex-1 leading-5">
+                {hfPhase === "recording" && <><strong>در حال شنیدن…</strong> برای ارسال رها کنید · برای لغو دور شوید{hfTranscript ? ` — «${hfTranscript}»` : ""}</>}
+                {hfPhase === "transcribing" && <>در حال تبدیل صدا به متن…</>}
+                {hfPhase === "thinking" && <>{busyLabel || "در حال فکر کردن…"}{hfTranscript ? ` — «${hfTranscript}»` : ""}</>}
+                {hfPhase === "speaking" && <>در حال خواندن پاسخ…</>}
+              </span>
+              {hfPhase === "speaking" && (
+                <button type="button" onClick={stopSpeaking} className="rounded-lg border px-2 py-1 text-[10px] font-medium" aria-label="توقف خواندن">توقف</button>
+              )}
+            </div>
+          )}
+          {pendingConfirmation && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-2">
+              <p className="font-semibold flex items-center gap-1.5"><AlertTriangle className="size-3.5 text-amber-700" /> تأیید لازم است</p>
+              <p className="leading-5">{pendingConfirmation.message}</p>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={() => resolveConfirmation(true)}>اجرای اقدام</Button>
+                <Button size="sm" variant="outline" onClick={() => resolveConfirmation(false)}>انصراف</Button>
+              </div>
+            </div>
+          )}
+          {assistantNotice && (
+            <div className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] leading-5 ${assistantNotice.tone === "error" ? "border-rose-500/30 bg-rose-500/5" : assistantNotice.tone === "action" ? "border-emerald-500/30 bg-emerald-500/5" : "bg-muted/40"}`} role="status">
+              {assistantNotice.tone === "action" ? <Check className="size-3.5 shrink-0 mt-0.5 text-emerald-700" /> : assistantNotice.tone === "error" ? <AlertTriangle className="size-3.5 shrink-0 mt-0.5 text-rose-700" /> : null}
+              <span className="min-w-0 flex-1 break-words">{assistantNotice.message}</span>
+              {assistantNotice.canUndo && assistantNotice.undo && (
+                <button type="button" onClick={() => void handleUndoNotice()} className="shrink-0 rounded-md border bg-background px-2 py-1 text-[10px] font-medium flex items-center gap-1"><Undo2 className="size-3" /> برگرداندن</button>
+              )}
+              <button type="button" onClick={dismissNotice} aria-label="بستن پیام" className="shrink-0 text-muted-foreground hover:text-foreground">×</button>
+            </div>
+          )}
+          {listening && inputDictation.supported && (
+            <p className="text-[10px] text-muted-foreground leading-5">دیکته مرورگر فعال است — صدا توسط سرویس گفتار مرورگر پردازش می‌شود، نه باتلر. زبان: <span dir="ltr">{dictationLanguage}</span></p>
+          )}
+          {voiceError && <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5">{voiceError}</div>}
+        </div>
+      )}
+
       {/* Input */}
       <div className="border-t p-2.5 bg-card shrink-0" style={{ paddingBottom: "calc(10px + env(safe-area-inset-bottom, 0px))" }}>
         <div className="flex items-end gap-1.5">
@@ -1170,8 +2112,8 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           <button className="p-2 rounded-lg hover:bg-accent text-muted-foreground" title="پیوست فایل" onClick={() => fileInputRef.current?.click()}>
             <Paperclip className="size-4" />
           </button>
-          <button className={`p-2 rounded-lg hover:bg-accent ${listening ? "text-red-500 bg-red-500/10" : "text-muted-foreground"}`} title="ورودی صوتی" onClick={toggleVoice}>
-            <Mic className={`size-4 ${listening ? "animate-pulse" : ""}`} />
+          <button className={`p-2 rounded-lg hover:bg-accent ${listening ? "text-red-500 bg-red-500/10" : "text-muted-foreground"}`} title={listening ? "توقف ضبط" : "ورودی صوتی"} onClick={toggleVoice} aria-label="ورودی صوتی">
+            {listening ? <MicOff className="size-4 animate-pulse" /> : <Mic className="size-4" />}
           </button>
           <Textarea
             value={input}
@@ -1223,15 +2165,57 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
         </div>
       )}
       {!open && (
-        <button
-          data-botler-widget="1"
-          onClick={() => setOpen(true)}
-          className="fixed bottom-5 left-5 z-50 flex items-center gap-2 rounded-full text-white pl-4 pr-3 py-3 shadow-2xl hover:scale-105 transition"
-          style={{ background: accent, marginBottom: "env(safe-area-inset-bottom, 0px)" }}
-        >
-          <MessageSquare className="size-5" />
-          <span className="text-sm font-medium">{isBotler ? "گفتگو با منشی باتلر" : "گفتگو با منشی"}</span>
-        </button>
+        <>
+          {(hfPhase !== "idle" || assistantNotice || pendingConfirmation) && (
+            <div data-botler-widget="1" className="fixed bottom-20 left-5 z-50 w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl border bg-background p-3 text-xs shadow-2xl space-y-2" role="status" aria-live="polite">
+              {hfPhase !== "idle" && (
+                <div className="flex items-center gap-2">
+                  {hfPhase === "recording" ? <Mic className="size-3.5 text-red-600 animate-pulse" /> : hfPhase === "speaking" ? <Volume2 className="size-3.5 text-primary" /> : <Loader2 className="size-3.5 animate-spin text-primary" />}
+                  <span className="min-w-0 flex-1">
+                    {hfPhase === "recording" && <><strong>در حال شنیدن…</strong> برای ارسال رها کنید · برای لغو دور شوید{hfTranscript ? ` — «${hfTranscript}»` : ""}</>}
+                    {hfPhase === "transcribing" && <>در حال تبدیل صدا به متن…</>}
+                    {hfPhase === "thinking" && <>{busyLabel || "در حال فکر کردن…"}{hfTranscript ? ` — «${hfTranscript}»` : ""}</>}
+                    {hfPhase === "speaking" && <>در حال خواندن پاسخ…</>}
+                  </span>
+                </div>
+              )}
+              {pendingConfirmation && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-2">
+                  <p className="font-semibold text-[11px]">تأیید لازم است</p>
+                  <p className="text-[11px] leading-5">{pendingConfirmation.message}</p>
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={() => resolveConfirmation(true)}>اجرای اقدام</Button>
+                    <Button size="sm" variant="outline" onClick={() => resolveConfirmation(false)}>انصراف</Button>
+                  </div>
+                </div>
+              )}
+              {assistantNotice && (
+                <div className="flex items-start gap-2 rounded-xl border px-2.5 py-2 text-[11px] leading-5">
+                  <span className="min-w-0 flex-1 break-words">{assistantNotice.message}</span>
+                  {assistantNotice.canUndo && assistantNotice.undo && (
+                    <button type="button" onClick={() => void handleUndoNotice()} className="shrink-0 rounded-md border px-2 py-1 text-[10px] font-medium flex items-center gap-1"><Undo2 className="size-3" /> برگرداندن</button>
+                  )}
+                  <button type="button" onClick={dismissNotice} aria-label="بستن پیام" className="shrink-0 text-muted-foreground">×</button>
+                </div>
+              )}
+            </div>
+          )}
+          <button
+            data-botler-widget="1"
+            onPointerDown={onFabPointerDown}
+            onPointerMove={onFabPointerMove}
+            onPointerUp={onFabPointerUp}
+            onPointerCancel={onFabPointerCancel}
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={onFabClick}
+            aria-label={hfPhase === "speaking" ? "توقف خواندن پاسخ" : "گفتگو با منشی — بزنید برای باز کردن، نگه دارید و صحبت کنید"}
+            className="fixed bottom-5 left-5 z-50 flex touch-none select-none items-center gap-2 rounded-full text-white pl-4 pr-3 py-3 shadow-2xl hover:scale-105 transition"
+            style={{ background: hfPhase === "recording" ? "#dc2626" : accent, marginBottom: "env(safe-area-inset-bottom, 0px)" }}
+          >
+            {hfPhase === "recording" ? <Mic className="size-5 animate-pulse" /> : hfPhase === "transcribing" || hfPhase === "thinking" ? <Loader2 className="size-5 animate-spin" /> : hfPhase === "speaking" ? <Volume2 className="size-5" /> : <MessageSquare className="size-5" />}
+            <span className="text-sm font-medium">{isBotler ? "گفتگو با منشی باتلر" : "گفتگو با منشی"}</span>
+          </button>
+        </>
       )}
     </>
   );

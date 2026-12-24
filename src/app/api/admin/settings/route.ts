@@ -104,6 +104,36 @@ export async function PATCH(req: Request) {
       if (!Number.isFinite(n) || n < 0 || n > 100) return NextResponse.json({ error: "درصد مالیات باید عددی بین ۰ تا ۱۰۰ باشد" }, { status: 400 });
       patch.taxRate = Math.round(n * 100) / 100;
     }
+    if (body.assistant && typeof body.assistant === "object" && !Array.isArray(body.assistant)) {
+      const a = body.assistant as Record<string, unknown>;
+      const cur = { ...before.assistant };
+      if (typeof a.actionsEnabled === "boolean") cur.actionsEnabled = a.actionsEnabled;
+      if (typeof a.allowHtmlEdits === "boolean") cur.allowHtmlEdits = a.allowHtmlEdits;
+      const bounds: Record<string, [number, number]> = {
+        maxActionsPerTurn: [1, 10],
+        maxStepsPerAction: [1, 30],
+        timeoutMs: [1000, 30000],
+        maxSnapshotChars: [4000, 30000],
+        maxTextChars: [1000, 12000],
+      };
+      for (const [k, [lo, hi]] of Object.entries(bounds)) {
+        if (a[k] !== undefined) {
+          const n = Number(a[k]);
+          if (!Number.isFinite(n) || n < lo || n > hi) return NextResponse.json({ error: `مقدار ${k} نامعتبر است` }, { status: 400 });
+          (cur as any)[k] = Math.round(n);
+        }
+      }
+      if (typeof a.sttProviderId === "string") {
+        const id = a.sttProviderId.trim().slice(0, 80);
+        if (id) {
+          const p = await db.aiProvider.findUnique({ where: { id }, select: { id: true, isActive: true } });
+          if (!p || !p.isActive) return NextResponse.json({ error: "ارائه‌دهنده تبدیل گفتار به متن یافت نشد یا غیرفعال است" }, { status: 400 });
+        }
+        cur.sttProviderId = id;
+      }
+      if (typeof a.sttModel === "string") cur.sttModel = a.sttModel.trim().slice(0, 120);
+      patch.assistant = cur;
+    }
     if (body.featureFlags && typeof body.featureFlags === "object") {
       const flags: Record<string, boolean> = { ...before.featureFlags };
       for (const k of Object.keys(flags)) if (typeof body.featureFlags[k] === "boolean") flags[k] = body.featureFlags[k];

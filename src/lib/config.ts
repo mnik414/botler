@@ -2,6 +2,18 @@
 import { db } from "@/lib/db";
 import { DEFAULT_CURRENCY, DEFAULT_INVOICE_EXPIRY_HOURS, DEFAULT_RECEIPT_MAX_SIZE_MB, DEFAULT_TAX_RATE_PERCENT, normalizeCurrency, type CurrencyCode } from "@/lib/plans";
 
+export interface AssistantPlatformSettings {
+  actionsEnabled: boolean;
+  allowHtmlEdits: boolean;
+  maxActionsPerTurn: number;
+  maxStepsPerAction: number;
+  timeoutMs: number;
+  maxSnapshotChars: number;
+  maxTextChars: number;
+  sttProviderId: string;
+  sttModel: string;
+}
+
 export interface PlatformSettings {
   platformName: string;
   supportEmail: string;
@@ -16,6 +28,7 @@ export interface PlatformSettings {
   receiptMaxSizeMb: number;
   taxRate: number; // VAT percent applied to new invoices (0..100)
   featureFlags: Record<string, boolean>;
+  assistant: AssistantPlatformSettings;
   basePromptAddendum: string;
   chatTimeoutMs: number;
   retrievalThreshold: number;
@@ -50,6 +63,17 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
     crawler: true,
     turnstile: false,
     analytics: false,
+  },
+  assistant: {
+    actionsEnabled: false,
+    allowHtmlEdits: false,
+    maxActionsPerTurn: 4,
+    maxStepsPerAction: 12,
+    timeoutMs: 6000,
+    maxSnapshotChars: 18000,
+    maxTextChars: 6000,
+    sttProviderId: "",
+    sttModel: "",
   },
   basePromptAddendum: "",
   chatTimeoutMs: 20000,
@@ -97,6 +121,27 @@ function unwrap(rowValue: string): any {
   }
 }
 
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+export function normalizeAssistantPlatformSettings(input: unknown): AssistantPlatformSettings {
+  const o = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+  return {
+    actionsEnabled: o.actionsEnabled === true,
+    allowHtmlEdits: o.allowHtmlEdits === true,
+    maxActionsPerTurn: clampInt(o.maxActionsPerTurn, 1, 10, DEFAULT_SETTINGS.assistant.maxActionsPerTurn),
+    maxStepsPerAction: clampInt(o.maxStepsPerAction, 1, 30, DEFAULT_SETTINGS.assistant.maxStepsPerAction),
+    timeoutMs: clampInt(o.timeoutMs, 1000, 30000, DEFAULT_SETTINGS.assistant.timeoutMs),
+    maxSnapshotChars: clampInt(o.maxSnapshotChars, 4000, 30000, DEFAULT_SETTINGS.assistant.maxSnapshotChars),
+    maxTextChars: clampInt(o.maxTextChars, 1000, 12000, DEFAULT_SETTINGS.assistant.maxTextChars),
+    sttProviderId: typeof o.sttProviderId === "string" ? o.sttProviderId.trim().slice(0, 80) : "",
+    sttModel: typeof o.sttModel === "string" ? o.sttModel.trim().slice(0, 120) : "",
+  };
+}
+
 export async function getPlatformSettings(): Promise<PlatformSettings> {
   const rows = await db.platformConfig.findMany();
   const map = new Map(rows.map((r) => [r.key, unwrap(r.valueJson)]));
@@ -104,6 +149,7 @@ export async function getPlatformSettings(): Promise<PlatformSettings> {
     ...DEFAULT_SETTINGS,
     limits: { ...DEFAULT_SETTINGS.limits, ...(typeof map.get("limits") === "object" && map.get("limits") ? map.get("limits") : {}) },
     featureFlags: { ...DEFAULT_SETTINGS.featureFlags, ...(typeof map.get("feature_flags") === "object" && map.get("feature_flags") ? map.get("feature_flags") : {}) },
+    assistant: normalizeAssistantPlatformSettings(map.get("assistant")),
   };
   if (typeof map.get("platform_name") === "string") merged.platformName = map.get("platform_name");
   if (typeof map.get("support_email") === "string") merged.supportEmail = map.get("support_email");
@@ -146,6 +192,9 @@ export async function savePlatformSettings(input: Partial<PlatformSettings>): Pr
   if (typeof input.retrievalThreshold === "number") ops.push(setSetting("retrieval_threshold", input.retrievalThreshold));
   if (typeof input.widgetSessionTtlSec === "number") ops.push(setSetting("widget_session_ttl_sec", input.widgetSessionTtlSec));
   if (input.featureFlags && typeof input.featureFlags === "object") ops.push(setSetting("feature_flags", input.featureFlags));
+  if (input.assistant && typeof input.assistant === "object") {
+    ops.push(getPlatformSettings().then((cur) => setSetting("assistant", normalizeAssistantPlatformSettings({ ...cur.assistant, ...input.assistant }))));
+  }
   if (input.limits && typeof input.limits === "object") {
     const current = await getPlatformSettings();
     ops.push(setSetting("limits", { ...current.limits, ...input.limits }));

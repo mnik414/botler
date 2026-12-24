@@ -199,6 +199,47 @@ export function AdminSettings() {
         <div className="space-y-1.5 mt-4"><Label htmlFor="settings-prompt-addendum">افزوده به پرامپت سیستم همه منشی‌ها (اختیاری)</Label><Textarea id="settings-prompt-addendum" rows={2} value={form.basePromptAddendum || ""} onChange={(e) => set("basePromptAddendum", e.target.value)} /></div>
       </SectionCard>
 
+      <SectionCard title="دستیار صفحه و گفتار صوتی" description="کلید اصلی اقدامات روی صفحه سایت مشتریان، سقف‌ها و ارائه‌دهنده تبدیل گفتار به متن">
+        <div className="grid sm:grid-cols-2 gap-3 mb-4">
+          <label className="flex items-start justify-between gap-3 rounded-lg border p-3 text-xs">
+            <span>
+              <span className="font-medium block">فعال‌سازی سراسری اقدامات صفحه</span>
+              <span className="text-muted-foreground leading-5">ویجت می‌تواند با اجازه مالک کسب‌وکار و پلن، روی صفحه سایت مشتری اقدام کند. پیش‌فرض خاموش است.</span>
+            </span>
+            <Switch checked={!!form.assistant?.actionsEnabled} onCheckedChange={(v) => set("assistant", { ...(form.assistant || {}), actionsEnabled: v })} aria-label="فعال‌سازی سراسری اقدامات صفحه" />
+          </label>
+          <label className="flex items-start justify-between gap-3 rounded-lg border p-3 text-xs">
+            <span>
+              <span className="font-medium block">اجازه ویرایش HTML/CSS/DOM</span>
+              <span className="text-muted-foreground leading-5">علاوه بر اجازه مالک، این سقف هم باید فعال باشد؛ تغییر متن، استایل، ویژگی و درج HTML.</span>
+            </span>
+            <Switch checked={!!form.assistant?.allowHtmlEdits} onCheckedChange={(v) => set("assistant", { ...(form.assistant || {}), allowHtmlEdits: v })} aria-label="اجازه ویرایش HTML" />
+          </label>
+        </div>
+        <div className="grid sm:grid-cols-3 gap-3">
+          <div className="space-y-1.5"><Label htmlFor="assistant-max-actions">حداکثر اقدام در هر پیام (۱ تا ۱۰)</Label><Input id="assistant-max-actions" dir="ltr" type="number" min={1} max={10} value={form.assistant?.maxActionsPerTurn ?? 4} onChange={(e) => set("assistant", { ...(form.assistant || {}), maxActionsPerTurn: Number(e.target.value) })} /></div>
+          <div className="space-y-1.5"><Label htmlFor="assistant-max-steps">حداکثر گام هر اقدام (۱ تا ۳۰)</Label><Input id="assistant-max-steps" dir="ltr" type="number" min={1} max={30} value={form.assistant?.maxStepsPerAction ?? 12} onChange={(e) => set("assistant", { ...(form.assistant || {}), maxStepsPerAction: Number(e.target.value) })} /></div>
+          <div className="space-y-1.5"><Label htmlFor="assistant-timeout">مهلت اجرای اقدام (میلی‌ثانیه)</Label><Input id="assistant-timeout" dir="ltr" type="number" min={1000} max={30000} value={form.assistant?.timeoutMs ?? 6000} onChange={(e) => set("assistant", { ...(form.assistant || {}), timeoutMs: Number(e.target.value) })} /></div>
+          <div className="space-y-1.5"><Label htmlFor="assistant-max-snapshot">حداکثر کاراکتر HTML صفحه</Label><Input id="assistant-max-snapshot" dir="ltr" type="number" min={4000} max={30000} value={form.assistant?.maxSnapshotChars ?? 18000} onChange={(e) => set("assistant", { ...(form.assistant || {}), maxSnapshotChars: Number(e.target.value) })} /></div>
+          <div className="space-y-1.5"><Label htmlFor="assistant-max-text">حداکثر کاراکتر متن صفحه</Label><Input id="assistant-max-text" dir="ltr" type="number" min={1000} max={12000} value={form.assistant?.maxTextChars ?? 6000} onChange={(e) => set("assistant", { ...(form.assistant || {}), maxTextChars: Number(e.target.value) })} /></div>
+          <div className="space-y-1.5"><Label htmlFor="assistant-stt-provider">ارائه‌دهنده تبدیل گفتار به متن (اختیاری، OpenAI-compatible)</Label>
+            <Select value={form.assistant?.sttProviderId || "__none__"} onValueChange={(v) => set("assistant", { ...(form.assistant || {}), sttProviderId: v === "__none__" ? "" : v })}>
+              <SelectTrigger id="assistant-stt-provider" aria-label="ارائه‌دهنده تبدیل گفتار به متن"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">غیرفعال (دیکته مرورگر به‌عنوان جایگزین)</SelectItem>
+                {providers.filter((p: any) => ["openai", "custom", "openrouter", "opencode"].includes(p.type) && p.isActive).map((p: any) => (
+                  <SelectItem key={p.id} value={p.id}>{p.name} — {p.model}{p.isGlobal ? " (عمومی)" : p.tenant ? ` (${p.tenant.name})` : ""}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="assistant-stt-model">مدل تبدیل گفتار به متن (اختیاری؛ خالی = مدل همان ارائه‌دهنده)</Label><Input id="assistant-stt-model" dir="ltr" value={form.assistant?.sttModel || ""} onChange={(e) => set("assistant", { ...(form.assistant || {}), sttModel: e.target.value })} placeholder="whisper-1" /></div>
+        </div>
+        <p className="mt-3 text-[11px] leading-5 text-muted-foreground">
+          اقدامات صفحه فقط وقتی اجرا می‌شوند که علاوه بر این کلیدهای سراسری، پلن کسب‌وکار قابلیت «دستیار صفحه» را داشته باشد و مالک کسب‌وکار هم آن را در تنظیمات ویجت فعال کرده باشد. دستیار صفحه هرگز از eval یا اسکریپت اجرایی استفاده نمی‌کند و فقط گام‌های ساختاریافته و اعتبارسنجی‌شده را در صفحه اجرا می‌کند.
+        </p>
+      </SectionCard>
+
       <SectionCard title="پرداخت کارت‌به‌کارت" description="مدیریت کارت‌های بانکی، متن راهنمای پرداخت، واحد پول و مهلت فاکتور">
         <p className="text-xs text-muted-foreground leading-6">
           قیمت‌گذاری به‌صورت دستی توسط مدیر انجام می‌شود و وابستگی به نرخ تتر/USDT حذف شده است. برای ثبت شماره کارت، شبا، متن دستورالعمل پرداخت، واحد پول (تومان/ریال)، درصد مالیات، مهلت فاکتور و حداکثر حجم رسید به تب «اطلاعات کارت و پرداخت» بروید.

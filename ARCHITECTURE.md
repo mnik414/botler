@@ -36,6 +36,24 @@ Embeddings are generated at ingestion time when an admin selects an embedding pr
 - Worker: extraction (`src/lib/file-extract.ts`; PDF worker path resolved explicitly; DOCX via mammoth after ZIP validation; XLSX via in-repo ZIP+XML reader; CSV/TXT encodings), chunking with overlap/Persian normalization, embeddings, status/progress updates, retries/alerts.
 - Cache invalidation via `invalidateKnowledgeCache(tenantId)` on every CRUD/job completion.
 
+## Page assistant & voice
+```
+host page loader (public/widget-<hash>.js)
+  ├─ shadow-DOM launcher: tap open / hold≥350ms PTT / HUD (recording|transcribing|thinking|speaking, notices, confirm, undo)
+  ├─ capture DOM snapshot (visible viewport HTML outline, controls, scrollables, text) — never persisted server-side
+  ├─ execute validated declarative steps (no eval/fetch/storage/navigation) with before-state rollback + undoSteps
+  └─ postMessage bridge (source+origin checked): snapshot / action-execute / action-undo / policy / state / ptt gestures
+widget iframe (chat-widget.tsx)
+  ├─ /api/chat + /api/chat/stream with `assistant: { snapshot?, continuation?, voiceMode }`
+  │    → src/lib/page-assistant.ts (JSON contract {reply, summary, replyLanguage, action}) → provider chain
+  │    → action steps never persisted or streamed as deltas; commit endpoint stores final text only
+  ├─ conditional confirmation, action loop, undo stack, /api/chat commit & continuation (no duplicate user message/quota)
+  ├─ browser SpeechRecognition fallback or MediaRecorder → POST /api/widget/transcribe (private provider, voiceMinutes quota)
+  └─ browser speechSynthesis read-aloud (markdown stripped, replyLanguage BCP-47)
+Policy: platform settings `assistant` (kill switch/caps/STT provider) ∩ plan flag `pageActions` + voiceMinutes ∩ tenant widget settings → `src/lib/assistant-policy.ts`
+```
+Wire protocol/types/validators live in `src/lib/assistant-protocol.ts` (the host loader mirrors the same allow-list/limits); same-page variants use `src/lib/widget-dom.ts`; speech helpers in `src/lib/speech-transcript.ts`.
+
 ## Channels
 - Adapters (`src/lib/channel-adapters.ts`) declare credential fields and implement `verifyCredentials`, `setWebhook`, `sendMessage` (chunked + 429/5xx backoff), `verifyWebhook`, `parseIncomingMessages`.
 - Connect validates credentials and webhook setup before `connected`; failures persisted with status/error.

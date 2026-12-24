@@ -73,7 +73,7 @@ export function validateBaseUrl(raw: string): { ok: true; url: string } | { ok: 
 export interface SafeRequestOptions {
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Buffer | Uint8Array;
   timeoutMs?: number;
   maxBytes?: number;
   allowAnyBase?: boolean; // true only for our own fixed external URLs (e.g. crawler uses its own guard)

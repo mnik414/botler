@@ -33,6 +33,11 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [showSources, setShowSources] = React.useState(false);
   const [showConfidence, setShowConfidence] = React.useState(false);
   const [pageContextEnabled, setPageContextEnabled] = React.useState(false);
+  const [assistantActionsEnabled, setAssistantActionsEnabled] = React.useState(false);
+  const [assistantAllowHtmlEdits, setAssistantAllowHtmlEdits] = React.useState(false);
+  const [assistantVoiceEnabled, setAssistantVoiceEnabled] = React.useState(false);
+  const [assistantReadAloudEnabled, setAssistantReadAloudEnabled] = React.useState(true);
+  const [assistantVoiceLang, setAssistantVoiceLang] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
 
@@ -47,6 +52,11 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setShowSources(!!tenant.widgetSettings?.showSources);
     setShowConfidence(!!tenant.widgetSettings?.showConfidence);
     setPageContextEnabled(!!tenant.widgetSettings?.pageContextEnabled);
+    setAssistantActionsEnabled(!!tenant.widgetSettings?.assistantActionsEnabled);
+    setAssistantAllowHtmlEdits(!!tenant.widgetSettings?.assistantAllowHtmlEdits);
+    setAssistantVoiceEnabled(!!tenant.widgetSettings?.assistantVoiceEnabled);
+    setAssistantReadAloudEnabled(tenant.widgetSettings?.assistantReadAloudEnabled !== false);
+    setAssistantVoiceLang(tenant.widgetSettings?.assistantVoiceLang || "");
   }, [tenant]);
 
   if (loading) return <LoadingBlock lines={4} />;
@@ -84,7 +94,10 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
         body: JSON.stringify({
           accentColor: safeAccent,
           allowedDomains: domainsText,
-          widgetSettings: { position, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent },
+          widgetSettings: {
+            position, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
+            assistantActionsEnabled, assistantAllowHtmlEdits, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
+          },
         }),
       });
       toast.success("تنظیمات ویجت ذخیره شد.");
@@ -236,6 +249,61 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                 </div>
                 <Switch checked={pageContextEnabled} onCheckedChange={setPageContextEnabled} aria-label="اجازه خواندن بخش قابل مشاهده صفحه" />
               </div>
+            </div>
+          </div>
+        </SectionCard>
+
+        <SectionCard title="دستیار صفحه و گفتگوی صوتی" description="اجرای اقدام روی صفحه سایت، ویرایش HTML و مکالمه صوتی — پیش‌فرض خاموش و وابسته به پلن">
+          <div className="space-y-3">
+            {!(tenant.entitlements?.featureFlags?.pageActions) && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-[11px] leading-5 text-amber-800">
+                <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
+                <span>قابلیت «دستیار صفحه» در پلن فعلی شما فعال نیست؛ این گزینه‌ها پس از ارتقای پلن یا فعال‌سازی توسط مدیر پلتفرم اثر می‌کنند.</span>
+              </div>
+            )}
+            {tenant.entitlements?.voiceMinutes === 0 && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-[11px] leading-5 text-amber-800">
+                <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
+                <span>سهمیه دقیقه صوتی پلن فعلی شما صفر است؛ گفتار صوتی در این پلن غیرفعال است.</span>
+              </div>
+            )}
+            <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <div className="text-sm font-medium">اقدام روی صفحه سایت (کلیک، اسکرول، پر کردن فرم)</div>
+                <div className="text-[11px] text-muted-foreground leading-5 mt-1">
+                  وقتی بازدیدکننده صریحاً درخواست کند، دستیار صفحه را می‌خواند و گام‌های ساختاریافته (بدون اجرای کد) را در صفحه سایت شما اجرا می‌کند؛ اقدامات حساس نیاز به تأیید کاربر دارند و قابل بازگردانی هستند. دسترسی فقط روی دامنه‌های مجاز.
+                </div>
+              </div>
+              <Switch checked={assistantActionsEnabled} onCheckedChange={setAssistantActionsEnabled} aria-label="فعال‌سازی اقدامات صفحه" />
+            </div>
+            <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <div className="text-sm font-medium">اجازه ویرایش HTML / استایل / متن صفحه</div>
+                <div className="text-[11px] text-muted-foreground leading-5 mt-1">
+                  درج یا تغییر متن، استایل، ویژگی‌ها و المان‌های ساده صفحه (اسکریپت، iframe، فرم و لینک خطرناک همیشه مسدود است). نیازمند فعال بودن اقدامات صفحه و اجازه مدیر پلتفرم.
+                </div>
+              </div>
+              <Switch checked={assistantAllowHtmlEdits} onCheckedChange={setAssistantAllowHtmlEdits} aria-label="اجازه ویرایش HTML" />
+            </div>
+            <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <div className="text-sm font-medium">گفتگوی صوتی (نگه داشتن دکمه و صحبت کردن)</div>
+                <div className="text-[11px] text-muted-foreground leading-5 mt-1">
+                  بازدیدکننده با نگه داشتن دکمه شناور صحبت می‌کند و پیام پس از رها کردن ارسال می‌شود. اگر ارائه‌دهنده تبدیل گفتار به متن توسط مدیر پلتفرم تنظیم نشده باشد، از دیکته مرورگر با نمایش اطلاع‌رسانی استفاده می‌شود. مصرف دقیقه صوتی از سهمیه پلن کسر می‌شود.
+                </div>
+              </div>
+              <Switch checked={assistantVoiceEnabled} onCheckedChange={setAssistantVoiceEnabled} aria-label="فعال‌سازی گفتگوی صوتی" />
+            </div>
+            <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <div className="text-sm font-medium">خواندن پاسخ‌ها با صدای بلند در حالت صوتی</div>
+                <div className="text-[11px] text-muted-foreground leading-5 mt-1">پاسخ‌های اطلاعاتی با موتور گفتار مرورگر خوانده می‌شوند؛ پاسخ‌های فقط‌اقدام بی‌صدا اجرا می‌شوند.</div>
+              </div>
+              <Switch checked={assistantReadAloudEnabled} onCheckedChange={setAssistantReadAloudEnabled} aria-label="خواندن پاسخ با صدای بلند" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="widget-voice-lang">زبان تشخیص گفتار (اختیاری؛ BCP-47 مثل fa-IR یا en-US)</Label>
+              <Input id="widget-voice-lang" dir="ltr" value={assistantVoiceLang} onChange={(e) => setAssistantVoiceLang(e.target.value)} placeholder={tenant.language === "fa" ? "fa-IR" : tenant.language} maxLength={16} />
             </div>
             <div className="flex items-center gap-2">
               <Button onClick={save} disabled={saving} className="gap-1.5">

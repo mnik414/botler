@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   try {
     const rl = await rateLimit(`chat-stream:${clientIp(req)}`, 120, 60_000);
     if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
-    const raw = await readTextLimited(req, 32 * 1024);
+    const raw = await readTextLimited(req, 128 * 1024);
     if (!raw.trim()) return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
     let parsed: any;
     try { parsed = JSON.parse(raw); } catch { return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 }); }

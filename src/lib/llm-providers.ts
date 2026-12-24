@@ -119,7 +119,7 @@ function statusToError(label: string, status: number, body: string): LLMError {
   return new LLMError(msg, `PROVIDER_${status}`, { status, retryable });
 }
 
-async function providerRequest(url: string, init: { method: string; headers: Record<string, string>; body: string }, timeout: number, providerId: string) {
+async function providerRequest(url: string, init: { method: string; headers: Record<string, string>; body: string | Buffer | Uint8Array }, timeout: number, providerId: string) {
   try {
     return await safeRequest(url, { ...init, timeoutMs: timeout, maxBytes: 2 * 1024 * 1024 });
   } catch (e: any) {
@@ -351,6 +351,49 @@ export async function getEmbeddings(provider: AiProviderConfig, inputs: string[]
   if (Array.isArray(data2?.embeddings)) return data2.embeddings;
   if (Array.isArray(data2?.embedding)) return [data2.embedding];
   throw new LLMError("پاسخ embedding نامعتبر است", "INVALID_EMBEDDING", { retryable: false });
+}
+
+// OpenAI-compatible speech-to-text (/audio/transcriptions). Only called from
+// the widget transcribe route for the platform-configured STT provider.
+export async function transcribeAudio(
+  provider: AiProviderConfig,
+  audio: Buffer,
+  mime: string,
+  filename: string,
+  opts: { model?: string; timeoutMs?: number } = {},
+): Promise<{ text: string; model: string }> {
+  const base = (provider.baseUrl || defaultBaseUrl(provider.type === "custom" ? "openai" : provider.type) || defaultBaseUrl("openai")).replace(/\/+$/, "");
+  const url = `${base}/audio/transcriptions`;
+  const model = (opts.model || provider.model || "whisper-1").trim().slice(0, 120);
+  const boundary = `----botler${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+  const safeFilename = filename.replace(/[^\w.\-]/g, "_").slice(0, 80) || "voice.webm";
+  const parts: Buffer[] = [];
+  const field = (name: string, value: string) =>
+    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  field("model", model);
+  field("response_format", "json");
+  parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${safeFilename}"\r\nContent-Type: ${mime}\r\n\r\n`));
+  parts.push(audio);
+  parts.push(Buffer.from(`\r\n--${boundary}--\r\n`));
+  const body = Buffer.concat(parts);
+  const res = await providerRequest(
+    url,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": `multipart/form-data; boundary=${boundary}`,
+        Authorization: `Bearer ${provider.apiKey}`,
+      },
+      body,
+    },
+    opts.timeoutMs || Math.max(timeoutMs(), 30000),
+    provider.id,
+  );
+  if (res.status < 200 || res.status >= 300) throw statusToError("Speech-to-text", res.status, res.text);
+  const data = parseJsonSafe(res, "Speech-to-text");
+  const text = typeof data?.text === "string" ? data.text.trim() : "";
+  if (!text) throw new LLMError("متن گفتار تشخیص داده نشد", "EMPTY_TRANSCRIPTION", { retryable: false, providerId: provider.id });
+  return { text: text.slice(0, 4000), model };
 }
 
 export async function testProvider(provider: AiProviderConfig): Promise<{ ok: boolean; reply: string; error?: string }> {

@@ -27,6 +27,7 @@ export const FEATURE_FLAG_LABELS: Record<string, string> = {
   customBranding: "برندینگ اختصاصی (لوگو و رنگ)",
   apiAccess: "دسترسی API و ارائه‌دهنده اختصاصی",
   prioritySupport: "پشتیبانی اولویت‌دار",
+  pageActions: "دستیار صفحه (اقدامات و صدا)",
 };
 
 export const DEFAULT_FEATURE_FLAGS: Record<string, boolean> = {
@@ -37,6 +38,7 @@ export const DEFAULT_FEATURE_FLAGS: Record<string, boolean> = {
   customBranding: true,
   apiAccess: true,
   prioritySupport: false,
+  pageActions: false,
 };
 
 export const PLAN_LIMIT_KEYS = [

@@ -4,6 +4,7 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { originHostFromRequest, platformHost, parseAllowedDomains, parseWidgetSettings, hostAllowed, createPowChallenge, verifyPow } from "@/lib/tenant-settings";
 import { getPlatformSettings } from "@/lib/config";
+import { getEffectiveAssistantPolicy, resolveAssistantPolicy } from "@/lib/assistant-policy";
 import { signWidgetToken, signWidgetVisitorToken, verifyWidgetVisitorToken, newWidgetVisitorId, WIDGET_VISITOR_TTL_SEC } from "@/lib/crypto";
 import { getStartChatPayload } from "@/lib/chat-flows";
 
@@ -102,6 +103,10 @@ export async function POST(req: Request) {
     const ttl = Math.max(300, Math.min(settings.widgetSessionTtlSec || 1800, 7200));
     const exp = Math.floor(Date.now() / 1000) + ttl;
     const widgetSettings = parseWidgetSettings(tenant.widgetSettingsJson);
+    const assistantPolicy = await getEffectiveAssistantPolicy(tenantId, widgetSettings, settings).catch(() =>
+      resolveAssistantPolicy({ platform: settings, planFlags: {}, widgetSettings }),
+    );
+    const serverStt = !!settings.assistant.sttProviderId;
     const { startFlow, faqButtons } = await getStartChatPayload(tenantId).catch(() => ({ startFlow: null, faqButtons: [] }));
     const token = signWidgetToken({
       tenantId,
@@ -128,6 +133,8 @@ export async function POST(req: Request) {
       tenant: { id: tenant.id, slug: tenant.slug, name: tenant.name, accentColor: tenant.accentColor, logoUrl: tenant.logoUrl, language: tenant.language },
       agent: { name: tenant.agent?.name || "منشی هوشمند", greetingMessage: widgetSettings.greeting || tenant.agent?.greetingMessage || `سلام! من منشی ${tenant.name} هستم. چطور می‌توانم کمکتان کنم؟` },
       widgetSettings,
+      assistantPolicy,
+      serverStt,
       startFlow,
       faqButtons,
     });

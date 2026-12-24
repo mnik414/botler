@@ -1,0 +1,1174 @@
+/*! Botler Widget Loader v2.3.0 — launcher, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+(function (w, d) {
+  "use strict";
+  var VERSION = "2.3.0";
+  var existing = w.AIReceptionist;
+  if (existing && existing.__loaded && existing.__version === VERSION) return;
+  var preQueue = (existing && (existing._q || existing.q)) || [];
+  var state = {
+    tenantId: null, accentColor: "#10b981", position: "left", bubbleText: "", logoUrl: "",
+    loaded: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
+    base: "", waitingForBody: false, pendingOpen: false, pageContext: false,
+    policy: null, widgetReady: false, pendingPtt: null, pendingPttTimer: null, pttPointer: null,
+    holdTimer: null, holdStart: 0, suppressClick: false, assistantState: null, hud: null,
+    undos: [], undoSeq: 0, activeAction: false, dragThreshold: 90, holdMs: 350
+  };
+
+  var SENSITIVE_TYPES = { password: 1, file: 1, hidden: 1 };
+  var EXCLUDED_SELECTOR = "script,style,noscript,template,svg,canvas,img,video,audio,iframe,object,embed,map,area,[aria-hidden='true'],[data-assistant-ignore],[data-botler-widget],#ai-receptionist-host";
+  var CONTROL_SELECTOR = "button, a[href], input, select, textarea, [role='button'], [role='tab'], [role='link'], [role='menuitem'], [role='switch'], [role='checkbox'], [role='radio'], [role='option'], [contenteditable='true'], [tabindex]:not([tabindex='-1'])";
+  var ATTR_NAMES = ["id", "name", "type", "role", "placeholder", "title", "aria-label", "aria-selected", "aria-expanded", "aria-pressed", "aria-checked", "aria-current", "aria-controls", "aria-disabled", "disabled", "readonly", "required", "multiple", "open", "contenteditable"];
+  var INTERACTIVE_TAGS = { A: 1, BUTTON: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, SUMMARY: 1 };
+  var STRUCTURAL_TAGS = { MAIN: 1, SECTION: 1, ARTICLE: 1, HEADER: 1, FOOTER: 1, ASIDE: 1, NAV: 1, DIALOG: 1, FORM: 1, FIELDSET: 1, LEGEND: 1, LABEL: 1, UL: 1, OL: 1, LI: 1, DL: 1, DT: 1, DD: 1, TABLE: 1, THEAD: 1, TBODY: 1, TR: 1, TD: 1, TH: 1 };
+  var ALLOWED_OPS = { scroll: 1, click: 1, fill: 1, select: 1, check: 1, focus: 1, waitFor: 1, sleep: 1, read: 1, htmlSet: 1, htmlAppend: 1, create: 1, textSet: 1, styleSet: 1, attrSet: 1, classAdd: 1, classRemove: 1, remove: 1 };
+  var HTML_OPS = { htmlSet: 1, htmlAppend: 1, create: 1, textSet: 1, styleSet: 1, attrSet: 1, classAdd: 1, classRemove: 1, remove: 1 };
+  var STYLE_PROPS = { color: 1, background: 1, "background-color": 1, border: 1, "border-color": 1, "border-width": 1, "border-style": 1, "border-radius": 1, padding: 1, "padding-top": 1, "padding-bottom": 1, "padding-left": 1, "padding-right": 1, margin: 1, "margin-top": 1, "margin-bottom": 1, "margin-left": 1, "margin-right": 1, "font-size": 1, "font-weight": 1, "font-style": 1, "text-align": 1, "text-decoration": 1, "line-height": 1, opacity: 1, display: 1, width: 1, height: 1 };
+  var SAFE_ATTR_NAME = /^(?:class|id|title|role|tabindex|lang|dir|aria-[a-z0-9-]{1,40}|data-[a-z0-9-]{1,40})$/i;
+  var SAFE_SELECTOR = /^[^<>]{1,300}$/;
+  var UNSAFE_HTML = /<\s*\/?\s*(?:script|iframe|object|embed|link|meta|base|form|svg|math|style|template)\b|\son[a-z]+\s*=|(?:javascript|vbscript|data\s*:\s*text\/html)\s*:|style\s*=\s*[^>]*\burl\s*\(|expression\s*\(/i;
+  var UNSAFE_CSS = /\burl\s*\(|expression\s*\(|javascript\s*:|@import/i;
+  var DANGEROUS_TAGS = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, LINK: 1, META: 1, BASE: 1, FORM: 1, SVG: 1, MATH: 1, TEMPLATE: 1 };
+  var UNSAFE_URL = /^\s*(?:javascript|vbscript|data\s*:\s*text\/html)/i;
+
+  function detectBase() {
+    var scripts = d.getElementsByTagName("script");
+    for (var i = scripts.length - 1; i >= 0; i--) {
+      var s = scripts[i];
+      if (s.src && /widget(?:-[a-z0-9]+)?\.js(\?|$)/.test(s.src)) {
+        var u = s.src.replace(/\/widget(?:-[a-z0-9]+)?\.js(\?.*)?$/, "");
+        if (u) return u;
+      }
+    }
+    return w.location.origin;
+  }
+
+  function safeColor(c) { return /^#[0-9a-fA-F]{3,8}$/.test(c || "") ? c : "#10b981"; }
+  function elStyle(node, styles) { for (var k in styles) node.style[k] = styles[k]; }
+  function el(tag, cls, text) {
+    var n = d.createElement(tag);
+    if (cls) n.className = cls;
+    if (text) n.textContent = text;
+    return n;
+  }
+
+  function build() {
+    if (!state.tenantId || state.loaded) return;
+    if (!d.body) {
+      if (!state.waitingForBody) {
+        state.waitingForBody = true;
+        var retry = function () { state.waitingForBody = false; build(); };
+        if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", retry, { once: true });
+        else setTimeout(retry, 0);
+      }
+      return;
+    }
+    state.loaded = true;
+    state.base = detectBase();
+    var host = d.createElement("div");
+    host.id = "ai-receptionist-host";
+    host.style.setProperty("position", "fixed", "important");
+    host.style.setProperty("top", "0", "important");
+    host.style.setProperty("left", "0", "important");
+    host.style.setProperty("width", "0", "important");
+    host.style.setProperty("height", "0", "important");
+    host.style.setProperty("display", "block", "important");
+    host.style.setProperty("visibility", "visible", "important");
+    host.style.setProperty("opacity", "1", "important");
+    host.style.setProperty("z-index", "2147483000", "important");
+    host.style.setProperty("pointer-events", "none", "important");
+    var shadow = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
+    state.host = host;
+    state.shadow = shadow;
+
+    var style = d.createElement("style");
+    style.textContent =
+      ":host{all:initial}*{box-sizing:border-box;font-family:Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif}" +
+      ".launcher{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));z-index:2147483000;display:flex;align-items:center;gap:8px;border:0;cursor:pointer;border-radius:9999px;padding:10px 16px 10px 12px;min-height:48px;color:#fff;font-weight:600;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.25);pointer-events:auto;transition:transform .18s ease;background:var(--b-accent);touch-action:none;user-select:none;-webkit-user-select:none}" +
+      ".launcher.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
+      ".launcher .icon{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:9999px;background:rgba(255,255,255,.18)}" +
+      ".launcher .logo{width:26px;height:26px;border-radius:9999px;object-fit:cover}" +
+      ".launcher:hover{transform:scale(1.04)}" +
+      ".launcher.recording{background:#dc2626}" +
+      ".launcher.speaking{box-shadow:0 0 0 4px rgba(16,185,129,.28),0 10px 30px rgba(0,0,0,.25)}" +
+      ".launcher .txt{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+      ".panel{position:fixed;bottom:calc(78px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));width:min(390px,calc(100vw - 24px));height:min(620px,calc(100dvh - 104px));max-height:calc(100vh - 104px);z-index:2147483000;border-radius:18px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.08);background:#fff;display:none;pointer-events:auto}" +
+      ".panel.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
+      ".panel.open{display:flex;flex-direction:column}" +
+      ".panel iframe{width:100%;height:100%;border:0;display:block;background:#fff}" +
+      ".hud{position:fixed;bottom:calc(78px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));width:min(22rem,calc(100vw - 24px));z-index:2147483000;border-radius:16px;border:1px solid rgba(0,0,0,.1);background:#fff;color:#0f172a;box-shadow:0 18px 50px rgba(0,0,0,.22);padding:12px;font-size:12px;line-height:1.7;pointer-events:auto;direction:rtl;text-align:right}" +
+      ".hud.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
+      ".hud:empty{display:none}" +
+      ".hud-row{display:flex;align-items:flex-start;gap:8px}" +
+      ".hud-title{font-weight:700;margin:0;display:flex;align-items:center;gap:6px}" +
+      ".hud-hint{margin:4px 0 0;font-size:11px;color:#64748b}" +
+      ".hud-transcript{margin:6px 0 0;padding:6px 8px;border-radius:10px;background:#f1f5f9;color:#0f172a;max-height:84px;overflow:hidden}" +
+      ".hud-card{margin-top:8px;padding:8px 10px;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc}" +
+      ".hud-card.warn{border-color:#f59e0b66;background:#fffbeb}" +
+      ".hud-card.ok{border-color:#10b98155;background:#ecfdf5}" +
+      ".hud-card.err{border-color:#ef444455;background:#fef2f2}" +
+      ".hud-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}" +
+      ".hud-btn{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:5px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit}" +
+      ".hud-btn.primary{background:#0f172a;border-color:#0f172a;color:#fff}" +
+      ".hud-btn:disabled{opacity:.5;cursor:default}" +
+      ".hud-close{margin-left:auto;border:0;background:transparent;color:#64748b;cursor:pointer;font-size:14px;line-height:1;padding:2px 4px}" +
+      ".dot{display:inline-block;width:8px;height:8px;border-radius:9999px;background:#2563eb}" +
+      ".dot.rec{background:#dc2626;animation:hudpulse 1s infinite}" +
+      "@keyframes hudpulse{0%,100%{opacity:1}50%{opacity:.35}}" +
+      "@media (max-width:480px){.panel{left:8px;right:8px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));height:calc(100dvh - 92px);max-height:none}.panel.right{left:8px;right:8px}.launcher.left{left:calc(12px + env(safe-area-inset-left,0px))}.launcher.right{right:calc(12px + env(safe-area-inset-right,0px))}.hud{left:8px;right:8px;width:auto}.hud.right{left:8px;right:8px}}" +
+      "@supports not (height:100dvh){.panel{max-height:calc(100vh - 104px)}}";
+    shadow.appendChild(style);
+
+    var launcher = d.createElement("button");
+    launcher.type = "button";
+    launcher.setAttribute("aria-label", "گفتگو با منشی");
+    launcher.className = "launcher" + (state.position === "right" ? " right" : "");
+    launcher.style.setProperty("--b-accent", state.accentColor);
+    var logoSrc = state.logoUrl && /^(https:\/\/|data:image\/)/.test(state.logoUrl) ? state.logoUrl : "";
+    launcher.innerHTML =
+      (logoSrc ? '<img class="logo" alt="" src="' + logoSrc.replace(/"/g, "&quot;") + '">' : '<span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 4v16" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M7 4.5h4.5a3.25 3.25 0 0 1 0 6.5H7" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 11h5a3.25 3.25 0 0 1 0 6.5H7" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19.3" cy="4.5" r="1.9" fill="#fbbf24"/></svg></span>') +
+      '<span class="txt"></span>';
+    launcher.querySelector(".txt").textContent = state.bubbleText || "گفتگو با منشی";
+    launcher.addEventListener("click", function (ev) {
+      if (state.suppressClick) { state.suppressClick = false; try { ev.preventDefault(); } catch (e) {} return; }
+      handleLauncherActivate();
+    });
+    launcher.addEventListener("pointerdown", onLauncherPointerDown);
+    launcher.addEventListener("pointermove", onLauncherPointerMove);
+    launcher.addEventListener("pointerup", onLauncherPointerUp);
+    launcher.addEventListener("pointercancel", onLauncherPointerCancel);
+    launcher.addEventListener("contextmenu", function (ev) { try { ev.preventDefault(); } catch (e) {} });
+    shadow.appendChild(launcher);
+    state.launcher = launcher;
+
+    var hud = el("div", "hud" + (state.position === "right" ? " right" : ""));
+    hud.setAttribute("role", "status");
+    hud.setAttribute("aria-live", "polite");
+    shadow.appendChild(hud);
+    state.hud = hud;
+    renderHud();
+
+    d.body.appendChild(host);
+    if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
+
+    try {
+      fetch(state.base + "/api/widget/ping", {
+        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit",
+        body: JSON.stringify({ tenantId: state.tenantId })
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function handleLauncherActivate() {
+    if (state.assistantState && state.assistantState.phase === "speaking") {
+      sendToIframe({ type: "assistant:stop-speaking" });
+      return;
+    }
+    if (state.open) { setOpen(false); return; }
+    setOpen(true);
+  }
+
+  function onLauncherPointerDown(ev) {
+    if (!ev || (ev.pointerType === "mouse" && ev.button !== 0)) return;
+    try { state.launcher.setPointerCapture(ev.pointerId); } catch (e) {}
+    state.suppressClick = true;
+    clearHoldTimer();
+    state.pttPointer = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, holding: false, cancel: false };
+    var pid = ev.pointerId;
+    state.holdTimer = setTimeout(function () {
+      state.holdTimer = null;
+      var p = state.pttPointer;
+      if (!p || p.id !== pid || p.cancel) return;
+      if (state.assistantState && (state.assistantState.phase === "recording" || state.assistantState.phase === "transcribing")) return;
+      p.holding = true;
+      state.holdStart = Date.now();
+      state.suppressClick = true;
+      beginPtt();
+    }, state.holdMs);
+  }
+
+  function onLauncherPointerMove(ev) {
+    var p = state.pttPointer;
+    if (!p || p.id !== ev.pointerId || !p.holding || p.cancel) return;
+    var dx = ev.clientX - p.x, dy = ev.clientY - p.y;
+    if (Math.sqrt(dx * dx + dy * dy) > state.dragThreshold) {
+      p.cancel = true;
+      p.holding = false;
+      clearHoldTimer();
+      sendToIframe({ type: "assistant:ptt-cancel" });
+    }
+  }
+
+  function onLauncherPointerUp(ev) {
+    var p = state.pttPointer;
+    state.pttPointer = null;
+    clearHoldTimer();
+    if (!p || p.id !== ev.pointerId) return;
+    setTimeout(function () { if (!state.pttPointer) state.suppressClick = false; }, 400);
+    if (p.holding) {
+      if (!p.cancel) sendToIframe({ type: "assistant:ptt-stop" });
+      return;
+    }
+    if (p.cancel) return;
+    handleLauncherActivate();
+  }
+
+  function onLauncherPointerCancel(ev) {
+    var p = state.pttPointer;
+    state.pttPointer = null;
+    clearHoldTimer();
+    setTimeout(function () { if (!state.pttPointer) state.suppressClick = false; }, 400);
+    if (p && p.holding) {
+      p.holding = false;
+      sendToIframe({ type: "assistant:ptt-cancel" });
+    }
+  }
+
+  function clearHoldTimer() {
+    if (state.holdTimer) { clearTimeout(state.holdTimer); state.holdTimer = null; }
+  }
+
+  function beginPtt() {
+    if (state.policy && state.policy.voiceInputEnabled === false) {
+      localNotice("گفتار صوتی برای این ویجت فعال نیست.", "error");
+      return;
+    }
+    ensurePanel();
+    state.pendingPtt = "start";
+    if (state.widgetReady) flushPendingPtt();
+    else {
+      if (state.pendingPttTimer) clearTimeout(state.pendingPttTimer);
+      state.pendingPttTimer = setTimeout(function () {
+        if (state.pendingPtt === "start") {
+          state.pendingPtt = null;
+          localNotice("دستیار در دسترس نیست. دوباره تلاش کنید.", "error");
+        }
+      }, 4000);
+    }
+  }
+
+  function flushPendingPtt() {
+    if (state.pendingPttTimer) { clearTimeout(state.pendingPttTimer); state.pendingPttTimer = null; }
+    var action = state.pendingPtt;
+    state.pendingPtt = null;
+    if (action === "start") sendToIframe({ type: "assistant:ptt-start" });
+  }
+
+  function localNotice(message, tone) {
+    state.assistantState = { phase: "idle", notice: { message: message, tone: tone || "info", canUndo: false } };
+    renderHud();
+    setTimeout(function () {
+      if (state.assistantState && state.assistantState.notice && state.assistantState.notice.message === message) {
+        state.assistantState = null;
+        renderHud();
+      }
+    }, 8000);
+  }
+
+  function ensurePanel() {
+    if (state.panel) return;
+    var panel = d.createElement("div");
+    panel.className = "panel" + (state.position === "right" ? " right" : "");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "گفتگوی منشی هوشمند");
+    var iframe = d.createElement("iframe");
+    iframe.title = "منشی هوشمند";
+    iframe.setAttribute("allow", "microphone; clipboard-write");
+    iframe.src = state.base + "/?embed=1&tenantId=" + encodeURIComponent(state.tenantId) + "&accent=" + encodeURIComponent(state.accentColor);
+    panel.appendChild(iframe);
+    state.shadow.appendChild(panel);
+    state.panel = panel;
+    state.iframe = iframe;
+  }
+
+  function setOpen(open) {
+    if (!state.host) { state.pendingOpen = open; return; }
+    if (open) ensurePanel();
+    state.open = open;
+    if (state.panel) state.panel.classList.toggle("open", open);
+    if (state.launcher) state.launcher.setAttribute("aria-expanded", open ? "true" : "false");
+    renderHud();
+  }
+  function toggle() { setOpen(!state.open); }
+
+  w.addEventListener("message", function (ev) {
+    if (!ev || !ev.data || ev.data.type !== "ai-receptionist:close") return;
+    if (ev.origin && state.base && ev.origin !== state.base) return;
+    setOpen(false);
+  });
+
+  function baseOrigin() {
+    try {
+      var a = d.createElement("a");
+      a.href = state.base;
+      return a.origin || (a.protocol + "//" + a.host);
+    } catch (e) { return state.base; }
+  }
+
+  // ── Visible-page capture (text + structured DOM snapshot) ────────────────
+  function normalizeText(s) { return String(s || "").replace(/\s+/g, " ").trim(); }
+  function truncateText(s, max) { s = String(s || ""); return s.length <= max ? s : s.slice(0, max - 1).replace(/\s+$/, "") + "…"; }
+  function escapeHtml(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function escapeAttr(s) { return escapeHtml(s).replace(/"/g, "&quot;"); }
+  function intersects(r, vw, vh) { return !!r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw; }
+  function isSensitiveInput(el) { return el && el.tagName === "INPUT" && SENSITIVE_TYPES[String(el.type || "").toLowerCase()] === 1; }
+  function isExcludedEl(el) { try { return !!(el && el.closest && el.closest(EXCLUDED_SELECTOR)); } catch (e) { return false; } }
+  function styleHidden(el) {
+    try {
+      var cs = w.getComputedStyle(el);
+      return cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse" || cs.opacity === "0";
+    } catch (e) { return false; }
+  }
+
+  function captureVisibleContext(maxChars) {
+    if (!d.body) return null;
+    var vw = w.innerWidth || d.documentElement.clientWidth || 0;
+    var vh = w.innerHeight || d.documentElement.clientHeight || 0;
+    if (vw < 10 || vh < 10) return null;
+    var MAX_TEXT = maxChars || 6000;
+    var parts = [];
+    var seen = {};
+    var total = 0;
+    var visited = 0;
+    var styleCache = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+    function hiddenStyle(el) {
+      if (!w.getComputedStyle) return false;
+      var cs = styleCache ? styleCache.get(el) : null;
+      if (!cs) {
+        try { cs = w.getComputedStyle(el); } catch (e) { cs = null; }
+        if (styleCache && cs) styleCache.set(el, cs);
+      }
+      return !!(cs && (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse" || cs.opacity === "0"));
+    }
+    function push(txt) {
+      var clean = normalizeText(txt);
+      if (!clean || seen[clean]) return;
+      if (total + clean.length + 1 > MAX_TEXT) return;
+      seen[clean] = 1;
+      parts.push(clean);
+      total += clean.length + 1;
+    }
+    var walker = d.createTreeWalker(d.body, 4, null, false);
+    var node = null;
+    while ((node = walker.nextNode()) && visited < 4000 && total < MAX_TEXT) {
+      visited++;
+      var raw = node.nodeValue || "";
+      if (!raw || !/\S/.test(raw)) continue;
+      var pel = node.parentElement;
+      if (!pel) continue;
+      var ptag = pel.tagName ? pel.tagName.toUpperCase() : "";
+      if (ptag === "SCRIPT" || ptag === "STYLE" || ptag === "NOSCRIPT" || ptag === "TEMPLATE" || ptag === "SVG" || ptag === "CANVAS" || ptag === "IFRAME" || ptag === "OBJECT") continue;
+      var elem = pel, skip = false;
+      while (elem && elem !== d.body) {
+        var etag = elem.tagName ? elem.tagName.toUpperCase() : "";
+        if (etag === "SCRIPT" || etag === "STYLE" || etag === "NOSCRIPT" || etag === "TEMPLATE" || etag === "SVG") { skip = true; break; }
+        if (elem.id === "ai-receptionist-host" || elem.hidden || elem.getAttribute("aria-hidden") === "true" || elem.getAttribute("contenteditable") === "true" || elem.hasAttribute("data-assistant-ignore") || elem.hasAttribute("data-botler-widget")) { skip = true; break; }
+        elem = elem.parentElement;
+      }
+      if (skip) continue;
+      var rect = pel.getBoundingClientRect();
+      if (!intersects(rect, vw, vh)) continue;
+      if (hiddenStyle(pel)) continue;
+      if (rect.top < 0 || rect.bottom > vh) {
+        try {
+          var range = d.createRange();
+          range.selectNodeContents(node);
+          if (!intersects(range.getBoundingClientRect(), vw, vh)) continue;
+        } catch (e) {}
+      }
+      push(raw);
+    }
+    // Visible form field values (never password/file/hidden).
+    if (total < MAX_TEXT) {
+      var fields = d.querySelectorAll("input, textarea, select");
+      for (var fi = 0; fi < fields.length && total < MAX_TEXT; fi++) {
+        var f = fields[fi];
+        if (isExcludedEl(f) || isSensitiveInput(f)) continue;
+        var ftag = f.tagName.toUpperCase();
+        if (ftag === "INPUT") {
+          var ftype = String(f.type || "").toLowerCase();
+          if (ftype === "checkbox" || ftype === "radio" || ftype === "submit" || ftype === "button" || ftype === "image") continue;
+          if (!String(f.value || "").trim()) continue;
+        } else if (!String(f.value || "").trim()) continue;
+        var fr = f.getBoundingClientRect();
+        if (!intersects(fr, vw, vh) || hiddenStyle(f)) continue;
+        var flabel = f.getAttribute("aria-label") || f.getAttribute("placeholder") || f.name || f.id || "field";
+        var fvalue = ftag === "SELECT" ? (f.selectedOptions && f.selectedOptions[0] ? f.selectedOptions[0].textContent : f.value) : f.value;
+        push("Form field (" + normalizeText(flabel) + "): " + fvalue);
+      }
+    }
+    var text = parts.join(" ").replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
+    if (text.length < 20) return null;
+    var title = (d.title || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    var href = "";
+    try { href = w.location.href; } catch (e) {}
+    if (!href) return null;
+    return { url: href, title: title, text: text };
+  }
+
+  function buildAttrs(el, tag, includeValue) {
+    var attrs = [], seen = {};
+    function push(name, value) {
+      if (!value) return;
+      var safe = name.toLowerCase();
+      if (seen[safe]) return;
+      seen[safe] = 1;
+      attrs.push(safe + '="' + escapeAttr(truncateText(normalizeText(value), 200)) + '"');
+    }
+    for (var i = 0; i < ATTR_NAMES.length; i++) {
+      var name = ATTR_NAMES[i];
+      var value = el.getAttribute(name);
+      if (value === null) continue;
+      if (name === "type" && tag !== "input" && tag !== "button") continue;
+      if (name === "contenteditable" && value === "false") continue;
+      push(name, value || ((name === "disabled" || name === "readonly" || name === "required" || name === "multiple" || name === "open") ? name : ""));
+    }
+    if (tag === "input") {
+      var type = String(el.type || "").toLowerCase();
+      if (type === "checkbox" || type === "radio") { if (el.checked) push("checked", "checked"); }
+      else if (includeValue && type !== "file" && type !== "password" && type !== "hidden" && el.value) push("value", el.value);
+    }
+    if (tag === "button" && includeValue && el.value) push("value", el.value);
+    if (INTERACTIVE_TAGS[tag.toUpperCase()] || el.hasAttribute("role") || el.hasAttribute("contenteditable") || el.hasAttribute("id")) {
+      var cls = normalizeText(el.getAttribute("class") || "");
+      if (cls) push("class", truncateText(cls, 100));
+    }
+    return attrs.join(" ");
+  }
+
+  function serializeSelect(el, tag) {
+    var attrs = buildAttrs(el, tag);
+    var opts = [];
+    for (var i = 0; i < Math.min(el.options.length, 40); i++) {
+      var o = el.options[i];
+      var val = o.value ? ' value="' + escapeAttr(truncateText(normalizeText(o.value), 80)) + '"' : "";
+      opts.push("<option" + val + (o.selected ? " selected" : "") + ">" + escapeHtml(truncateText(normalizeText(o.textContent || ""), 80)) + "</option>");
+    }
+    return "<select" + (attrs ? " " + attrs : "") + ">" + opts.join("") + "</select>";
+  }
+
+  function captureDomSnapshot(opts) {
+    if (!d.body) return null;
+    var vw = w.innerWidth || d.documentElement.clientWidth || 0;
+    var vh = w.innerHeight || d.documentElement.clientHeight || 0;
+    var maxHtml = Math.max(4000, Math.min(20000, (opts && opts.maxHtmlChars) || 18000));
+    var maxText = Math.max(1000, Math.min(12000, (opts && opts.maxTextChars) || 6000));
+    var parts = [], used = 0, stopped = false, truncated = false, visited = 0;
+    function append(html) {
+      if (!html) return true;
+      if (used + html.length > maxHtml) { stopped = true; truncated = true; return false; }
+      parts.push(html); used += html.length; return true;
+    }
+    function directText(el) {
+      var out = "";
+      for (var i = 0; i < el.childNodes.length; i++) {
+        var n = el.childNodes[i];
+        if (n.nodeType !== 3) continue;
+        var clean = normalizeText(n.nodeValue || "");
+        if (!clean) continue;
+        try {
+          var range = d.createRange();
+          range.selectNodeContents(n);
+          var rects = range.getClientRects();
+          var hit = false;
+          for (var j = 0; j < rects.length; j++) if (intersects(rects[j], vw, vh)) { hit = true; break; }
+          if (!hit) continue;
+        } catch (e) {}
+        out = out ? out + " " + clean : clean;
+      }
+      return truncateText(out, 700);
+    }
+    function walk(el, depth) {
+      if (stopped) return "";
+      if (depth > 22) { truncated = true; return ""; }
+      visited++;
+      if (visited > 4000) { stopped = true; truncated = true; return ""; }
+      if (isExcludedEl(el) || isSensitiveInput(el) || styleHidden(el)) return "";
+      var tag = el.tagName ? el.tagName.toLowerCase() : "";
+      var rect = el.getBoundingClientRect();
+      var display = "";
+      try { display = w.getComputedStyle(el).display; } catch (e) {}
+      if (!(rect.width > 0 && rect.height > 0 && intersects(rect, vw, vh)) && display !== "contents") return "";
+      if (tag === "select") return serializeSelect(el, tag);
+      if (tag === "textarea") {
+        var tattrs = buildAttrs(el, tag, false);
+        return "<textarea" + (tattrs ? " " + tattrs : "") + ">" + escapeHtml(truncateText(normalizeText(el.value), 600)) + "</textarea>";
+      }
+      if (tag === "input") {
+        var iattrs = buildAttrs(el, tag);
+        return "<input" + (iattrs ? " " + iattrs : "") + ">";
+      }
+      if (tag === "br") return "<br>";
+      if (tag === "option" || tag === "optgroup") return "";
+      var children = [];
+      for (var i = 0; i < el.children.length; i++) {
+        var childHtml = walk(el.children[i], depth + 1);
+        if (childHtml) children.push(childHtml);
+        if (stopped) break;
+      }
+      var text = directText(el);
+      var inner = [text].concat(children).filter(Boolean).join(" ").trim();
+      if (!inner) return "";
+      var attrs = buildAttrs(el, tag);
+      var special = STRUCTURAL_TAGS[el.tagName] || INTERACTIVE_TAGS[el.tagName] || !!attrs;
+      if (!special) return inner;
+      return "<" + tag + (attrs ? " " + attrs : "") + ">" + inner + "</" + tag + ">";
+    }
+    for (var i = 0; i < d.body.children.length; i++) {
+      var html = walk(d.body.children[i], 0);
+      if (html && !append(html)) break;
+      if (stopped) break;
+    }
+    // Controls (visible + offscreen) and scrollables.
+    var controls = [];
+    var ctrls = d.querySelectorAll(CONTROL_SELECTOR);
+    for (var ci = 0; ci < ctrls.length && controls.length < 70; ci++) {
+      var c = ctrls[ci];
+      if (isExcludedEl(c) || isSensitiveInput(c) || styleHidden(c)) continue;
+      var cr = c.getBoundingClientRect();
+      if (cr.width <= 0 || cr.height <= 0) continue;
+      var ctag = c.tagName.toLowerCase();
+      if (ctag === "input") {
+        var ctype = String(c.type || "").toLowerCase();
+        if (SENSITIVE_TYPES[ctype]) continue;
+        var cattrs = buildAttrs(c, ctag);
+        if (ctype === "checkbox" || ctype === "radio") {
+          var clabel = c.getAttribute("aria-label") || (c.labels && c.labels[0] && c.labels[0].textContent) || c.value || "";
+          controls.push("<input" + (cattrs ? " " + cattrs : "") + ">" + (clabel ? " " + escapeHtml(truncateText(normalizeText(clabel), 100)) : ""));
+        } else controls.push("<input" + (cattrs ? " " + cattrs : "") + ">");
+      } else if (ctag === "select") {
+        controls.push(serializeSelect(c, ctag));
+      } else if (ctag === "textarea") {
+        var tcattrs = buildAttrs(c, ctag, false);
+        controls.push("<textarea" + (tcattrs ? " " + tcattrs : "") + ">" + escapeHtml(truncateText(normalizeText(c.value), 160)) + "</textarea>");
+      } else {
+        var cattrs2 = buildAttrs(c, ctag, false);
+        var ctext = normalizeText(c.innerText || c.textContent || "");
+        var off = intersects(cr, vw, vh) ? "" : " [offscreen]";
+        controls.push("<" + ctag + (cattrs2 ? " " + cattrs2 : "") + ">" + escapeHtml(truncateText(ctext, 140)) + "</" + ctag + ">" + off);
+      }
+    }
+    var scrollables = [];
+    var all = d.body.querySelectorAll("*");
+    for (var si = 0; si < all.length && scrollables.length < 8; si++) {
+      var s = all[si];
+      if (isExcludedEl(s) || styleHidden(s)) continue;
+      var stag = s.tagName.toLowerCase();
+      if (stag === "input" || stag === "textarea" || stag === "select" || stag === "option" || stag === "html" || stag === "body") continue;
+      var sr = s.getBoundingClientRect();
+      if (sr.width <= 0 || sr.height <= 0) continue;
+      var scs = w.getComputedStyle(s);
+      var sy = s.scrollHeight > s.clientHeight + 4 && /(auto|scroll|overlay)/.test(scs.overflowY);
+      var sx = s.scrollWidth > s.clientWidth + 4 && /(auto|scroll|overlay)/.test(scs.overflowX);
+      if (!sy && !sx) continue;
+      var sattrs = buildAttrs(s, stag, false);
+      var stext = truncateText(normalizeText(String(s.innerText || s.textContent || "").slice(0, 120)), 80);
+      scrollables.push("<" + stag + (sattrs ? " " + sattrs : "") + "> scrollTop=" + Math.round(s.scrollTop) + " maxTop=" + Math.max(0, Math.round(s.scrollHeight - s.clientHeight)) + " scrollLeft=" + Math.round(s.scrollLeft) + " maxLeft=" + Math.max(0, Math.round(s.scrollWidth - s.clientWidth)) + " clientHeight=" + Math.round(s.clientHeight) + (stext ? ' text="' + escapeAttr(stext) + '"' : ""));
+    }
+    var textCtx = captureVisibleContext(maxText);
+    var href = "";
+    try { href = w.location.href.slice(0, 500); } catch (e) {}
+    return {
+      title: (d.title || "").slice(0, 200),
+      url: href,
+      viewport: { width: vw, height: vh, scrollX: Math.round(w.scrollX || 0), scrollY: Math.round(w.scrollY || 0), pageHeight: Math.round(Math.max(d.documentElement.scrollHeight, d.body.scrollHeight)) },
+      visibleHtml: parts.join(" ").trim().slice(0, maxHtml),
+      controls: controls,
+      scrollables: scrollables,
+      text: textCtx ? textCtx.text : "",
+      truncated: truncated || !!(textCtx && textCtx.text.length >= maxText)
+    };
+  }
+
+  // ── Declarative page-action executor (no eval / no network) ──────────────
+  function isSafeSelector(s) { return typeof s === "string" && s.trim().length > 0 && SAFE_SELECTOR.test(s.trim()); }
+  function resolveAll(selector) {
+    var list = [];
+    try { list = Array.prototype.slice.call(d.querySelectorAll(selector)); } catch (e) { throw new Error("انتخابگر CSS نامعتبر است."); }
+    return list.filter(function (n) {
+      if (!n || !n.isConnected || isExcludedEl(n) || isSensitiveInput(n) || styleHidden(n)) return false;
+      var r = n.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+  }
+  function elementText(n) {
+    if (!n) return "";
+    if (n.tagName === "INPUT") return isSensitiveInput(n) ? "" : normalizeText(n.value || n.getAttribute("aria-label") || n.getAttribute("placeholder") || n.getAttribute("title") || "");
+    if (n.tagName === "TEXTAREA") return normalizeText(n.value || n.getAttribute("aria-label") || n.getAttribute("placeholder") || "");
+    if (n.tagName === "SELECT") return normalizeText(n.options[n.selectedIndex] ? n.options[n.selectedIndex].textContent : n.value);
+    return normalizeText(n.innerText || n.textContent || "");
+  }
+  function resolveOne(selector, text) {
+    if (!isSafeSelector(selector)) throw new Error("انتخابگر CSS نامعتبر است.");
+    var all = resolveAll(String(selector).trim());
+    if (text) {
+      var needle = normalizeText(text).toLowerCase();
+      for (var i = 0; i < all.length; i++) {
+        var n = all[i];
+        var hay = [elementText(n), n.getAttribute("aria-label") || "", n.getAttribute("title") || "", n.getAttribute("placeholder") || "", n.getAttribute("name") || ""];
+        for (var j = 0; j < hay.length; j++) if (normalizeText(hay[j]).toLowerCase().indexOf(needle) !== -1) return n;
+      }
+      throw new Error("المانی با متن «" + text + "» پیدا نشد.");
+    }
+    if (!all.length) throw new Error("المانی برای انتخابگر «" + selector + "» پیدا نشد.");
+    return all[0];
+  }
+  function nativeSetValue(el, value) {
+    var proto = el.tagName === "TEXTAREA" ? w.HTMLTextAreaElement.prototype : w.HTMLInputElement.prototype;
+    var desc = Object.getOwnPropertyDescriptor(proto, "value");
+    if (desc && desc.set) desc.set.call(el, value); else el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function sanitizeHtml(html) {
+    var tpl = d.createElement("template");
+    tpl.innerHTML = String(html || "");
+    function clean(node) {
+      var kids = Array.prototype.slice.call(node.childNodes);
+      for (var i = 0; i < kids.length; i++) {
+        var child = kids[i];
+        if (child.nodeType === 8) { if (child.parentNode) child.parentNode.removeChild(child); continue; }
+        if (child.nodeType !== 1) continue;
+        if (DANGEROUS_TAGS[child.tagName.toUpperCase()]) { if (child.parentNode) child.parentNode.removeChild(child); continue; }
+        var attrs = Array.prototype.slice.call(child.attributes || []);
+        for (var a = 0; a < attrs.length; a++) {
+          var name = attrs[a].name.toLowerCase(), value = attrs[a].value || "";
+          if (name.indexOf("on") === 0 || name === "srcdoc" || name === "srcset" || name === "src" || name === "xlink:href" || name === "formaction" || name === "action") { child.removeAttribute(attrs[a].name); continue; }
+          if (name === "href" && UNSAFE_URL.test(value)) { child.removeAttribute(attrs[a].name); continue; }
+          if (name === "style" && UNSAFE_CSS.test(value)) { child.removeAttribute(attrs[a].name); continue; }
+        }
+        clean(child);
+      }
+    }
+    clean(tpl.content);
+    return tpl.innerHTML;
+  }
+  function validatePlan(plan, policy) {
+    if (!policy || policy.actionsEnabled !== true) return "اقدامات صفحه غیرفعال است.";
+    if (!plan || typeof plan !== "object" || !Array.isArray(plan.steps)) return "ساختار اقدام نامعتبر است.";
+    var maxSteps = Math.max(1, Math.min(30, Number(policy.maxStepsPerAction) || 12));
+    function validateSteps(list) {
+      if (!Array.isArray(list) || !list.length || list.length > maxSteps) return "تعداد گام‌های اقدام نامعتبر است.";
+      for (var i = 0; i < list.length; i++) {
+        var s = list[i];
+        if (!s || typeof s !== "object" || typeof s.op !== "string" || !ALLOWED_OPS[s.op]) return "عملیات اقدام مجاز نیست.";
+        if (HTML_OPS[s.op] && policy.allowHtmlEdits !== true) return "ویرایش HTML/CSS/DOM غیرفعال است.";
+        if (s.op === "sleep") { if (typeof s.ms !== "number" || !isFinite(s.ms)) return "مقدار sleep نامعتبر است."; continue; }
+        if (s.op === "scroll" && !s.selector) continue;
+        if (!isSafeSelector(s.selector)) return "selector نامعتبر است.";
+        if (s.op === "htmlSet" || s.op === "htmlAppend" || s.op === "create") {
+          if (typeof s.html !== "string" || !s.html.trim() || s.html.length > 8000 || UNSAFE_HTML.test(s.html)) return "محتوای HTML ایمن نیست.";
+        }
+        if (s.op === "styleSet") {
+          if (!STYLE_PROPS[String(s.property || "").toLowerCase()] || typeof s.value !== "string" || UNSAFE_CSS.test(s.value)) return "استایل نامعتبر است.";
+        }
+        if (s.op === "attrSet") {
+          if (!SAFE_ATTR_NAME.test(String(s.name || "")) || UNSAFE_HTML.test(String(s.value || ""))) return "ویژگی نامعتبر است.";
+        }
+      }
+      return null;
+    }
+    var mainErr = validateSteps(plan.steps);
+    if (mainErr) return mainErr;
+    if (plan.undoSteps !== undefined && plan.undoSteps !== null) {
+      if (!Array.isArray(plan.undoSteps)) return "ساختار undoSteps نامعتبر است.";
+      if (plan.undoSteps.length) {
+        var undoErr = validateSteps(plan.undoSteps);
+        if (undoErr) return undoErr;
+      }
+    }
+    return null;
+  }
+
+  function captureBefore() {
+    var controls = [];
+    var nodes = d.querySelectorAll("input, textarea, select, [contenteditable='true']");
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.closest && n.closest("[data-assistant-ignore],[data-botler-widget]")) continue;
+      if (n.tagName === "INPUT") {
+        var t = String(n.type || "").toLowerCase();
+        if (SENSITIVE_TYPES[t] || t === "submit" || t === "button" || t === "reset" || t === "image") continue;
+        if (t === "checkbox" || t === "radio") controls.push({ el: n, kind: t, value: n.checked });
+        else controls.push({ el: n, kind: "text", value: n.value });
+      } else if (n.tagName === "TEXTAREA") controls.push({ el: n, kind: "text", value: n.value });
+      else if (n.tagName === "SELECT") controls.push({ el: n, kind: "select", value: n.value, index: n.selectedIndex });
+      else if (n.isContentEditable) controls.push({ el: n, kind: "contenteditable", value: n.textContent || "" });
+    }
+    var scrollables = [];
+    var all = d.querySelectorAll("*");
+    for (var a = 0; a < all.length && scrollables.length < 250; a++) {
+      var e = all[a];
+      if (e === d.body || e === d.documentElement) continue;
+      if (e.closest && e.closest("[data-assistant-ignore],[data-botler-widget]")) continue;
+      if (e.scrollHeight > e.clientHeight + 4 || e.scrollWidth > e.clientWidth + 4 || e.scrollTop !== 0 || e.scrollLeft !== 0) scrollables.push({ el: e, top: e.scrollTop, left: e.scrollLeft });
+    }
+    var tab = d.querySelector('[role="tab"][aria-selected="true"]:not([data-assistant-ignore])');
+    return { wx: w.scrollX, wy: w.scrollY, tab: tab, scrollables: scrollables, controls: controls };
+  }
+  function restoreBefore(st) {
+    if (st.tab && st.tab.isConnected && st.tab.getAttribute("aria-selected") !== "true") { try { st.tab.click(); } catch (e) {} }
+    try { w.scrollTo(st.wx, st.wy); } catch (e) {}
+    for (var i = 0; i < st.scrollables.length; i++) {
+      var sc = st.scrollables[i];
+      if (!sc.el.isConnected) continue;
+      sc.el.scrollTop = sc.top; sc.el.scrollLeft = sc.left;
+    }
+    for (var j = 0; j < st.controls.length; j++) {
+      var c = st.controls[j], elc = c.el;
+      if (!elc.isConnected) continue;
+      try {
+        if (c.kind === "checkbox" || c.kind === "radio") {
+          if (elc.checked !== c.value && !elc.disabled) {
+            elc.checked = c.value;
+            elc.dispatchEvent(new Event("input", { bubbles: true }));
+            elc.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        } else if (c.kind === "select") {
+          elc.value = c.value; elc.selectedIndex = c.index;
+          elc.dispatchEvent(new Event("input", { bubbles: true }));
+          elc.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (c.kind === "contenteditable") {
+          if ((elc.textContent || "") !== c.value) { elc.textContent = c.value; elc.dispatchEvent(new Event("input", { bubbles: true })); }
+        } else if (elc.value !== c.value) nativeSetValue(elc, c.value);
+      } catch (e) {}
+    }
+  }
+  function settle() {
+    return new Promise(function (resolve) {
+      if (typeof w.requestAnimationFrame === "function") {
+        w.requestAnimationFrame(function () { w.requestAnimationFrame(function () { resolve(); }); });
+      } else setTimeout(resolve, 40);
+    });
+  }
+  function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, Math.max(0, Math.min(3000, Number(ms) || 0))); }); }
+  function waitForSelector(selector, timeoutMs) {
+    var started = Date.now(), timeout = Math.max(100, Math.min(8000, Number(timeoutMs) || 3000));
+    return new Promise(function (resolve, reject) {
+      (function poll() {
+        var hit = resolveAll(selector)[0];
+        if (hit) return resolve(hit);
+        if (Date.now() - started >= timeout) return reject(new Error("مهلت انتظار برای «" + selector + "» تمام شد."));
+        setTimeout(poll, 80);
+      })();
+    });
+  }
+
+  function applyStep(step, undoOps, outputs) {
+    var target;
+    if (step.op === "scroll") {
+      if (step.selector) {
+        target = resolveOne(step.selector);
+        if (step.to === "top") target.scrollTo({ top: 0, behavior: "auto" });
+        else if (step.to === "bottom") target.scrollTo({ top: target.scrollHeight, behavior: "auto" });
+        else target.scrollBy({ left: Number(step.dx) || 0, top: Number(step.dy) || 0, behavior: "auto" });
+      } else {
+        if (step.to === "top") w.scrollTo({ top: 0, left: w.scrollX, behavior: "auto" });
+        else if (step.to === "bottom") w.scrollTo({ top: d.documentElement.scrollHeight, behavior: "auto" });
+        else w.scrollBy({ left: Number(step.dx) || 0, top: Number(step.dy) || 0, behavior: "auto" });
+      }
+      return Promise.resolve();
+    }
+    if (step.op === "click") {
+      target = resolveOne(step.selector, step.text);
+      if (target.disabled || target.getAttribute("aria-disabled") === "true") throw new Error("المان غیرفعال است.");
+      if (target.focus) { try { target.focus({ preventScroll: true }); } catch (e) {} }
+      target.click();
+      return Promise.resolve();
+    }
+    if (step.op === "fill") {
+      target = resolveOne(step.selector);
+      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") {
+        var type = String(target.type || "text").toLowerCase();
+        if (target.disabled || target.readOnly) throw new Error("فیلد غیرفعال یا فقط‌خواندنی است.");
+        if (type === "checkbox" || type === "radio" || type === "file" || type === "password" || type === "hidden") throw new Error("این نوع فیلد قابل پر کردن نیست.");
+        var prev = target.value;
+        nativeSetValue(target, step.append ? prev + String(step.value) : String(step.value));
+        undoOps.push(function () { if (target.isConnected) nativeSetValue(target, prev); });
+      } else if (target.isContentEditable) {
+        var prevText = target.textContent || "";
+        target.textContent = step.append ? prevText + String(step.value) : String(step.value);
+        target.dispatchEvent(new Event("input", { bubbles: true }));
+        undoOps.push(function () { target.textContent = prevText; target.dispatchEvent(new Event("input", { bubbles: true })); });
+      } else throw new Error("فیلد قابل پر کردن پیدا نشد.");
+      return Promise.resolve();
+    }
+    if (step.op === "select") {
+      target = resolveOne(step.selector);
+      if (target.tagName !== "SELECT") throw new Error("المان select نیست.");
+      if (target.disabled) throw new Error("لیست انتخاب غیرفعال است.");
+      var needle = normalizeText(step.value).toLowerCase(), opt = null;
+      for (var i = 0; i < target.options.length && !opt; i++) if (target.options[i].value === step.value) opt = target.options[i];
+      for (var j = 0; j < target.options.length && !opt; j++) if (normalizeText(target.options[j].textContent || "").toLowerCase() === needle) opt = target.options[j];
+      for (var k = 0; k < target.options.length && !opt; k++) if (normalizeText(target.options[k].textContent || "").toLowerCase().indexOf(needle) !== -1) opt = target.options[k];
+      if (!opt) throw new Error("گزینه «" + step.value + "» پیدا نشد.");
+      var pv = target.value, pi = target.selectedIndex;
+      target.value = opt.value; opt.selected = true;
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+      undoOps.push(function () { if (!target.isConnected) return; target.value = pv; target.selectedIndex = pi; target.dispatchEvent(new Event("input", { bubbles: true })); target.dispatchEvent(new Event("change", { bubbles: true })); });
+      return Promise.resolve();
+    }
+    if (step.op === "check") {
+      target = resolveOne(step.selector);
+      if (target.tagName !== "INPUT" || (target.type !== "checkbox" && target.type !== "radio")) throw new Error("چک‌باکس یا رادیو پیدا نشد.");
+      if (target.disabled) throw new Error("ورودی غیرفعال است.");
+      var pc = target.checked;
+      if (target.checked !== !!step.checked) {
+        if (target.type === "radio" && !step.checked) throw new Error("رادیو را نمی‌توان مستقیماً غیرفعال کرد.");
+        target.click();
+        if (target.checked !== !!step.checked) { target.checked = !!step.checked; target.dispatchEvent(new Event("input", { bubbles: true })); target.dispatchEvent(new Event("change", { bubbles: true })); }
+      }
+      undoOps.push(function () { if (!target.isConnected || target.disabled || target.checked === pc) return; target.checked = pc; target.dispatchEvent(new Event("input", { bubbles: true })); target.dispatchEvent(new Event("change", { bubbles: true })); });
+      return Promise.resolve();
+    }
+    if (step.op === "focus") {
+      target = resolveOne(step.selector);
+      if (target.focus) target.focus({ preventScroll: true });
+      return Promise.resolve();
+    }
+    if (step.op === "waitFor") return waitForSelector(step.selector, step.timeoutMs);
+    if (step.op === "sleep") return sleep(step.ms);
+    if (step.op === "read") {
+      target = resolveOne(step.selector);
+      outputs.push(((step.label ? step.label + ": " : "") + truncateText(elementText(target), 400)).slice(0, 500));
+      return Promise.resolve();
+    }
+    if (!state.policy || state.policy.allowHtmlEdits !== true) throw new Error("ویرایش HTML/CSS/DOM غیرفعال است.");
+    if (step.op === "htmlSet") {
+      target = resolveOne(step.selector);
+      var prevHtml = target.innerHTML;
+      target.innerHTML = sanitizeHtml(step.html);
+      undoOps.push(function () { if (target.isConnected) target.innerHTML = prevHtml; });
+      return Promise.resolve();
+    }
+    if (step.op === "htmlAppend" || step.op === "create") {
+      target = resolveOne(step.selector);
+      var tpl = d.createElement("template");
+      tpl.innerHTML = sanitizeHtml(step.html);
+      var added = Array.prototype.slice.call(tpl.content.childNodes);
+      var pos = step.op === "htmlAppend" ? "append" : (step.position || "append");
+      if (pos === "prepend") target.insertBefore(tpl.content, target.firstChild);
+      else if (pos === "before" && target.parentNode) target.parentNode.insertBefore(tpl.content, target);
+      else if (pos === "after" && target.parentNode) target.parentNode.insertBefore(tpl.content, target.nextSibling);
+      else target.appendChild(tpl.content);
+      undoOps.push(function () { for (var i = 0; i < added.length; i++) if (added[i].parentNode) added[i].parentNode.removeChild(added[i]); });
+      return Promise.resolve();
+    }
+    if (step.op === "textSet") {
+      target = resolveOne(step.selector);
+      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") {
+        var pv2 = target.value;
+        nativeSetValue(target, String(step.text));
+        undoOps.push(function () { if (target.isConnected) nativeSetValue(target, pv2); });
+      } else {
+        var ph = target.innerHTML;
+        target.textContent = String(step.text);
+        undoOps.push(function () { if (target.isConnected) target.innerHTML = ph; });
+      }
+      return Promise.resolve();
+    }
+    if (step.op === "styleSet") {
+      target = resolveOne(step.selector);
+      if (!target.style) throw new Error("المان استایل‌پذیر نیست.");
+      var prop = String(step.property).toLowerCase();
+      var oldVal = target.style.getPropertyValue(prop), oldPrio = target.style.getPropertyPriority(prop);
+      target.style.setProperty(prop, step.value);
+      undoOps.push(function () { if (oldVal) target.style.setProperty(prop, oldVal, oldPrio); else target.style.removeProperty(prop); });
+      return Promise.resolve();
+    }
+    if (step.op === "attrSet") {
+      target = resolveOne(step.selector);
+      var had = target.hasAttribute(step.name), oldAttr = had ? target.getAttribute(step.name) : "";
+      target.setAttribute(step.name, step.value);
+      undoOps.push(function () { if (had) target.setAttribute(step.name, oldAttr); else target.removeAttribute(step.name); });
+      return Promise.resolve();
+    }
+    if (step.op === "classAdd" || step.op === "classRemove") {
+      target = resolveOne(step.selector);
+      var classes = String(step.value || "").split(/\s+/).filter(Boolean), changed = [];
+      for (var ci = 0; ci < classes.length; ci++) {
+        var has = target.classList.contains(classes[ci]);
+        if (step.op === "classAdd" && !has) { target.classList.add(classes[ci]); changed.push(classes[ci]); }
+        if (step.op === "classRemove" && has) { target.classList.remove(classes[ci]); changed.push(classes[ci]); }
+      }
+      undoOps.push(function () { for (var ci = 0; ci < changed.length; ci++) { if (step.op === "classAdd") target.classList.remove(changed[ci]); else target.classList.add(changed[ci]); } });
+      return Promise.resolve();
+    }
+    if (step.op === "remove") {
+      target = resolveOne(step.selector);
+      var parent = target.parentNode, next = target.nextSibling;
+      if (!parent) throw new Error("المان والد پیدا نشد.");
+      parent.removeChild(target);
+      undoOps.push(function () { if (!target.isConnected && parent.isConnected) parent.insertBefore(target, next); });
+      return Promise.resolve();
+    }
+    throw new Error("عملیات مجاز نیست.");
+  }
+
+  function executePlan(plan) {
+    var policy = state.policy;
+    var err = validatePlan(plan, policy);
+    if (err) return Promise.resolve({ ok: false, summary: (plan && plan.summary) || "اقدام", error: err });
+    var before = captureBefore();
+    var undoOps = [], outputs = [], timedOut = false, timer = null;
+    var timeoutMs = Math.max(1000, Math.min(30000, Number(policy.timeoutMs) || 6000));
+    function rollback() {
+      for (var i = undoOps.length - 1; i >= 0; i--) { try { undoOps[i](); } catch (e) {} }
+      restoreBefore(before);
+    }
+    var chain = Promise.resolve();
+    plan.steps.forEach(function (step, idx) {
+      chain = chain.then(function () {
+        if (timedOut) throw new Error("مهلت اجرای اقدام تمام شد.");
+        return Promise.resolve().then(function () { return applyStep(step, undoOps, outputs); }).then(function () { return settle(); }).catch(function (e) {
+          var msg = e && e.message ? e.message : "خطای نامشخص";
+          throw new Error("گام " + (idx + 1) + " (" + step.op + "): " + msg);
+        });
+      });
+    });
+    var timeout = new Promise(function (_, reject) {
+      timer = setTimeout(function () { timedOut = true; reject(new Error("مهلت اجرای اقدام تمام شد.")); }, timeoutMs);
+    });
+    return Promise.race([chain, timeout]).then(function () {
+      clearTimeout(timer);
+      var undoId = "undo-" + (++state.undoSeq);
+      state.undos.push({
+        id: undoId,
+        run: function () {
+          var undoSteps = Array.isArray(plan.undoSteps) ? plan.undoSteps : [];
+          return undoSteps.reduce(function (chain, step) {
+            return chain.then(function () {
+              return Promise.resolve().then(function () { return applyStep(step, [], []); }).catch(function () {});
+            });
+          }, Promise.resolve()).then(function () { rollback(); return settle(); });
+        }
+      });
+      while (state.undos.length > 5) state.undos.shift();
+      return { ok: true, summary: plan.summary || "اقدام انجام شد.", output: outputs.join(" | ").slice(0, 500), hasUndo: true, undoId: undoId };
+    }).catch(function (e) {
+      clearTimeout(timer);
+      rollback();
+      return { ok: false, summary: plan.summary || "اقدام", error: e && e.message ? e.message : "اقدام ناموفق بود." };
+    });
+  }
+
+  // ── HUD (visible near the launcher while the panel is closed) ────────────
+  function renderHud() {
+    if (!state.hud) return;
+    var hud = state.hud;
+    while (hud.firstChild) hud.removeChild(hud.firstChild);
+    if (state.open) return;
+    var st = state.assistantState;
+    if (!st) return;
+    var phase = st.phase || "idle";
+    if (phase !== "idle") {
+      var row = el("div", "hud-row");
+      var dot = el("span", "dot" + (phase === "recording" ? " rec" : ""));
+      var box = el("div");
+      var titleText = phase === "recording" ? "در حال شنیدن…" : phase === "transcribing" ? "در حال تبدیل صدا به متن…" : phase === "thinking" ? "در حال انجام…" : phase === "speaking" ? "در حال خواندن پاسخ…" : "";
+      if (titleText) {
+        var title = el("p", "hud-title");
+        title.appendChild(dot);
+        var titleLabel = d.createElement("span");
+        titleLabel.textContent = titleText;
+        title.appendChild(titleLabel);
+        box.appendChild(title);
+      }
+      var hintText = phase === "recording" ? "برای ارسال رها کنید · برای لغو دور شوید" : phase === "speaking" ? "برای توقف روی دکمه بزنید" : "";
+      if (hintText) box.appendChild(el("p", "hud-hint", hintText));
+      if (st.transcript) box.appendChild(el("p", "hud-transcript", st.transcript));
+      row.appendChild(box);
+      hud.appendChild(row);
+    }
+    if (st.confirmation && st.confirmation.message) {
+      var card = el("div", "hud-card warn");
+      card.appendChild(el("p", "hud-title", "تأیید لازم است"));
+      card.appendChild(el("p", "hud-hint", st.confirmation.message));
+      var actions = el("div", "hud-actions");
+      var run = el("button", "hud-btn primary", "اجرا");
+      run.type = "button";
+      run.addEventListener("click", function () { sendToIframe({ type: "assistant:confirm-action" }); });
+      var cancel = el("button", "hud-btn", "انصراف");
+      cancel.type = "button";
+      cancel.addEventListener("click", function () { sendToIframe({ type: "assistant:cancel-action" }); });
+      actions.appendChild(run); actions.appendChild(cancel);
+      card.appendChild(actions);
+      hud.appendChild(card);
+    }
+    if (st.notice && st.notice.message) {
+      var tone = st.notice.tone || "info";
+      var ncard = el("div", "hud-card " + (tone === "error" ? "err" : tone === "action" ? "ok" : ""));
+      var nrow = el("div", "hud-row");
+      var nbox = el("div");
+      nbox.appendChild(el("p", "", st.notice.message));
+      nrow.appendChild(nbox);
+      var close = el("button", "hud-close", "×");
+      close.type = "button";
+      close.setAttribute("aria-label", "بستن پیام");
+      close.addEventListener("click", function () { sendToIframe({ type: "assistant:dismiss-notice" }); });
+      nrow.appendChild(close);
+      ncard.appendChild(nrow);
+      if (st.notice.canUndo) {
+        var na = el("div", "hud-actions");
+        var undoBtn = el("button", "hud-btn", "برگرداندن");
+        undoBtn.type = "button";
+        undoBtn.addEventListener("click", function () { sendToIframe({ type: "assistant:undo" }); });
+        na.appendChild(undoBtn);
+        ncard.appendChild(na);
+      }
+      hud.appendChild(ncard);
+    }
+  }
+
+  function updateLauncherVisual() {
+    if (!state.launcher) return;
+    var phase = state.assistantState ? state.assistantState.phase : "idle";
+    state.launcher.classList.toggle("recording", phase === "recording");
+    state.launcher.classList.toggle("speaking", phase === "speaking");
+    state.launcher.setAttribute("aria-label", phase === "speaking" ? "توقف خواندن پاسخ" : phase === "recording" ? "در حال شنیدن" : "گفتگو با منشی — نگه دارید و صحبت کنید");
+  }
+
+  function sendToIframe(payload) {
+    try {
+      if (state.iframe && state.iframe.contentWindow) state.iframe.contentWindow.postMessage(payload, baseOrigin());
+    } catch (e) {}
+  }
+
+  // Bridge page-context + page-assistant requests from the widget iframe.
+  w.addEventListener("message", function (ev) {
+    if (!ev || !ev.data || !state.iframe || ev.source !== state.iframe.contentWindow) return;
+    var origin = baseOrigin();
+    if (ev.origin && ev.origin !== origin) return;
+    var type = ev.data.type;
+    if (type === "ai-receptionist:page-context-config") {
+      state.pageContext = ev.data.enabled === true;
+      return;
+    }
+    if (type === "ai-receptionist:page-context-request") {
+      var requestId = typeof ev.data.requestId === "string" ? ev.data.requestId : "";
+      var context = null;
+      if (state.pageContext) {
+        try { context = captureVisibleContext(6000); } catch (e) { context = null; }
+      }
+      sendToIframe({ type: "ai-receptionist:page-context", requestId: requestId, context: context });
+      return;
+    }
+    if (type === "assistant:widget-ready") {
+      state.widgetReady = true;
+      if (state.pendingPtt) flushPendingPtt();
+      return;
+    }
+    if (type === "assistant:policy") {
+      var p = ev.data.policy;
+      if (p && typeof p === "object") {
+        state.policy = {
+          actionsEnabled: p.actionsEnabled === true,
+          allowHtmlEdits: p.allowHtmlEdits === true,
+          voiceInputEnabled: p.voiceInputEnabled === true,
+          voiceReadAloudEnabled: p.voiceReadAloudEnabled === true,
+          maxActionsPerTurn: Math.max(1, Math.min(10, Number(p.maxActionsPerTurn) || 4)),
+          maxStepsPerAction: Math.max(1, Math.min(30, Number(p.maxStepsPerAction) || 12)),
+          timeoutMs: Math.max(1000, Math.min(30000, Number(p.timeoutMs) || 6000)),
+          maxSnapshotChars: Math.max(4000, Math.min(20000, Number(p.maxSnapshotChars) || 18000)),
+          maxTextChars: Math.max(1000, Math.min(12000, Number(p.maxTextChars) || 6000))
+        };
+      }
+      return;
+    }
+    if (type === "assistant:state") {
+      var st = ev.data.state;
+      state.assistantState = st && typeof st === "object" ? st : null;
+      updateLauncherVisual();
+      renderHud();
+      return;
+    }
+    if (type === "assistant:snapshot-request") {
+      var sid = typeof ev.data.requestId === "string" ? ev.data.requestId : "";
+      var snapshot = null;
+      if (state.policy && state.policy.actionsEnabled === true) {
+        try {
+          snapshot = captureDomSnapshot({ maxHtmlChars: state.policy.maxSnapshotChars, maxTextChars: state.policy.maxTextChars });
+        } catch (e) { snapshot = null; }
+      }
+      sendToIframe({ type: "assistant:snapshot", requestId: sid, snapshot: snapshot });
+      return;
+    }
+    if (type === "assistant:action-execute") {
+      var aid = typeof ev.data.requestId === "string" ? ev.data.requestId : "";
+      var plan = ev.data.plan;
+      if (state.activeAction) {
+        sendToIframe({ type: "assistant:action-result", requestId: aid, ok: false, summary: (plan && plan.summary) || "اقدام", error: "یک اقدام دیگر در حال اجراست." });
+        return;
+      }
+      state.activeAction = true;
+      executePlan(plan).then(function (result) {
+        state.activeAction = false;
+        result.requestId = aid;
+        sendToIframe(Object.assign({ type: "assistant:action-result" }, result));
+      }).catch(function (e) {
+        state.activeAction = false;
+        sendToIframe({ type: "assistant:action-result", requestId: aid, ok: false, summary: (plan && plan.summary) || "اقدام", error: e && e.message ? e.message : "اقدام ناموفق بود." });
+      });
+      return;
+    }
+    if (type === "assistant:action-undo") {
+      var uid = typeof ev.data.requestId === "string" ? ev.data.requestId : "";
+      var undoId = typeof ev.data.undoId === "string" ? ev.data.undoId : "";
+      var idx = -1;
+      for (var ui = 0; ui < state.undos.length; ui++) if (state.undos[ui].id === undoId) idx = ui;
+      if (idx === -1) {
+        sendToIframe({ type: "assistant:undo-result", requestId: uid, ok: false, error: "اقدام قابل بازگردانی پیدا نشد." });
+        return;
+      }
+      var entry = state.undos[idx];
+      Promise.resolve().then(function () { return entry.run(); }).then(function () {
+        sendToIframe({ type: "assistant:undo-result", requestId: uid, ok: true });
+      }).catch(function (e) {
+        sendToIframe({ type: "assistant:undo-result", requestId: uid, ok: false, error: e && e.message ? e.message : "بازگردانی ناموفق بود." });
+      });
+      return;
+    }
+  });
+
+  function applyConfig(opts) {
+    if (!opts || typeof opts !== "object") return;
+    if (opts.__open) { if (state.loaded) setOpen(true); else state.pendingOpen = true; return; }
+    if (opts.__close) { state.pendingOpen = false; if (state.loaded) setOpen(false); return; }
+    if (opts.tenantId) state.tenantId = String(opts.tenantId);
+    if (opts.accentColor) state.accentColor = safeColor(opts.accentColor);
+    if (opts.position === "left" || opts.position === "right") state.position = opts.position;
+    if (typeof opts.bubbleText === "string") state.bubbleText = opts.bubbleText.slice(0, 80);
+    if (typeof opts.logoUrl === "string") state.logoUrl = opts.logoUrl;
+    if (typeof opts.autoOpen === "boolean" && opts.autoOpen) setTimeout(function () { setOpen(true); }, 300);
+    build();
+  }
+
+  function init(opts) {
+    if (state.loaded) {
+      if (opts && opts.tenantId && opts.tenantId !== state.tenantId) return;
+      if (opts && opts.bubbleText && state.launcher) state.launcher.querySelector(".txt").textContent = String(opts.bubbleText).slice(0, 80);
+      if (opts && opts.autoOpen) setOpen(true);
+      return;
+    }
+    applyConfig(opts);
+  }
+
+  var api = {
+    __loaded: true,
+    __version: VERSION,
+    __ready: true,
+    _q: [],
+    _init: applyConfig,
+    _open: function () { setOpen(true); },
+    _close: function () { setOpen(false); },
+    init: init,
+    open: function () { setOpen(true); },
+    close: function () { setOpen(false); },
+    version: VERSION,
+  };
+  w.AIReceptionist = api;
+  if (!w.BotlerWidget) w.BotlerWidget = api;
+  try {
+    (preQueue || []).forEach(function (item) { applyConfig(item); });
+  } catch (e) {}
+})(window, document);

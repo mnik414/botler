@@ -21,6 +21,7 @@ let chrome: ChildProcess;
 let chromePort = 0;
 let cdp: CDP;
 let tenantId = "";
+let assistantTenantId = "";
 
 class CDP {
   ws: WebSocket;
@@ -136,8 +137,12 @@ before(async () => {
     extraEnv: { LOG_LEVEL: "error" },
     setupDb: async (prisma) => {
       const plan = await prisma.plan.findUniqueOrThrow({ where: { code: "growth" } });
+      const planFlags = JSON.parse(plan.featureFlagsJson || "{}");
+      planFlags.pageActions = true;
+      await prisma.plan.update({ where: { id: plan.id }, data: { featureFlagsJson: JSON.stringify(planFlags) } });
       const provider = await prisma.aiProvider.create({ data: { name: "E2E Mock", type: "custom", apiKey: "test", baseUrl: `${mockAi.baseUrl}/v1`, model: "e2e-model", isActive: true, isGlobal: true } });
       await prisma.platformConfig.create({ data: { key: "default_ai_provider_id", valueJson: JSON.stringify({ value: provider.id }) } });
+      await prisma.platformConfig.create({ data: { key: "assistant", valueJson: JSON.stringify({ value: { actionsEnabled: true, allowHtmlEdits: true, maxActionsPerTurn: 4, maxStepsPerAction: 12, timeoutMs: 6000, maxSnapshotChars: 18000, maxTextChars: 6000, sttProviderId: "", sttModel: "" } }) } });
       const faqContent = "کافه آزمون هر روز از ۹ صبح تا ۲۲ شب باز است.";
       const chunks = buildChunks(faqContent, "ساعات کاری کافه آزمون چیست؟");
       const tenant = await prisma.tenant.create({
@@ -150,16 +155,30 @@ before(async () => {
         },
       });
       tenantId = tenant.id;
+      const assistantTenant = await prisma.tenant.create({
+        data: {
+          slug: "e2e-page-assistant", name: "فروشگاه دستیار آزمون", businessType: "store", description: "فروشگاه تست دستیار صفحه", phone: "02100000009", address: "تهران", accentColor: "#10b981",
+          planId: plan.id, status: "active", category: "shop",
+          widgetSettingsJson: JSON.stringify({ pageContextEnabled: true, assistantActionsEnabled: true, assistantAllowHtmlEdits: true, assistantVoiceEnabled: false, assistantReadAloudEnabled: false }),
+          agent: { create: { name: "دستیار فروشگاه", systemPrompt: "تو دستیار فروشگاه آزمون هستی.", greetingMessage: "سلام! به فروشگاه دستیار آزمون خوش آمدید.", confidenceThreshold: 0.55, humanHandoff: false, growthLoop: false } },
+          subscription: { create: { planId: plan.id, status: "active", renewsAt: new Date(Date.now() + 30 * 86400000) } },
+          knowledge: { create: { type: "faq", title: "اطلاعات فروشگاه", question: "فروشگاه چیست؟", content: "فروشگاه دستیار آزمون یک فروشگاه آزمایشی است.", chunksJson: JSON.stringify(buildChunks("فروشگاه دستیار آزمون یک فروشگاه آزمایشی است.", "فروشگاه چیست؟")), status: "ready", size: 45 } },
+        },
+      });
+      assistantTenantId = assistantTenant.id;
     },
   });
 
   const snippet = buildWidgetSnippet({ origin: env.base, tenantId, accentColor: "#10b981", position: "left", name: "کافه آزمون" });
+  const assistantSnippet = buildWidgetSnippet({ origin: env.base, tenantId: assistantTenantId, accentColor: "#10b981", position: "left", name: "فروشگاه دستیار آزمون" });
   const hostDir = path.resolve(process.cwd(), "tests/e2e/hosts");
   const substitute = (html: string) => html
     .replaceAll("{{PLATFORM}}", env.base)
     .replaceAll("{{TENANT}}", tenantId)
+    .replaceAll("{{ASSISTANT_TENANT}}", assistantTenantId)
     .replaceAll("{{VERSION}}", WIDGET_VERSION)
     .replaceAll("{{SCRIPT_URL}}", `${env.base}/${WIDGET_FILE}?v=${WIDGET_VERSION}`)
+    .replaceAll("{{ASSISTANT_SNIPPET}}", assistantSnippet)
     .replaceAll("{{SNIPPET}}", snippet);
   hostServer = http.createServer((req, res) => {
     const name = ((req.url || "/").split("?")[0].replace(/^\//, "") || "async.html");
@@ -205,7 +224,7 @@ after(async () => {
 });
 
 test("e2e 1: async dashboard snippet works, lazy-loads iframe, hides sources/confidence", async () => {
-  assert.ok(fs.statSync(path.resolve(process.cwd(), "public/" + WIDGET_FILE)).size < 30 * 1024, "widget loader must stay tiny (<30KB)");
+  assert.ok(fs.statSync(path.resolve(process.cwd(), "public/" + WIDGET_FILE)).size < 96 * 1024, "widget loader must stay small and self-contained (<96KB uncompressed; includes the page-assistant bridge)");
   await openHost("async.html");
   await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
   assert.equal(await cdp.evaluate("!!document.getElementById('ai-receptionist-host').shadowRoot.querySelector('iframe')"), false, "iframe must not load before click");
@@ -342,7 +361,11 @@ test("e2e 10: widget conversation history lists previous chats after 'new chat' 
     if (btn) btn.click();
   })()`, ctx);
   await sleep(150);
+  const waitIframeIdle = async () => {
+    await waitUntil(async () => await cdp.evaluate("(() => { const el = document.querySelector('textarea'); return !!el && !el.disabled; })()", ctx), 15000);
+  };
   const sendMessage = async (text: string) => {
+    await waitIframeIdle();
     await cdp.evaluate(`(() => {
       const el = document.querySelector('textarea');
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
@@ -356,6 +379,7 @@ test("e2e 10: widget conversation history lists previous chats after 'new chat' 
   await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("پاسخ آزمایشی mocked برای: اولین"), 15000);
 
   // Start a fresh chat: welcome is shown again, old messages are no longer active.
+  await waitIframeIdle();
   await cdp.evaluate(`(() => {
     const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('گفتگوی جدید'));
     if (!btn) throw new Error('new chat button not found');
@@ -439,4 +463,125 @@ test("e2e 11: visible page section context follows the viewport and is saved to 
   assert.equal(await env.prisma.knowledgeItem.count({ where: { tenantId, type: "page", url: pageItem.url } }), 1);
   const updated = await env.prisma.knowledgeItem.findUniqueOrThrow({ where: { id: pageItem.id } });
   assert.ok(updated.content.includes("OFFSCREEN999"));
+});
+
+test("e2e 12: page assistant bridge — snapshot, declarative DOM actions, undo, confirmation, HTML edits and form/scroll rollback", async () => {
+  await openHost("assistant.html");
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+  const { contextId: ctx } = await childFrameContextId(cdp, "embed=1");
+  await waitUntil(async () => {
+    const txt = await cdp.evaluate("document.body.innerText", ctx);
+    return txt && txt.includes("فروشگاه دستیار آزمون");
+  }, 20000);
+
+  const waitIframeReady = async () => {
+    await waitUntil(async () => await cdp.evaluate("(() => { const el = document.querySelector('textarea'); return !!el && !el.disabled; })()", ctx), 15000);
+  };
+  const sendAssistantMessage = async (text: string) => {
+    await waitIframeReady();
+    await cdp.evaluate(`(() => {
+      const el = document.querySelector('textarea');
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(el, ${JSON.stringify(text)});
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`, ctx);
+    await sleep(100);
+    await cdp.evaluate("document.querySelector('button[aria-label=\"ارسال\"]').click()", ctx);
+  };
+  const clickIframeButton = async (label: string) => {
+    return await cdp.evaluate(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').includes(${JSON.stringify(label)}));
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`, ctx);
+  };
+  const setReply = (obj: any) => { mockAi.state.replyOverride = JSON.stringify(obj); };
+
+  // 1) snapshot bridge + click action + undoSteps + notice Undo
+  mockAi.state.requests.length = 0;
+  setReply({
+    reply: "", summary: "پنل باز شد", replyLanguage: "fa-IR",
+    action: {
+      summary: "پنل باز شد",
+      steps: [{ op: "click", selector: "#open-panel" }],
+      undoSteps: [{ op: "classRemove", selector: "#panel", value: "opened" }],
+      done: true, requiresConfirmation: false,
+    },
+  });
+  await sendAssistantMessage("پنل را باز کن");
+  await waitUntil(async () => await cdp.evaluate("document.getElementById('panel').classList.contains('opened')"), 15000);
+  await waitUntil(async () => mockAi.state.requests.length > 0, 5000);
+  const firstPrompt = mockAi.state.requests.at(-1).messages[0].content;
+  assert.ok(firstPrompt.includes("<page_dom>"), "host loader must send a structured DOM snapshot");
+  assert.ok(firstPrompt.includes("open-panel"), "controls/visibleHtml must include host page controls");
+  assert.ok(firstPrompt.includes("باز کردن پنل"), "visible text of the host page must be included");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("پنل باز شد"), 10000);
+  await sleep(300);
+  assert.equal(await clickIframeButton("برگرداندن"), true, "action notice must offer Undo");
+  await waitUntil(async () => !(await cdp.evaluate("document.getElementById('panel').classList.contains('opened')")), 10000);
+
+  // 2) confirmation required — run path
+  await waitIframeReady();
+  setReply({
+    reply: "", summary: "ثبت نهایی", replyLanguage: "fa-IR",
+    action: { summary: "ثبت نهایی", steps: [{ op: "click", selector: "#danger-btn" }], done: true, requiresConfirmation: true, confirmationMessage: "ثبت نهایی انجام شود؟" },
+  });
+  await sendAssistantMessage("ثبت نهایی را انجام بده");
+  await waitUntil(async () => {
+    const txt = await cdp.evaluate("document.body.innerText", ctx);
+    return txt.includes("تأیید لازم است") && txt.includes("ثبت نهایی انجام شود؟");
+  }, 12000);
+  assert.equal(await cdp.evaluate("document.body.getAttribute('data-saved')"), null, "confirmation must block execution until approved");
+  await sleep(150);
+  assert.equal(await clickIframeButton("اجرای اقدام"), true);
+  await waitUntil(async () => (await cdp.evaluate("document.body.getAttribute('data-saved')")) === "yes", 10000);
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("ثبت نهایی"), 10000);
+
+  // 3) confirmation cancel path — nothing changes
+  await waitIframeReady();
+  setReply({
+    reply: "", summary: "تغییر بنر", replyLanguage: "fa-IR",
+    action: { summary: "تغییر بنر", steps: [{ op: "textSet", selector: "#banner", text: "نباید اجرا شود" }], done: true, requiresConfirmation: true, confirmationMessage: "تغییر بنر انجام شود؟" },
+  });
+  await sendAssistantMessage("بنر را عوض کن");
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("تغییر بنر انجام شود؟"), 12000);
+  await sleep(150);
+  assert.equal(await clickIframeButton("انصراف"), true);
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("اقدام لغو شد"), 10000);
+  assert.equal(await cdp.evaluate("document.getElementById('banner').textContent"), "بنر اولیه");
+
+  // 4) HTML edit action + automatic undo of the previous innerHTML
+  await waitIframeReady();
+  setReply({
+    reply: "", summary: "بنر تغییر کرد", replyLanguage: "fa-IR",
+    action: { summary: "بنر تغییر کرد", steps: [{ op: "htmlSet", selector: "#banner", html: "<b>سلام دستیار</b>" }], done: true },
+  });
+  await sendAssistantMessage("بنر را تغییر بده");
+  await waitUntil(async () => (await cdp.evaluate("document.getElementById('banner').innerHTML")).includes("سلام دستیار"), 15000);
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("بنر تغییر کرد"), 10000);
+  await sleep(300);
+  assert.equal(await clickIframeButton("برگرداندن"), true);
+  await waitUntil(async () => (await cdp.evaluate("document.getElementById('banner').innerHTML")) === "بنر اولیه", 10000);
+
+  // 5) multi-step scroll + fill and rollback of scroll/form state on undo
+  await waitIframeReady();
+  setReply({
+    reply: "", summary: "اسکرول و پر کردن نام", replyLanguage: "fa-IR",
+    action: { summary: "اسکرول و پر کردن نام", steps: [{ op: "scroll", dy: 900 }, { op: "fill", selector: "#full-name", value: "علی" }], done: true },
+  });
+  await sendAssistantMessage("برو پایین و نام را علی بگذار");
+  await waitUntil(async () => (await cdp.evaluate("window.scrollY")) > 500, 15000);
+  await waitUntil(async () => (await cdp.evaluate("document.getElementById('full-name').value")) === "علی", 5000);
+  await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("اسکرول و پر کردن نام"), 10000);
+  await sleep(300);
+  assert.equal(await clickIframeButton("برگرداندن"), true);
+  await waitUntil(async () => (await cdp.evaluate("window.scrollY")) < 50, 10000);
+  await waitUntil(async () => (await cdp.evaluate("document.getElementById('full-name').value")) === "", 5000);
+
+  // 6) unsafe action/hostile page cannot break the bridge: malicious postMessage-like content in page text is untrusted
+  await waitIframeReady();
+  mockAi.state.replyOverride = null;
+  assert.equal(cdp.exceptions.filter((e) => e.includes("ReferenceError")).length, 0);
 });

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { runReceptionist, detectBooking, normalizePhone } from "@/lib/ai-engine";
+import { runPageAssistant } from "@/lib/page-assistant";
+import { assistantPolicyActive, resolveAssistantPolicy } from "@/lib/assistant-policy";
+import { sanitizeDomSnapshot, sanitizeStepResults, type AssistantPolicy } from "@/lib/assistant-protocol";
 import { getFaqAnswer, resolveFlowOption } from "@/lib/chat-flows";
 import { parseChatActions, parseFlowState } from "@/lib/flow-definition";
 import { checkQuota, reserveMessages, reserveConversations, releaseMessages, releaseConversations, recordUsage } from "@/lib/quota";
@@ -40,16 +43,25 @@ export async function POST(req: Request) {
     const ipLimit = await rateLimit(`chat-ip:${ip}`, settings.limits.chatPerIpPerMin, 60_000);
     if (!ipLimit.ok) return tooManyRequests(ipLimit.retryAfterSec);
 
-    const body = await parseJsonLimited<any>(req, 32 * 1024);
+    const body = await parseJsonLimited<any>(req, 128 * 1024);
     const tenantId = typeof body.tenantId === "string" ? body.tenantId : "";
     const message = typeof body.message === "string" ? body.message : "";
     const rawAction = body.action && typeof body.action === "object" && !Array.isArray(body.action) ? body.action : null;
     const actionKind = rawAction && typeof rawAction.kind === "string" ? rawAction.kind : "";
     const hasAction = ["faq", "flow_option", "handoff"].includes(actionKind);
-    if (!tenantId || (!hasAction && !message.trim())) {
+    const rawAssistant = body.assistant && typeof body.assistant === "object" && !Array.isArray(body.assistant)
+      ? (body.assistant as Record<string, unknown>)
+      : null;
+    const rawContinuation = rawAssistant && rawAssistant.continuation && typeof rawAssistant.continuation === "object" && !Array.isArray(rawAssistant.continuation)
+      ? (rawAssistant.continuation as Record<string, unknown>)
+      : null;
+    const isContinuation = !!rawContinuation;
+    const rawCommit = body.commit && typeof body.commit === "object" && !Array.isArray(body.commit) ? (body.commit as Record<string, unknown>) : null;
+    const isCommit = !!rawCommit;
+    if (!tenantId || (!hasAction && !isCommit && !isContinuation && !message.trim())) {
       return NextResponse.json({ error: "tenantId و متن پیام الزامی است" }, { status: 400 });
     }
-    if (message.length > settings.limits.maxMessageLen) {
+    if (!isCommit && message.length > settings.limits.maxMessageLen) {
       return NextResponse.json({ error: `متن پیام حداکثر ${settings.limits.maxMessageLen} کاراکتر است` }, { status: 400 });
     }
 
@@ -86,6 +98,26 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "کانال ویجت/وب‌سایت برای این منشی غیرفعال است", code: "CHANNEL_DISABLED" }, { status: 403 });
     }
     const widgetSettings = parseWidgetSettings(tenant.widgetSettingsJson);
+    const entitlements = await getTenantEntitlements(tenantId).catch(() => null);
+    const planFlags = entitlements?.featureFlags || {};
+    const assistantPolicy: AssistantPolicy = resolveAssistantPolicy({
+      platform: settings,
+      planFlags,
+      voiceMinutesLimit: typeof entitlements?.voiceMinutes === "number" ? entitlements.voiceMinutes : -1,
+      widgetSettings,
+    });
+    const wantsAssistant = !!rawAssistant && assistantPolicyActive(assistantPolicy);
+    if (isContinuation && !wantsAssistant) {
+      return NextResponse.json({ error: "دستیار صفحه برای این کسب‌وکار فعال نیست یا ادامه اقدام مجاز نیست.", code: "ASSISTANT_DISABLED" }, { status: 403 });
+    }
+    const assistantContinuation = wantsAssistant && isContinuation;
+    const assistantVoiceMode = wantsAssistant && rawAssistant?.voiceMode === true;
+    const assistantSnapshot = wantsAssistant && rawAssistant?.snapshot
+      ? sanitizeDomSnapshot(rawAssistant.snapshot, assistantPolicy.maxSnapshotChars)
+      : null;
+    const previousSteps = assistantContinuation
+      ? sanitizeStepResults(rawContinuation?.previousSteps, assistantPolicy.maxActionsPerTurn)
+      : [];
 
     // Resolve existing conversation (requires matching secret trackToken).
     let convo = body.conversationId
@@ -110,9 +142,39 @@ export async function POST(req: Request) {
         convo = { ...convo, visitorId };
       }
     }
+    // Finalize an action turn without another AI call: the widget commits the
+    // human-readable result after executing/rolling back/cancelling the plan.
+    if (isCommit) {
+      if (!convo) return NextResponse.json({ error: "گفتگو یافت نشد", code: "INVALID_CONVERSATION" }, { status: 404 });
+      const assistantText = String(rawCommit?.assistantText ?? "").trim().slice(0, 4000) || "انجام شد.";
+      const committed = await db.message.create({
+        data: { conversationId: convo.id, role: "assistant", content: assistantText, clientIp: ip },
+        select: { id: true },
+      });
+      await db.conversation.update({
+        where: { id: convo.id },
+        data: { messageCount: { increment: 1 }, updatedAt: new Date() },
+      });
+      return NextResponse.json({
+        conversationId: convo.id,
+        trackToken: convo.trackToken,
+        reply: assistantText,
+        handoff: convo.status === "handoff",
+        actions: [],
+        lead: { detected: false, saved: false },
+        growth: { isBusinessOwner: false, score: 0, signals: [] },
+        leadCaptured: false,
+        bookingCreated: null,
+        committed: true,
+        messageId: committed.id,
+      });
+    }
+    if (assistantContinuation && !convo) {
+      return NextResponse.json({ error: "برای ادامه اقدام، گفتگوی معتبر لازم است", code: "INVALID_CONVERSATION" }, { status: 404 });
+    }
     const isNewConversation = !convo;
 
-    const clientKey = typeof body.clientMessageId === "string" && body.clientMessageId.length > 0 && body.clientMessageId.length <= 100
+    const clientKey = !assistantContinuation && typeof body.clientMessageId === "string" && body.clientMessageId.length > 0 && body.clientMessageId.length <= 100
       ? body.clientMessageId
       : null;
 
@@ -215,12 +277,32 @@ export async function POST(req: Request) {
       }
       reservedConv = true;
     }
-    const msgReserve = await reserveMessages(tenantId, 1);
-    if (!msgReserve.ok) {
-      if (reservedConv) { await releaseConversations(tenantId, 1); reservedConv = false; }
-      return NextResponse.json({ error: msgReserve.reason, code: msgReserve.code }, { status: 429 });
+    if (!assistantContinuation) {
+      const msgReserve = await reserveMessages(tenantId, 1);
+      if (!msgReserve.ok) {
+        if (reservedConv) { await releaseConversations(tenantId, 1); reservedConv = false; }
+        return NextResponse.json({ error: msgReserve.reason, code: msgReserve.code }, { status: 429 });
+      }
+      reservedMsg = true;
     }
-    reservedMsg = true;
+
+    // Continuations reuse the original user message (no duplicate Message row
+    // and no second message-quota charge; tokens are still metered).
+    let lastUserMessageId: string | null = null;
+    let continuationQuestion = "";
+    if (assistantContinuation && convo) {
+      const lastUser = await db.message.findFirst({
+        where: { conversationId: convo.id, role: "user" },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, content: true },
+      });
+      if (!lastUser) {
+        if (reservedConv) { await releaseConversations(tenantId, 1); reservedConv = false; }
+        return NextResponse.json({ error: "پیامی برای ادامه این اقدام یافت نشد" }, { status: 400 });
+      }
+      lastUserMessageId = lastUser.id;
+      continuationQuestion = lastUser.content;
+    }
 
     // Server-owned history (never trust client-supplied history).
     let history: { role: any; content: string; createdAt?: string }[] = [];
@@ -236,11 +318,12 @@ export async function POST(req: Request) {
         content: m.content,
         createdAt: m.createdAt.toISOString(),
       }));
+      if (assistantContinuation && history.length && history[history.length - 1].role === "user") {
+        history = history.slice(0, -1);
+      }
     }
 
     // Plan feature flags gate real capabilities (human handoff, leads, bookings).
-    const entitlements = await getTenantEntitlements(tenantId).catch(() => null);
-    const planFlags = entitlements?.featureFlags || {};
     const humanHandoffAllowed = planFlags.humanHandoff !== false;
     const leadsAllowed = planFlags.leadCapture !== false;
     const bookingsAllowed = planFlags.bookings !== false;
@@ -385,41 +468,65 @@ export async function POST(req: Request) {
       }
     }
 
-    let result;
+    const userMessage = assistantContinuation ? continuationQuestion : message;
+    const agentInput = {
+      systemPrompt: tenant.agent.systemPrompt,
+      temperature: tenant.agent.temperature,
+      confidenceThreshold: tenant.agent.confidenceThreshold,
+      humanHandoff: tenant.agent.humanHandoff && humanHandoffAllowed,
+      growthLoop: tenant.agent.growthLoop,
+      name: tenant.agent.name,
+      model: tenant.agent.model,
+      modelOverride: tenant.agent.modelOverride,
+      aiProviderId: tenant.agent.aiProviderId,
+      captureLeads: tenant.agent.captureLeads !== false && leadsAllowed,
+      greetingMessage: tenant.agent.greetingMessage,
+    };
+    const businessProfile = {
+      phone: tenant.phone,
+      address: tenant.address,
+      hours: tenant.hours,
+      website: tenant.website,
+      instagram: tenant.instagram,
+      whatsapp: tenant.whatsapp,
+    };
+    const flowContext = convo ? parseFlowState(convo.flowStateJson).selections || [] : [];
+    const pageContextForAi = pageContext
+      ? { ...pageContext, sourceId: pageContextSource?.id, sourceTitle: pageContextSource?.title }
+      : undefined;
+    let result: any;
     try {
-      result = await runReceptionist({
-        tenantId,
-        agent: {
-          systemPrompt: tenant.agent.systemPrompt,
-          temperature: tenant.agent.temperature,
-          confidenceThreshold: tenant.agent.confidenceThreshold,
-          humanHandoff: tenant.agent.humanHandoff && humanHandoffAllowed,
-          growthLoop: tenant.agent.growthLoop,
-          name: tenant.agent.name,
-          model: tenant.agent.model,
-          modelOverride: tenant.agent.modelOverride,
-          aiProviderId: tenant.agent.aiProviderId,
-          captureLeads: tenant.agent.captureLeads !== false && leadsAllowed,
-          greetingMessage: tenant.agent.greetingMessage,
-        },
-        businessName: tenant.name,
-        businessType: tenant.businessType,
-        businessProfile: {
-          phone: tenant.phone,
-          address: tenant.address,
-          hours: tenant.hours,
-          website: tenant.website,
-          instagram: tenant.instagram,
-          whatsapp: tenant.whatsapp,
-        },
-        history,
-        userMessage: message,
-        conversationId: convo?.id,
-        flowContext: convo ? parseFlowState(convo.flowStateJson).selections || [] : [],
-        pageContext: pageContext
-          ? { ...pageContext, sourceId: pageContextSource?.id, sourceTitle: pageContextSource?.title }
-          : undefined,
-      });
+      result = wantsAssistant
+        ? await runPageAssistant({
+            tenantId,
+            agent: agentInput,
+            businessName: tenant.name,
+            businessType: tenant.businessType,
+            businessProfile,
+            history,
+            userMessage,
+            conversationId: convo?.id,
+            flowContext,
+            pageContext: pageContextForAi,
+            snapshot: assistantSnapshot,
+            previousSteps,
+            continuation: assistantContinuation,
+            voiceMode: assistantVoiceMode,
+            locale: typeof tenant.language === "string" ? tenant.language : "fa",
+            policy: assistantPolicy,
+          })
+        : await runReceptionist({
+            tenantId,
+            agent: agentInput,
+            businessName: tenant.name,
+            businessType: tenant.businessType,
+            businessProfile,
+            history,
+            userMessage,
+            conversationId: convo?.id,
+            flowContext,
+            pageContext: pageContextForAi,
+          });
     } catch (e: any) {
       const code = e instanceof LLMError ? e.code : "AI_UNAVAILABLE";
       const notConfigured = code === "AI_NOT_CONFIGURED";
@@ -464,25 +571,37 @@ export async function POST(req: Request) {
       });
     }
 
-    await db.message.create({
-      data: { conversationId: convo!.id, role: "user", content: message.slice(0, settings.limits.maxMessageLen), clientKey, clientIp: ip },
-    });
-    await db.message.create({
-      data: {
-        conversationId: convo!.id,
-        role: "assistant",
-        content: result.reply,
-        confidence: result.confidence,
-        tokens: result.tokens,
-        sourcesJson: JSON.stringify(result.sources.map((s) => ({ id: s.id, title: s.title }))),
-        handoff: result.handoff,
-        clientIp: ip,
-      },
-    });
+    if (!assistantContinuation) {
+      await db.message.create({
+        data: { conversationId: convo!.id, role: "user", content: message.slice(0, settings.limits.maxMessageLen), clientKey, clientIp: ip },
+      });
+    }
+    const assistantAction = wantsAssistant && result.action ? result.action : null;
+    const isActionTurn = !!assistantAction;
+    const finalSummary = wantsAssistant && typeof result.summary === "string" ? result.summary : "";
+    const replyLanguage = wantsAssistant && typeof result.replyLanguage === "string" ? result.replyLanguage : "";
+    let finalReply = result.reply;
+    if (!isActionTurn) {
+      const content = String(result.reply || "").trim() || finalSummary || "انجام شد.";
+      await db.message.create({
+        data: {
+          conversationId: convo!.id,
+          role: "assistant",
+          content,
+          confidence: result.confidence,
+          tokens: result.tokens,
+          sourcesJson: JSON.stringify(result.sources.map((s: any) => ({ id: s.id, title: s.title }))),
+          handoff: result.handoff,
+          clientIp: ip,
+        },
+      });
+      finalReply = content;
+    }
 
-    // Side effects only for genuine answered turns (never for injection/off-topic/failures).
+    // Side effects only for genuine answered turns (never for injection/off-topic/failures,
+    // continuations, or page-action turns).
     // The profile/contact guard is a genuine answer, so a phone/email given there must still be captured.
-    const allowSideEffects = !result.guard || result.guard === "profile";
+    const allowSideEffects = !assistantContinuation && !isActionTurn && (!result.guard || result.guard === "profile");
     let leadSaved = false;
     let leadPhone = "";
     if (allowSideEffects && leadsAllowed && tenant.agent.captureLeads !== false && result.lead.detected) {
@@ -576,7 +695,11 @@ export async function POST(req: Request) {
     }
 
     await recordUsage(tenantId, { tokens: result.tokens, feature: "chat", model: result.model || "unknown" });
-    await db.conversation.update({ where: { id: convo!.id }, data: { messageCount: { increment: 2 }, updatedAt: new Date() } });
+    const savedMessages = (assistantContinuation ? 0 : 1) + (isActionTurn ? 0 : 1);
+    await db.conversation.update({
+      where: { id: convo!.id },
+      data: { ...(savedMessages > 0 ? { messageCount: { increment: savedMessages } } : {}), updatedAt: new Date() },
+    });
 
     reservedMsg = false;
     reservedConv = false;
@@ -584,11 +707,19 @@ export async function POST(req: Request) {
     return NextResponse.json({
       conversationId: convo!.id,
       trackToken: convo!.trackToken,
-      reply: result.reply,
+      reply: finalReply,
       handoff: result.handoff,
+      ...(wantsAssistant
+        ? {
+            summary: finalSummary,
+            replyLanguage,
+            assistantAction,
+            assistantPolicy,
+          }
+        : {}),
       ...(widgetSettings.showConfidence ? { confidence: result.confidence } : {}),
       ...(widgetSettings.showSources
-        ? { sources: result.sources.map((s) => ({ id: s.id, title: s.title, snippet: "", score: s.score })) }
+        ? { sources: result.sources.map((s: any) => ({ id: s.id, title: s.title, snippet: "", score: s.score })) }
         : {}),
       lead: { detected: result.lead.detected, saved: leadSaved },
       growth: result.growth,

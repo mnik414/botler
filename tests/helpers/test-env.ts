@@ -17,6 +17,9 @@ export interface MockAiState {
   replyOverride: string | null;
   failSend: boolean;
   setWebhookCalls: any[];
+  sttCalls: any[];
+  sttReplyText: string | null;
+  failStt: boolean;
 }
 
 export interface MockAi {
@@ -27,7 +30,7 @@ export interface MockAi {
 }
 
 export async function startMockAi(): Promise<MockAi> {
-  const state: MockAiState = { requests: [], embeddings: [], sendCalls: [], failChat: false, replyOverride: null, failSend: false, setWebhookCalls: [] };
+  const state: MockAiState = { requests: [], embeddings: [], sendCalls: [], failChat: false, replyOverride: null, failSend: false, setWebhookCalls: [], sttCalls: [], sttReplyText: null, failStt: false };
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -37,6 +40,11 @@ export async function startMockAi(): Promise<MockAi> {
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(obj));
       };
+      if (url.endsWith("/audio/transcriptions")) {
+        state.sttCalls.push({ bytes: body.length });
+        if (state.failStt) return send(500, { error: { message: "mock stt down" } });
+        return send(200, { text: state.sttReplyText ?? "سلام این یک پیام صوتی آزمایشی است" });
+      }
       let parsed: any = {};
       try { parsed = body ? JSON.parse(body) : {}; } catch {}
       if (url.endsWith("/chat/completions")) {
