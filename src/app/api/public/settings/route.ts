@@ -19,6 +19,7 @@ export async function GET() {
       paymentInstructions: settings.paymentInstructions,
       receiptMaxSizeMb: settings.receiptMaxSizeMb,
       invoiceExpiryHours: settings.invoiceExpiryHours,
+      taxRate: settings.taxRate,
       primaryCard: primaryCard ? {
         cardNumber: primaryCard.cardNumber,
         holderName: primaryCard.holderName,

@@ -57,7 +57,7 @@ export function AdminOverview() {
           description="درآمد روزانه به تومان"
           className="lg:col-span-2"
         >
-          <div className="h-64 w-full">
+          <div dir="ltr" className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart role="img" aria-label="نمودار روند درآمد ۳۰ روز اخیر" data={trendData} margin={{ top: 6, right: 6, left: 6, bottom: 0 }}>
                 <defs>
@@ -70,7 +70,7 @@ export function AdminOverview() {
                 <XAxis dataKey="label" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} interval={4} />
                 <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={48} tickFormatter={(v) => formatCompact(v)} />
                 <Tooltip
-                  contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid var(--border)" }}
+                  contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", direction: "rtl" }}
                   formatter={(v: any) => [formatToman(v), "درآمد"]}
                   labelFormatter={(l) => "تاریخ: " + l}
                 />
@@ -81,7 +81,7 @@ export function AdminOverview() {
         </SectionCard>
 
         <SectionCard title="توزیع پلن‌ها" description="تعداد کسب‌وکار به تفکیک تعرفه">
-          <div className="h-48 w-full">
+          <div dir="ltr" className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart role="img" aria-label="نمودار توزیع پلن‌ها">
                 <Pie data={planData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={45} outerRadius={70} paddingAngle={2}>
@@ -89,7 +89,7 @@ export function AdminOverview() {
                     <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} aria-label={`${p.name}: ${formatNumber(p.value)}`} />
                   ))}
                 </Pie>
-                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v: any, n: any) => [formatNumber(v) + " کسب‌وکار", n]} />
+                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, direction: "rtl" }} formatter={(v: any, n: any) => [formatNumber(v) + " کسب‌وکار", n]} />
               </PieChart>
             </ResponsiveContainer>
           </div>
@@ -112,13 +112,25 @@ export function AdminOverview() {
         title="مصرف توکن به تفکیک کسب‌وکار"
         description="برترین کسب‌وکارها بر اساس مصرف توکن هوش مصنوعی"
       >
-        <div className="h-64 w-full">
+        {/* Recharts needs LTR layout geometry; Persian labels stay readable via bidi. */}
+        <div dir="ltr" className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart role="img" aria-label="نمودار مصرف توکن کسب‌وکارها" data={tokenData} layout="vertical" margin={{ top: 0, right: 12, left: 0, bottom: 0 }}>
+            <BarChart role="img" aria-label="نمودار مصرف توکن کسب‌وکارها" data={tokenData} layout="vertical" margin={{ top: 0, right: 12, left: 6, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.6} horizontal={false} />
               <XAxis type="number" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => formatCompact(v)} />
-              <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={110} />
-              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid var(--border)" }} formatter={(v: any) => [formatNumber(v) + " توکن", "مصرف"]} />
+              <YAxis
+                type="category"
+                dataKey="name"
+                tick={{ fontSize: 11 }}
+                tickLine={false}
+                axisLine={false}
+                width={120}
+                tickFormatter={(v: any) => {
+                  const s = String(v || "");
+                  return s.length > 18 ? `${s.slice(0, 17)}…` : s;
+                }}
+              />
+              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", direction: "rtl" }} formatter={(v: any) => [formatNumber(v) + " توکن", "مصرف"]} />
               <Bar dataKey="tokens" radius={[0, 6, 6, 0]} fill="#14b8a6" barSize={18} />
             </BarChart>
           </ResponsiveContainer>

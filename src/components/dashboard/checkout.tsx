@@ -2,7 +2,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { api, csrfHeader } from "@/lib/api-client";
-import { formatCurrencyAmount, formatPlanLimit } from "@/lib/plans";
+import { formatCurrencyAmount, formatPlanLimit, invoiceTaxPercent } from "@/lib/plans";
 import { formatCardNumberFa, formatIbanFa } from "@/lib/payment-cards";
 import { formatDate, toFa, toEn } from "@/lib/format";
 import { BotlerLogo } from "@/components/brand/botler-logo";
@@ -26,7 +26,7 @@ interface InvoiceDetail {
   events: any[];
   paymentInstructions: string;
   paymentCard: { id: string; cardNumber: string; holderName: string; bankName: string; iban: string; note: string } | null;
-  settings: { currency: string; receiptMaxSizeMb: number; invoiceExpiryHours: number };
+  settings: { currency: string; receiptMaxSizeMb: number; invoiceExpiryHours: number; taxRate?: number };
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
@@ -201,6 +201,7 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
   const inv = detail.invoice;
   const snap = detail.planSnapshot;
   const currency = detail.settings.currency;
+  const taxPercent = invoiceTaxPercent(inv.subtotal || 0, inv.tax || 0);
   const st = STATUS_LABELS[inv.status] || { label: inv.status, color: "" };
   const canUpload = ["pending_payment", "pending", "rejected"].includes(inv.status);
   const expired = inv.expiresAt && new Date(inv.expiresAt).getTime() <= Date.now() && canUpload;
@@ -297,7 +298,7 @@ export function CheckoutView({ invoiceId }: { invoiceId: string }) {
                 </div>
                 <div className="rounded-xl border bg-muted/30 p-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="text-[11px] text-muted-foreground">مبلغ دقیق قابل پرداخت (با ۹٪ مالیات)</div>
+                    <div className="text-[11px] text-muted-foreground">{taxPercent > 0 ? `مبلغ دقیق قابل پرداخت (با ${toFa(taxPercent)}٪ مالیات)` : "مبلغ دقیق قابل پرداخت"}</div>
                     <div className="text-2xl md:text-3xl font-black tracking-tight mt-1">{formatCurrencyAmount(inv.amount, currency)}</div>
                     <div className="text-[11px] text-muted-foreground mt-1">جمع جزء {formatCurrencyAmount(inv.subtotal, currency)} + مالیات {formatCurrencyAmount(inv.tax, currency)}</div>
                   </div>

@@ -22,6 +22,7 @@ export async function GET(req: Request) {
         currency: settings.currency,
         invoiceExpiryHours: settings.invoiceExpiryHours,
         receiptMaxSizeMb: settings.receiptMaxSizeMb,
+        taxRate: settings.taxRate,
       },
     });
   } catch (e) {

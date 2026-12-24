@@ -48,7 +48,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       data,
       select: { id: true, email: true, name: true, role: true, tenantId: true, emailVerifiedAt: true, twoFactorEnabled: true, deletedAt: true },
     });
-    if (body.verifyEmail === true && existing.tenantId && !existing.emailVerifiedAt) {
+    if (body.verifyEmail === true && existing.role === "business_owner" && existing.tenantId && !existing.emailVerifiedAt) {
       await applyVerifiedTrial(existing.tenantId);
     }
     await writeAudit({

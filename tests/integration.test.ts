@@ -2111,3 +2111,116 @@ test("23. Botler's own site assistant: self-heals legacy tenant, syncs complete 
   assert.ok(prompt2.includes("استارتر"));
   assert.ok(prompt2.includes(starter.priceMonthly.toLocaleString("fa-IR")), "pricing answer must use live DB price");
 });
+
+test("24. platform tax rate setting: admin-configurable, validated and applied only to new invoices", async () => {
+  assert.equal((await admin.patch("/api/admin/settings", { taxRate: -1 })).status, 400);
+  assert.equal((await admin.patch("/api/admin/settings", { taxRate: 101 })).status, 400);
+  assert.equal((await admin.patch("/api/admin/settings", { taxRate: "abc" })).status, 400);
+
+  const set125 = await admin.patch("/api/admin/settings", { taxRate: 12.5 });
+  assert.equal(set125.status, 200, set125.text);
+  assert.equal(set125.json.settings.taxRate, 12.5);
+  const paySettings = await admin.get("/api/admin/payment-cards");
+  assert.equal(paySettings.status, 200, paySettings.text);
+  assert.equal(paySettings.json.settings.taxRate, 12.5);
+  const pub = await new TestClient(env.base).get("/api/public/settings");
+  assert.equal(pub.json.taxRate, 12.5);
+
+  const t1 = await createTenantWithOwner("qa-tax-a", "کسب‌وکار مالیات ۱", { planCode: "starter" });
+  const owner1 = new TestClient(env.base);
+  assert.equal((await owner1.login(t1.email, t1.password)).status, 200);
+  const growth = await env.prisma.plan.findUniqueOrThrow({ where: { code: "growth" } });
+  const co1 = await owner1.post("/api/billing/checkout", { tenantId: t1.tenant.id, planId: growth.id });
+  assert.equal(co1.status, 200, co1.text);
+  const expectedTax125 = Math.round(growth.priceMonthly * 0.125);
+  assert.equal(co1.json.subtotal, growth.priceMonthly);
+  assert.equal(co1.json.tax, expectedTax125);
+  assert.equal(co1.json.amount, growth.priceMonthly + expectedTax125);
+
+  // Changing the rate later must not mutate an already-issued invoice.
+  const set5 = await admin.patch("/api/admin/settings", { taxRate: 5 });
+  assert.equal(set5.status, 200, set5.text);
+  const oldDetail = await owner1.get(`/api/billing/invoices/${co1.json.invoiceId}`);
+  assert.equal(oldDetail.json.invoice.tax, expectedTax125);
+  assert.equal(oldDetail.json.invoice.amount, growth.priceMonthly + expectedTax125);
+  assert.equal(oldDetail.json.settings.taxRate, 5);
+
+  const t2 = await createTenantWithOwner("qa-tax-b", "کسب‌وکار مالیات ۲", { planCode: "starter" });
+  const owner2 = new TestClient(env.base);
+  assert.equal((await owner2.login(t2.email, t2.password)).status, 200);
+  const starter = await env.prisma.plan.findUniqueOrThrow({ where: { code: "starter" } });
+  const co2 = await owner2.post("/api/billing/checkout", { tenantId: t2.tenant.id, planId: starter.id });
+  assert.equal(co2.status, 200, co2.text);
+  const expectedTax5 = Math.round(starter.priceMonthly * 0.05);
+  assert.equal(co2.json.tax, expectedTax5);
+  assert.equal(co2.json.amount, starter.priceMonthly + expectedTax5);
+
+  // Zero tax is allowed; restore the default for subsequent tests/manual use.
+  const zero = await admin.patch("/api/admin/settings", { taxRate: 0 });
+  assert.equal(zero.status, 200, zero.text);
+  assert.equal(zero.json.settings.taxRate, 0);
+  const restore = await admin.patch("/api/admin/settings", { taxRate: 9 });
+  assert.equal(restore.status, 200, restore.text);
+  assert.equal(restore.json.settings.taxRate, 9);
+});
+
+test("25. admin manually verifies business owner email without outbound mail and applies verified trial", async () => {
+  const email = `manual-verify-${Date.now()}@test.local`;
+  const signupClient = new TestClient(env.base, nextIp());
+  const signup = await signupClient.post("/api/tenants", {
+    businessType: "store", name: "کسب‌وکار تأیید دستی ایمیل", description: "تست",
+    phone: "02100000003", planCode: "",
+    ownerEmail: email, ownerName: "مالک تأیید دستی", ownerPassword: "ManualPass123!",
+  });
+  assert.equal(signup.status, 201, signup.text);
+  const tenantId = signup.json.tenant.id;
+
+  const before = await env.prisma.tenant.findUniqueOrThrow({
+    where: { id: tenantId },
+    include: { users: true, subscription: { include: { plan: true } } },
+  });
+  const owner = before.users.find((u) => u.role === "business_owner")!;
+  assert.equal(owner.emailVerifiedAt, null);
+  assert.equal(before.subscription?.plan.code, "trial");
+  assert.equal(before.subscription?.status, "trial");
+  const trialEndBefore = before.subscription!.renewsAt.getTime();
+  assert.ok(await env.prisma.verificationToken.count({ where: { userId: owner.id, type: "verify_email", usedAt: null } }) >= 1);
+
+  // Only super admin may verify manually.
+  assert.equal((await new TestClient(env.base).post(`/api/admin/tenants/${tenantId}/verify-email`, {})).status, 401);
+  const ownerClient = new TestClient(env.base);
+  assert.equal((await ownerClient.login(email, "ManualPass123!")).status, 200);
+  assert.equal((await ownerClient.post(`/api/admin/tenants/${tenantId}/verify-email`, {})).status, 403);
+
+  const verified = await admin.post(`/api/admin/tenants/${tenantId}/verify-email`, {});
+  assert.equal(verified.status, 200, verified.text);
+  assert.equal(verified.json.ok, true);
+  assert.equal(verified.json.verified, 1);
+
+  const after = await env.prisma.tenant.findUniqueOrThrow({
+    where: { id: tenantId },
+    include: { users: true, subscription: { include: { plan: true } } },
+  });
+  const ownerAfter = after.users.find((u) => u.role === "business_owner")!;
+  assert.ok(ownerAfter.emailVerifiedAt, "owner email must be marked verified");
+  assert.equal(await env.prisma.verificationToken.count({ where: { userId: owner.id, type: "verify_email", usedAt: null } }), 0, "pending verification tokens must be invalidated");
+  assert.equal(after.subscription?.status, "trial");
+  const trialPlanCfg = await env.prisma.platformConfig.findUnique({ where: { key: "trial_plan" } });
+  const configuredTrial = JSON.parse(trialPlanCfg?.valueJson || "{}")?.value || "";
+  assert.equal(after.subscription?.plan.code, configuredTrial || "trial");
+  assert.ok(after.subscription!.renewsAt.getTime() > trialEndBefore + 5 * 86400000, "verified trial should be extended");
+  const audit = await env.prisma.auditLog.findFirst({ where: { tenantId, action: "admin.tenant_email_verified" } });
+  assert.ok(audit, "manual verification must be audited");
+
+  // Idempotent: second request does not reapply or extend the trial again.
+  const renewsAfterFirst = after.subscription!.renewsAt.getTime();
+  const again = await admin.post(`/api/admin/tenants/${tenantId}/verify-email`, {});
+  assert.equal(again.status, 200, again.text);
+  assert.equal(again.json.alreadyVerified, true);
+  const afterAgain = await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId } });
+  assert.equal(afterAgain.renewsAt.getTime(), renewsAfterFirst);
+
+  const me = await ownerClient.get("/api/auth/me");
+  assert.equal(me.status, 200, me.text);
+  assert.equal(me.json.emailVerified, true);
+});

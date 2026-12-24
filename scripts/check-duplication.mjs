@@ -6,7 +6,7 @@ import path from "node:path";
 const ROOT = process.cwd();
 const RULES = [
   { name: "SELF_SERVE_PLANS (must not exist)", regex: /SELF_SERVE_PLANS/, allowed: [] },
-  { name: "TAX_RATE", regex: /(?:const|let|var)\s+TAX_RATE\s*=/, allowed: ["src/lib/plans.ts"] },
+  { name: "DEFAULT_TAX_RATE_PERCENT", regex: /(?:const|let|var)\s+DEFAULT_TAX_RATE_PERCENT\s*=/, allowed: ["src/lib/plans.ts"] },
   { name: "BOTLER_TENANT_SLUG", regex: /(?:const|let|var)\s+BOTLER_TENANT_SLUG\s*=/, allowed: ["src/lib/botler.ts"] },
   { name: "REFERRAL constants", regex: /(?:const|let|var)\s+REFERRAL_(SIGNUP_CREDITS|SIGNUP_COMMISSION|WELCOME_CREDITS|COMMISSION_PERCENT)\s*=/, allowed: ["src/lib/referral.ts"] },
   { name: "Widget snippet loader", regex: /AIReceptionist\.init\(\$\{JSON\.stringify|AIReceptionist\.init\(\{/, allowed: ["src/lib/widget-snippet.ts"] },

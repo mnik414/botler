@@ -1,6 +1,6 @@
 // Central platform configuration helpers backed by PlatformConfig.
 import { db } from "@/lib/db";
-import { DEFAULT_CURRENCY, DEFAULT_INVOICE_EXPIRY_HOURS, DEFAULT_RECEIPT_MAX_SIZE_MB, normalizeCurrency, type CurrencyCode } from "@/lib/plans";
+import { DEFAULT_CURRENCY, DEFAULT_INVOICE_EXPIRY_HOURS, DEFAULT_RECEIPT_MAX_SIZE_MB, DEFAULT_TAX_RATE_PERCENT, normalizeCurrency, type CurrencyCode } from "@/lib/plans";
 
 export interface PlatformSettings {
   platformName: string;
@@ -14,6 +14,7 @@ export interface PlatformSettings {
   currency: CurrencyCode;
   invoiceExpiryHours: number;
   receiptMaxSizeMb: number;
+  taxRate: number; // VAT percent applied to new invoices (0..100)
   featureFlags: Record<string, boolean>;
   basePromptAddendum: string;
   chatTimeoutMs: number;
@@ -43,6 +44,7 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
   currency: DEFAULT_CURRENCY,
   invoiceExpiryHours: DEFAULT_INVOICE_EXPIRY_HOURS,
   receiptMaxSizeMb: DEFAULT_RECEIPT_MAX_SIZE_MB,
+  taxRate: DEFAULT_TAX_RATE_PERCENT,
   featureFlags: {
     ocr: false,
     crawler: true,
@@ -114,6 +116,9 @@ export async function getPlatformSettings(): Promise<PlatformSettings> {
   if (typeof map.get("currency") === "string") merged.currency = normalizeCurrency(map.get("currency"));
   if (typeof map.get("invoice_expiry_hours") === "number") merged.invoiceExpiryHours = Math.min(168, Math.max(1, Math.round(map.get("invoice_expiry_hours"))));
   if (typeof map.get("receipt_max_size_mb") === "number") merged.receiptMaxSizeMb = Math.min(20, Math.max(1, Math.round(map.get("receipt_max_size_mb"))));
+  if (typeof map.get("tax_rate") === "number" && Number.isFinite(map.get("tax_rate"))) {
+    merged.taxRate = Math.min(100, Math.max(0, Math.round(map.get("tax_rate") * 100) / 100));
+  }
   if (typeof map.get("base_prompt_addendum") === "string") merged.basePromptAddendum = map.get("base_prompt_addendum");
   if (typeof map.get("chat_timeout_ms") === "number") merged.chatTimeoutMs = Math.min(60000, Math.max(3000, map.get("chat_timeout_ms")));
   if (typeof map.get("retrieval_threshold") === "number") merged.retrievalThreshold = map.get("retrieval_threshold");
@@ -135,6 +140,7 @@ export async function savePlatformSettings(input: Partial<PlatformSettings>): Pr
   if (typeof input.currency === "string") ops.push(setSetting("currency", normalizeCurrency(input.currency)));
   if (typeof input.invoiceExpiryHours === "number") ops.push(setSetting("invoice_expiry_hours", Math.round(input.invoiceExpiryHours)));
   if (typeof input.receiptMaxSizeMb === "number") ops.push(setSetting("receipt_max_size_mb", Math.round(input.receiptMaxSizeMb)));
+  if (typeof input.taxRate === "number" && Number.isFinite(input.taxRate)) ops.push(setSetting("tax_rate", Math.min(100, Math.max(0, Math.round(input.taxRate * 100) / 100))));
   if (typeof input.basePromptAddendum === "string") ops.push(setSetting("base_prompt_addendum", input.basePromptAddendum));
   if (typeof input.chatTimeoutMs === "number") ops.push(setSetting("chat_timeout_ms", input.chatTimeoutMs));
   if (typeof input.retrievalThreshold === "number") ops.push(setSetting("retrieval_threshold", input.retrievalThreshold));

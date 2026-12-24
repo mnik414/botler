@@ -25,7 +25,7 @@ const CHART_COLORS = {
 function TrendTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-card border rounded-lg shadow-lg p-3 text-xs space-y-1">
+    <div dir="rtl" className="bg-card border rounded-lg shadow-lg p-3 text-xs space-y-1">
       <div className="text-muted-foreground">{label}</div>
       {payload.map((p: any, i: number) => (
         <div key={i} className="flex items-center gap-2">
@@ -139,7 +139,8 @@ export function OverviewTab({ tenantId }: { tenantId: string }) {
             </Button>
           }
         >
-          <div className="h-56 -ml-2">
+          {/* Recharts needs LTR layout geometry; Persian labels stay readable via bidi. */}
+          <div dir="ltr" className="h-56 -ml-2">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={data.trends} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                 <defs>

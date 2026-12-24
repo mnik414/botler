@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Search, Building2, Pause, Play, MessageSquare, BookOpen, Users, Eye, Trash2, RotateCcw, KeyRound, UserCheck, Clock, AlertTriangle, ExternalLink } from "lucide-react";
+import { Search, Building2, Pause, Play, MessageSquare, BookOpen, Users, Eye, Trash2, RotateCcw, KeyRound, UserCheck, Clock, AlertTriangle, ExternalLink, ShieldCheck } from "lucide-react";
 
 const STATUS_FILTERS = ["all", "active", "trial", "trial_expired", "suspended", "past_due", "canceled", "deleted"];
 const STATUS_LABELS_FA: Record<string, string> = {
@@ -66,6 +66,16 @@ export function AdminTenants() {
     try { setDetail(await api(`/api/admin/tenants/${id}`)); }
     catch (e: any) { toast.error(e.message || "خطا در دریافت جزئیات"); setDetail(null); }
     finally { setDetailLoading(false); }
+  };
+
+  const verifyOwnerEmail = async (tenantId: string) => {
+    setBusy(true);
+    try {
+      const r = await api<{ message?: string }>(`/api/admin/tenants/${tenantId}/verify-email`, { method: "POST", body: JSON.stringify({}) });
+      toast.success(r.message || "ایمیل کسب‌وکار تأیید شد.");
+      reload();
+      if (detailId === tenantId) await openDetail(tenantId);
+    } catch (e: any) { toast.error(e?.message || "خطا در تأیید ایمیل"); } finally { setBusy(false); }
   };
 
   const impersonate = async (tenantId: string) => {
@@ -214,12 +224,28 @@ export function AdminTenants() {
                 </div>
               </div>
 
+              {(detail.users || []).some((u: any) => u.role === "business_owner" && !u.emailVerifiedAt) && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] text-amber-800">ایمیل مالک این کسب‌وکار هنوز تأیید نشده است. تأیید دستی معادل کلیک روی لینک تأیید ایمیل است و دوره آزمایشی تأییدشده را فعال می‌کند.</span>
+                  <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" disabled={busy} onClick={() => verifyOwnerEmail(detail.id)}>
+                    <ShieldCheck className="size-3" /> تأیید ایمیل کسب‌وکار
+                  </Button>
+                </div>
+              )}
+
               <div className="rounded-lg border p-3">
                 <div className="font-semibold mb-1.5 flex items-center gap-1"><Users className="size-3.5" /> کاربران</div>
                 {(detail.users || []).map((u: any) => (
-                  <div key={u.id} className="flex justify-between gap-2 py-0.5 text-[11px]">
+                  <div key={u.id} className="flex justify-between items-center gap-2 py-0.5 text-[11px]">
                     <span>{u.name} <span className="text-muted-foreground font-mono" dir="ltr">{u.email}</span></span>
-                    <span className="text-muted-foreground">{u.role} · {u.emailVerifiedAt ? "تأیید ایمیل ✓" : "تأیید نشده"} · {u.twoFactorEnabled ? "2FA ✓" : "بدون 2FA"}</span>
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      {u.role} · {u.emailVerifiedAt ? "تأیید ایمیل ✓" : "تأیید نشده"} · {u.twoFactorEnabled ? "2FA ✓" : "بدون 2FA"}
+                      {u.role === "business_owner" && !u.emailVerifiedAt && (
+                        <Button size="sm" variant="outline" className="h-6 text-[10px] px-2 gap-1" disabled={busy} onClick={() => verifyOwnerEmail(detail.id)}>
+                          <ShieldCheck className="size-3" /> تأیید ایمیل
+                        </Button>
+                      )}
+                    </span>
                   </div>
                 ))}
               </div>

@@ -13,6 +13,7 @@ import { api, csrfHeader, type ChatResponse } from "@/lib/api-client";
 import type { ChatAction, ChatFaqButton, ChatStartFlow } from "@/lib/flow-definition";
 import { MarkdownMessage } from "@/components/widget/markdown-message";
 import { BOTLER_TENANT_SLUG } from "@/lib/botler";
+import { buildWidgetTitle } from "@/lib/widget-title";
 import { toFa } from "@/lib/format";
 import { toast } from "sonner";
 
@@ -844,6 +845,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const solidAccent = accessibleAccent(accent);
   const tenantName = session?.tenant?.name || "";
   const isBotler = session?.tenant?.slug === BOTLER_TENANT_SLUG;
+  const headerTitle = buildWidgetTitle(agentName, tenantName, isBotler);
   const settings = session?.widgetSettings;
   const quickQuestions = useMemo(() => {
     if (settings?.quickQuestions?.length) return settings.quickQuestions;
@@ -896,7 +898,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             <span className="absolute -bottom-0.5 -left-0.5 size-3.5 rounded-full bg-emerald-400 border-2 border-white" />
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-sm leading-tight truncate">{agentName}{isBotler ? " باتلر" : tenantName ? ` · ${tenantName}` : ""}</div>
+            <div className="font-bold text-sm leading-tight truncate">{headerTitle}</div>
             <div className="text-[11px] text-white/85 flex items-center gap-1"><Wifi className="size-3" /> آنلاین · پاسخ خودکار</div>
           </div>
         </div>
@@ -1185,7 +1187,15 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           </Button>
         </div>
         <div className="flex items-center justify-between mt-1.5 px-1 gap-2">
-          <span className="text-[10px] text-muted-foreground flex items-center gap-1 shrink-0"><Bot className="size-3" /> پاسخ‌گویی هوشمند</span>
+          <a
+            href={(process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "https://botler.help")).replace(/\/$/, "")}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[10px] text-muted-foreground hover:text-primary hover:underline flex items-center gap-1 shrink-0 transition-colors"
+            title="ساخت منشی هوشمند با باتلر"
+          >
+            <Bot className="size-3" /> پاسخگوی هوشمند باتلر
+          </a>
           <div className="flex items-center gap-2 min-w-0 justify-end">
             {trackToken && (
               <button

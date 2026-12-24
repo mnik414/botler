@@ -16,6 +16,8 @@ import { validateFlowDefinition, travelRoleTemplate, flowNodeActions } from "../
 import { findPlanByKey, requiresPaidCheckout } from "../src/lib/plans";
 import { parsePageContext, pageContextIsRelevant, pageContextAllowedForTenant, PAGE_CONTEXT_MAX_TEXT } from "../src/lib/page-context";
 import { buildBotlerKnowledge, buildBotlerKnowledgeFingerprint, BOTLER_SYSTEM_PROMPT } from "../src/lib/botler-knowledge";
+import { buildWidgetTitle } from "../src/lib/widget-title";
+import { invoiceTaxPercent } from "../src/lib/plans";
 
 test("toEn converts Persian and Arabic-Indic digits", () => {
   assert.equal(toEn("۰۹۱۲۳۴۵۶۷۸۹"), "09123456789");
@@ -237,6 +239,24 @@ test("Botler's own assistant knowledge base is complete, unique and plan-aware",
   assert.notEqual(fp1, fp2, "fingerprint must change when plan pricing changes");
   const rial = buildBotlerKnowledge(plans, { ...settings, currency: "rial" });
   assert.ok(rial.find((i) => i.key === "plans")!.content.includes("۲٬۹۰۰٬۰۰۰ ریال"));
+});
+
+test("widget header avoids repeating agent/business names", () => {
+  assert.equal(buildWidgetTitle("منشی هوشمند باتلر", "باتلر", true), "منشی هوشمند باتلر");
+  assert.equal(buildWidgetTitle("منشی کافه آزمون", "کافه آزمون"), "منشی کافه آزمون");
+  assert.equal(buildWidgetTitle("کافه آزمون", "کافه آزمون"), "کافه آزمون");
+  assert.equal(buildWidgetTitle("منشی هوشمند", "کافه بامداد"), "منشی هوشمند · کافه بامداد");
+  assert.equal(buildWidgetTitle("منشی کافه‌آزمون", "کافه آزمون"), "منشی کافه‌آزمون");
+  assert.equal(buildWidgetTitle("دستیار فروش", "", false), "دستیار فروش");
+  assert.equal(buildWidgetTitle("", "باتلر", true), "منشی هوشمند · باتلر");
+  assert.equal(buildWidgetTitle(" ", "کافه بامداد"), "منشی هوشمند · کافه بامداد");
+});
+
+test("invoice displays its effective tax percent from stored amounts", () => {
+  assert.equal(invoiceTaxPercent(290000, 26100), 9);
+  assert.equal(invoiceTaxPercent(890000, Math.round(890000 * 0.125)), 12.5);
+  assert.equal(invoiceTaxPercent(100000, 0), 0);
+  assert.equal(invoiceTaxPercent(0, 100), 0);
 });
 
 test("guided flow validation and option mapping", () => {

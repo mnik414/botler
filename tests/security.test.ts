@@ -14,7 +14,7 @@ import { chunkText } from "../src/lib/channel-adapters";
 import { extractXlsx } from "../src/lib/xlsx-reader";
 import { validateZipPackage } from "../src/lib/zip";
 import { parseJsonLimited, readBodyLimited, HttpError } from "../src/lib/http";
-import { TAX_RATE, parsePlanSnapshot, planToSnapshot, computePeriod, addPeriod, formatCurrencyAmount, parseFeatureFlagsRaw, planLimitKind, formatPlanLimit } from "../src/lib/plans";
+import { DEFAULT_TAX_RATE_PERCENT, parsePlanSnapshot, planToSnapshot, computePeriod, addPeriod, formatCurrencyAmount, parseFeatureFlagsRaw, planLimitKind, formatPlanLimit } from "../src/lib/plans";
 import { normalizePlanInput } from "../src/lib/plan-admin";
 import { luhnValid, ibanValid, findForbiddenCardKeys, maskCardNumber, formatCardNumberFa, normalizeCardNumber, formatIbanFa } from "../src/lib/payment-cards";
 import { processReceiptImage, ReceiptError, detectImageMime } from "../src/lib/receipts";
@@ -211,7 +211,7 @@ test("bounded body reader rejects oversized payloads before parsing", async () =
 });
 
 test("single-source constants are consistent", () => {
-  assert.equal(TAX_RATE, 0.09);
+  assert.equal(DEFAULT_TAX_RATE_PERCENT, 9);
   assert.equal(PLATFORM_NAME, "باتلر");
   assert.ok(SUPPORT_EMAIL.includes("@"));
   assert.equal(BOTLER_TENANT_SLUG, "botler");

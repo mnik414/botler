@@ -45,7 +45,7 @@ export function AdminRevenue() {
 
       {/* Revenue trend */}
       <SectionCard title="روند درآمد ۳۰ روز اخیر" description="درآمد روزانه به تومان">
-        <div className="h-72 w-full">
+        <div dir="ltr" className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={trend} margin={{ top: 6, right: 6, left: 6, bottom: 0 }}>
               <defs>
@@ -58,7 +58,7 @@ export function AdminRevenue() {
               <XAxis dataKey="label" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} interval={3} />
               <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={56} tickFormatter={(v) => formatCompact(v)} />
               <Tooltip
-                contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid var(--border)" }}
+                contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", direction: "rtl" }}
                 formatter={(v: any) => [formatToman(v), "درآمد"]}
                 labelFormatter={(l) => "تاریخ: " + l}
               />
@@ -70,14 +70,14 @@ export function AdminRevenue() {
 
       {/* Revenue by plan */}
       <SectionCard title="درآمد به تفکیک پلن" description="سهم هر تعرفه از کل درآمد ماهانه">
-        <div className="h-64 w-full">
+        <div dir="ltr" className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={byPlan} margin={{ top: 6, right: 6, left: 6, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.6} vertical={false} />
               <XAxis dataKey="name" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={56} tickFormatter={(v) => formatCompact(v)} />
               <Tooltip
-                contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid var(--border)" }}
+                contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", direction: "rtl" }}
                 formatter={(v: any) => [formatToman(v), "درآمد"]}
               />
               <Bar dataKey="revenue" radius={[6, 6, 0, 0]} barSize={60}>
@@ -92,7 +92,7 @@ export function AdminRevenue() {
       <SectionCard title="مدل صورتحساب" description="نحوه محاسبه درآمد فعلی پلتفرم">
         <div className="grid gap-3 md:grid-cols-3 text-sm">
           <BillingFactor title="پلن ثابت ماهانه" formula="MRR" desc="مجموع قیمت ماهانه پلن کسب‌وکارهای دارای اشتراک پرداخت‌شده و فعال (بدون دوره آزمایشی و معلق)" />
-          <BillingFactor title="فاکتور پرداخت‌شده" formula="درآمد کل" desc="مجموع مبالغ فاکتورهایی که وضعیت آن‌ها paid شده است (شامل ۹٪ مالیات)" />
+          <BillingFactor title="فاکتور پرداخت‌شده" formula="درآمد کل" desc="مجموع مبالغ فاکتورهایی که وضعیت آن‌ها paid شده است (شامل مالیات؛ درصد مالیات در تنظیمات پرداخت تعیین می‌شود)" />
           <BillingFactor title="دوره‌های چندماهه" formula="فصلی/سالانه" desc="فاکتور فصلی ۳ ماه و سالانه ۱۰ ماه محاسبه می‌شود؛ تأیید پرداخت، پلن و تاریخ تمدید را به‌روزرسانی می‌کند." />
         </div>
         <div className="mt-4 p-4 rounded-lg border bg-muted/30 text-xs leading-6">

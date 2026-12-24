@@ -356,7 +356,7 @@ model Invoice {
   tenantId        String
   planId          String
   subtotal        Int       @default(0) // pre-tax amount in Toman
-  tax             Int       @default(0) // 9% VAT in Toman
+  tax             Int       @default(0) // VAT in Toman (rate configured in platform settings)
   amount          Int // total charged (subtotal + tax)
   currency        String    @default("IRT") // IRT (Toman) | USDT
   usdtRate        Float? // Toman per USDT snapshot at checkout

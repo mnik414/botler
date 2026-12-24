@@ -215,6 +215,12 @@ test("e2e 1: async dashboard snippet works, lazy-loads iframe, hides sources/con
   const ctx = await openWidgetAndChat("ساعات کاری کافه آزمون چیست؟");
   await waitUntil(async () => (await cdp.evaluate("document.body.innerText", ctx)).includes("پاسخ آزمایشی"), 15000);
   const body = await cdp.evaluate("document.body.innerText", ctx);
+  assert.ok(body.includes("منشی کافه آزمون"), "header should show agent name");
+  assert.ok(!body.includes("منشی کافه آزمون · کافه آزمون"), "header must not repeat the business name");
+  const brandLink = await cdp.evaluate(`(() => { const a = [...document.querySelectorAll('a')].find((x) => x.textContent.includes('پاسخگوی هوشمند باتلر')); return a ? { href: a.getAttribute('href'), target: a.getAttribute('target'), text: a.textContent.trim() } : null; })()`, ctx);
+  assert.ok(brandLink && brandLink.text.includes("پاسخگوی هوشمند باتلر"), "footer brand link must exist");
+  assert.ok(brandLink.href.startsWith("http"), "footer brand link must point to Botler site");
+  assert.equal(brandLink.target, "_blank");
   assert.ok(body.includes("پاسخ آزمایشی"));
   assert.ok(!body.includes("اعتماد"), "confidence must be hidden by default");
   assert.ok(!body.includes("منبع"), "source titles must be hidden by default");

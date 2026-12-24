@@ -3,7 +3,7 @@
 // period math. No plan names, prices, limits or feature lists are hard-coded here.
 import { addMonthsClamped, addDays } from "@/lib/date";
 
-export const TAX_RATE = 0.09;
+export const DEFAULT_TAX_RATE_PERCENT = 9; // default VAT rate; admin-configurable via platform settings (tax_rate)
 export const OPEN_INVOICE_WINDOW_MS = 30 * 60_000;
 export const DEFAULT_INVOICE_EXPIRY_HOURS = 48;
 export const DEFAULT_RECEIPT_MAX_SIZE_MB = 5;
@@ -275,6 +275,11 @@ export function computePeriod(start: Date, snapshot: Pick<PlanSnapshot, "billing
   const months = period === "custom" ? 1 : monthsForPeriod(period) * multiplier;
   const periodEnd = addPeriod(start, period, snapshot.customPeriodDays, multiplier);
   return { periodStart: start, periodEnd, months, billingCycle: period };
+}
+
+export function invoiceTaxPercent(subtotal: number, tax: number): number {
+  if (!Number.isFinite(subtotal) || subtotal <= 0 || !Number.isFinite(tax) || tax <= 0) return 0;
+  return Math.round((tax / subtotal) * 10000) / 100;
 }
 
 export function formatCurrencyAmount(toman: number, currency: string = DEFAULT_CURRENCY): string {

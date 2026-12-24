@@ -422,7 +422,7 @@ function Banners({ session }: { session: any }) {
       )}
       {session.emailVerified === false && (
         <div className="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800">
-          <span className="flex items-center gap-2"><AlertTriangle className="size-4" /> ایمیل شما هنوز تأیید نشده است؛ دوره آزمایشی فعلی {trialDays !== null ? `محدود به ${toFa(trialDays)} روز` : "فعال"} است. پس از تأیید ایمیل، دوره آزمایشی کامل فعال می‌شود.</span>
+          <span className="flex items-center gap-2"><AlertTriangle className="size-4" /> ایمیل شما هنوز تأیید نشده است؛ دوره آزمایشی فعلی {trialDays !== null ? `محدود به ${toFa(trialDays)} روز` : "فعال"} است. پس از تأیید ایمیل، دوره آزمایشی کامل فعال می‌شود. اگر ایمیلی دریافت نکرده‌اید، مدیر پلتفرم می‌تواند ایمیل شما را به‌صورت دستی تأیید کند.</span>
           <Button size="sm" variant="outline" onClick={resend} disabled={sending}>{sending ? "در حال ارسال…" : "ارسال مجدد ایمیل تأیید"}</Button>
         </div>
       )}

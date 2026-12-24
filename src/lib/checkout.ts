@@ -5,7 +5,6 @@ import { db } from "@/lib/db";
 import { getPlatformSettings, type PlatformSettings } from "@/lib/config";
 import {
   OPEN_INVOICE_WINDOW_MS,
-  TAX_RATE,
   computePeriod,
   parsePlanSnapshot,
   planToSnapshot,
@@ -37,7 +36,8 @@ export async function createOrReuseCheckoutInvoice(params: {
   const snapshot = planToSnapshot(plan, currency);
   const { periodStart, periodEnd, months, billingCycle } = computePeriod(now, snapshot);
   const subtotal = snapshot.price;
-  const tax = Math.round(subtotal * TAX_RATE);
+  const taxPercent = Math.max(0, Math.min(100, Number(settings.taxRate) || 0));
+  const tax = Math.round(subtotal * (taxPercent / 100));
   const amount = subtotal + tax;
   const expiresAt = new Date(now.getTime() + settings.invoiceExpiryHours * 3600_000);
 

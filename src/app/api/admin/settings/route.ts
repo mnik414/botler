@@ -99,6 +99,11 @@ export async function PATCH(req: Request) {
       if (!Number.isFinite(n) || n < 1 || n > 20) return NextResponse.json({ error: "حداکثر حجم رسید باید بین ۱ تا ۲۰ مگابایت باشد" }, { status: 400 });
       patch.receiptMaxSizeMb = Math.round(n);
     }
+    if (body.taxRate !== undefined) {
+      const n = Number(body.taxRate);
+      if (!Number.isFinite(n) || n < 0 || n > 100) return NextResponse.json({ error: "درصد مالیات باید عددی بین ۰ تا ۱۰۰ باشد" }, { status: 400 });
+      patch.taxRate = Math.round(n * 100) / 100;
+    }
     if (body.featureFlags && typeof body.featureFlags === "object") {
       const flags: Record<string, boolean> = { ...before.featureFlags };
       for (const k of Object.keys(flags)) if (typeof body.featureFlags[k] === "boolean") flags[k] = body.featureFlags[k];

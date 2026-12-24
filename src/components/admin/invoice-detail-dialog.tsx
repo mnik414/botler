@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { formatDate, formatNumber, toFa } from "@/lib/format";
-import { formatCurrencyAmount, formatPlanLimit, FEATURE_FLAG_LABELS, BILLING_PERIOD_LABELS } from "@/lib/plans";
+import { formatCurrencyAmount, formatPlanLimit, invoiceTaxPercent, FEATURE_FLAG_LABELS, BILLING_PERIOD_LABELS } from "@/lib/plans";
 import {
   Receipt, CheckCircle2, Clock, XCircle, Download, Printer, ZoomIn, ZoomOut, RotateCw,
   ExternalLink, AlertTriangle, Ban, RefreshCw, FileCheck2, History, Send, X, Layers, CreditCard, Info, Check,
@@ -271,7 +271,7 @@ export function InvoiceDetailDialog({
                           <span className="font-mono">{formatCurrencyAmount(inv.subtotal || 0, currency)}</span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-muted-foreground">مالیات (۹٪)</span>
+                          <span className="text-muted-foreground">مالیات ({toFa(invoiceTaxPercent(inv.subtotal || 0, inv.tax || 0))}٪)</span>
                           <span className="font-mono">{formatCurrencyAmount(inv.tax || 0, currency)}</span>
                         </div>
                         <div className="flex items-center justify-between gap-2 border-t pt-2.5">

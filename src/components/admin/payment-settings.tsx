@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { CreditCard, Plus, Pencil, Trash2, Star, Loader2, ShieldAlert, Save, Landmark, Clock, HardDrive } from "lucide-react";
+import { CreditCard, Plus, Pencil, Trash2, Star, Loader2, ShieldAlert, Save, Landmark, Clock, HardDrive, Percent } from "lucide-react";
 import { toast } from "sonner";
 
 interface BankCard {
@@ -21,7 +21,7 @@ interface BankCard {
   active: boolean; isPrimary: boolean; sortOrder: number; note: string; createdAt: string;
 }
 interface Settings {
-  paymentInstructions: string; currency: string; invoiceExpiryHours: number; receiptMaxSizeMb: number;
+  paymentInstructions: string; currency: string; invoiceExpiryHours: number; receiptMaxSizeMb: number; taxRate: number;
 }
 
 const EMPTY_FORM = { cardNumber: "", holderName: "", bankName: "", iban: "", active: true, isPrimary: false, sortOrder: "", note: "" };
@@ -56,10 +56,11 @@ export function AdminPaymentSettings() {
           currency: form.currency,
           invoiceExpiryHours: Number(form.invoiceExpiryHours),
           receiptMaxSizeMb: Number(form.receiptMaxSizeMb),
+          taxRate: Number(form.taxRate),
         }),
       });
       toast.success("تنظیمات پرداخت ذخیره شد.");
-      if (r.settings) setForm((p: any) => p ? { ...p, paymentInstructions: r.settings.paymentInstructions, currency: r.settings.currency, invoiceExpiryHours: r.settings.invoiceExpiryHours, receiptMaxSizeMb: r.settings.receiptMaxSizeMb } : p);
+      if (r.settings) setForm((p: any) => p ? { ...p, paymentInstructions: r.settings.paymentInstructions, currency: r.settings.currency, invoiceExpiryHours: r.settings.invoiceExpiryHours, receiptMaxSizeMb: r.settings.receiptMaxSizeMb, taxRate: r.settings.taxRate } : p);
       req.reload();
     } catch (e: any) { toast.error(e.message || "خطا در ذخیره تنظیمات"); } finally { setSavingSettings(false); }
   };
@@ -181,9 +182,9 @@ export function AdminPaymentSettings() {
         )}
       </SectionCard>
 
-      <SectionCard title="تنظیمات پرداخت و رسید" description="متن راهنمای پرداخت، واحد پول نمایشی، مهلت فاکتور و حداکثر حجم تصویر رسید">
-        <div className="grid lg:grid-cols-2 gap-4">
-          <div className="space-y-1.5 lg:col-span-2">
+      <SectionCard title="تنظیمات پرداخت و رسید" description="متن راهنمای پرداخت، واحد پول نمایشی، درصد مالیات، مهلت فاکتور و حداکثر حجم تصویر رسید">
+        <div className="grid sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="payment-instructions">متن دستورالعمل پرداخت (نمایش در صفحه پرداخت و فاکتور)</Label>
             <Textarea id="payment-instructions" rows={4} value={form.paymentInstructions} onChange={(e) => setF("paymentInstructions", e.target.value)} placeholder="مبلغ دقیق فاکتور را به شماره کارت اعلام‌شده واریز کنید و سپس تصویر رسید را بارگذاری نمایید…" />
           </div>
@@ -195,15 +196,18 @@ export function AdminPaymentSettings() {
             </select>
             <p className="text-[10px] text-muted-foreground">قیمت‌های پلن همیشه به تومان ذخیره می‌شوند؛ این تنظیم فقط برچسب/مقیاس نمایش را تعیین می‌کند.</p>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="invoice-expiry" className="flex items-center gap-1"><Clock className="size-3.5" /> اعتبار فاکتور (ساعت)</Label>
-              <Input id="invoice-expiry" dir="ltr" type="number" min={1} max={168} value={form.invoiceExpiryHours} onChange={(e) => setF("invoiceExpiryHours", Number(e.target.value))} className="text-left font-mono" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="receipt-max" className="flex items-center gap-1"><HardDrive className="size-3.5" /> حداکثر حجم رسید (مگابایت)</Label>
-              <Input id="receipt-max" dir="ltr" type="number" min={1} max={20} value={form.receiptMaxSizeMb} onChange={(e) => setF("receiptMaxSizeMb", Number(e.target.value))} className="text-left font-mono" />
-            </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="tax-rate" className="flex items-center gap-1"><Percent className="size-3.5" /> درصد مالیات بر ارزش افزوده (٪)</Label>
+            <Input id="tax-rate" dir="ltr" type="number" min={0} max={100} step={0.1} value={form.taxRate} onChange={(e) => setF("taxRate", Number(e.target.value))} className="text-left font-mono" />
+            <p className="text-[10px] text-muted-foreground">روی فاکتورهای جدید اعمال می‌شود؛ فاکتورهای صادرشده قبلی مبلغ مالیات خود را حفظ می‌کنند. پیش‌فرض: ۹٪.</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="invoice-expiry" className="flex items-center gap-1"><Clock className="size-3.5" /> اعتبار فاکتور (ساعت)</Label>
+            <Input id="invoice-expiry" dir="ltr" type="number" min={1} max={168} value={form.invoiceExpiryHours} onChange={(e) => setF("invoiceExpiryHours", Number(e.target.value))} className="text-left font-mono" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="receipt-max" className="flex items-center gap-1"><HardDrive className="size-3.5" /> حداکثر حجم رسید (مگابایت)</Label>
+            <Input id="receipt-max" dir="ltr" type="number" min={1} max={20} value={form.receiptMaxSizeMb} onChange={(e) => setF("receiptMaxSizeMb", Number(e.target.value))} className="text-left font-mono" />
           </div>
         </div>
         <div className="flex justify-end mt-4">

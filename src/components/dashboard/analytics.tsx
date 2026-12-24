@@ -20,7 +20,7 @@ const STATUS_COLORS: Record<string, string> = {
 function ChartTooltip({ active, payload, label, formatter }: any) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-card border rounded-lg shadow-lg p-3 text-xs space-y-1">
+    <div dir="rtl" className="bg-card border rounded-lg shadow-lg p-3 text-xs space-y-1">
       {label !== undefined && <div className="text-muted-foreground mb-1">{label}</div>}
       {payload.map((p: any, i: number) => (
         <div key={i} className="flex items-center gap-2">
@@ -76,7 +76,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
           description="گفتگوها و لیدهای روزانه"
           className="lg:col-span-2"
         >
-          <div className="h-72 -ml-2">
+          <div dir="ltr" className="h-72 -ml-2">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart role="img" aria-label="نمودار روند گفتگوها و لیدها" data={data.trends} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                 <defs>
@@ -93,7 +93,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
                 <XAxis dataKey="date" tickFormatter={(d) => formatDay(d)} fontSize={11} tickLine={false} axisLine={false} reversed />
                 <YAxis fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => toFa(v)} width={28} />
                 <Tooltip content={<ChartTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Legend wrapperStyle={{ fontSize: 11, direction: "rtl" }} />
                 <Area type="monotone" dataKey="conversations" name="گفتگو" stroke="#10b981" strokeWidth={2} fill="url(#aConv)" />
                 <Area type="monotone" dataKey="leads" name="لید" stroke="#f59e0b" strokeWidth={2} fill="url(#aLead)" />
               </AreaChart>
@@ -105,7 +105,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
           {channelData.length === 0 ? (
             <EmptyState icon={PieIcon} title="داده‌ای موجود نیست" />
           ) : (
-            <div className="h-72">
+            <div dir="ltr" className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart role="img" aria-label="نمودار توزیع کانال‌ها">
                   <Pie
@@ -121,7 +121,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
                     ))}
                   </Pie>
                   <Tooltip content={<ChartTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend wrapperStyle={{ fontSize: 11, direction: "rtl" }} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -132,7 +132,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
       {/* Leads by status + Top questions */}
       <div className="grid lg:grid-cols-2 gap-4">
         <SectionCard title="لیدها بر اساس وضعیت" description="گزارش سرنخ‌های فروش">
-          <div className="h-64 -ml-2">
+          <div dir="ltr" className="h-64 -ml-2">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart role="img" aria-label="نمودار لیدها بر اساس وضعیت" data={statusData} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" vertical={false} />

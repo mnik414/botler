@@ -66,6 +66,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     events: fresh.events,
     paymentInstructions: settings.paymentInstructions,
     paymentCard: publicCard(card),
-    settings: { currency: settings.currency, receiptMaxSizeMb: settings.receiptMaxSizeMb, invoiceExpiryHours: settings.invoiceExpiryHours },
+    settings: { currency: settings.currency, receiptMaxSizeMb: settings.receiptMaxSizeMb, invoiceExpiryHours: settings.invoiceExpiryHours, taxRate: settings.taxRate },
   });
 }
