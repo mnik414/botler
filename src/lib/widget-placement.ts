@@ -218,7 +218,7 @@ export async function choosePlacementWithAi(input: {
 }): Promise<PlacementAiResult | null> {
   const { tenantId, agent, layout, preferred } = input;
   const heuristic = heuristicPlacement(layout, preferred);
-  const chain = await resolveProviderChain(tenantId, agent?.aiProviderId, agent?.modelOverride || agent?.model).catch(() => []);
+  const chain = await resolveProviderChain(tenantId, agent?.aiProviderId, agent?.modelOverride).catch(() => []);
   if (!chain.length) return null;
 
   const candidates = heuristic.scores;
