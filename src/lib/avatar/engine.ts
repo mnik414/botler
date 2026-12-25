@@ -698,8 +698,17 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   async function goHome(me: number): Promise<boolean> {
     if (isPortrait) return false;
     const hsp = homeSpot();
-    if (await travel(hsp.x, hsp.y, me)) {
-      if (me === act) { spot = "home"; pos.y = hsp.y; }
+    const dist = Math.hypot(hsp.x - pos.x, hsp.y - pos.y);
+    if (dist < 1) {
+      if (me === act) { spot = "home"; pos.x = hsp.x; pos.y = hsp.y; }
+      return me === act;
+    }
+    // Docking moves (opening/closing the chat, smart-placement relocation)
+    // are one continuous arc — never a chain of short hops.
+    const lift = hsp.y < pos.y - 20 ? 110 : 70;
+    const dur = clamp(0.5 + dist / 2400, 0.54, 0.9);
+    if (await hopTo(hsp.x, hsp.y, lift, dur)) {
+      if (me === act) { spot = "home"; pos.x = hsp.x; pos.y = hsp.y; }
       return me === act;
     }
     return false;
