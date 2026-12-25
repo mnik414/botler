@@ -3,10 +3,10 @@
 import { LAUNCHER_STYLES, type LauncherStyle } from "@/lib/avatar/config";
 
 export const WIDGET_VERSION = "3.1.0";
-export const WIDGET_CONTENT_HASH = "abae65f2ef";
-export const WIDGET_FILE = `widget-abae65f2ef.js`;
+export const WIDGET_CONTENT_HASH = "ce9da55c64";
+export const WIDGET_FILE = `widget-ce9da55c64.js`;
 // Legacy content-hashed loader URLs that customers may already have installed.
-export const LEGACY_WIDGET_FILES = ["widget-9efbdece70.js", "widget-7984c7e6a1.js", "widget-2a110963f9.js", "widget-eec81eaaf4.js", "widget-517d840926.js", "widget-1d46821a73.js", "widget-cb02be1ab3.js"];
+export const LEGACY_WIDGET_FILES = ["widget-05489a9749.js", "widget-9efbdece70.js", "widget-7984c7e6a1.js", "widget-2a110963f9.js", "widget-eec81eaaf4.js", "widget-517d840926.js", "widget-1d46821a73.js", "widget-cb02be1ab3.js"];
 
 export interface WidgetSnippetOptions {
   origin: string;

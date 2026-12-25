@@ -60,6 +60,7 @@ fs.writeFileSync(snippetPath, snippet);
 // Legacy hashed loader URLs forward to the current loader (best effort for
 // visitors whose browser/CDN has not cached the old immutable file).
 const legacy = [
+  "widget-05489a9749.js",
   "widget-9efbdece70.js",
   "widget-7984c7e6a1.js",
   "widget-2a110963f9.js",
