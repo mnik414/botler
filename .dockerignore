@@ -34,4 +34,5 @@ worklog.md
 
 # dev/test tooling is not needed inside the image
 tests
-scripts
+scripts/*
+!scripts/build-avatar.mjs
