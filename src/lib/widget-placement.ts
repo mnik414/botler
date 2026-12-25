@@ -97,8 +97,8 @@ export function sanitizePlacementLayout(raw: any): PlacementLayout {
   return { viewport, fabSize, regions, controls };
 }
 
-export function placementFingerprint(layout: PlacementLayout): string {
-  return createHash("sha256").update(JSON.stringify(layout)).digest("hex").slice(0, 32);
+export function placementFingerprint(layout: PlacementLayout, preference = ""): string {
+  return createHash("sha256").update(preference ? JSON.stringify([layout, preference]) : JSON.stringify(layout)).digest("hex").slice(0, 32);
 }
 
 export function isValidCorner(v: unknown): v is AvatarCorner {

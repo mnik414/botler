@@ -8,7 +8,7 @@
   var teardownFns = [];
   var placementHistoryCleanup = null;
   var state = {
-    tenantId: null, accentColor: "#10b981", position: "left", positionExplicit: false, launcherStyle: "classic", bubbleText: "", logoUrl: "",
+    tenantId: null, accentColor: "#10b981", position: "left", positionExplicit: false, positionFromInit: false, launcherStyle: "classic", bubbleText: "", logoUrl: "",
     loaded: false, destroyed: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
     base: "", waitingForBody: false, pendingOpen: false, pageContext: false,
     policy: null, widgetReady: false, pendingPtt: null, pendingPttTimer: null, pttPointer: null,
@@ -426,7 +426,7 @@
   }
   function placementSignature(captured) {
     var l = captured.layout;
-    var json = JSON.stringify([l.viewport, l.fabSize, l.regions, l.controls]);
+    var json = JSON.stringify([l.viewport, l.fabSize, l.regions, l.controls, smartPreferredSide()]);
     return fnv1a(json) + "-" + json.length.toString(16);
   }
   function placementCacheKey(sig) { return "butler:place:" + state.tenantId + ":" + sig; }
@@ -607,7 +607,7 @@
       if (ok) writePlacementCache(sig, chosen);
       finishPlacement(chosen, kind, seq);
     }
-    var requestBody = { tenantId: state.tenantId, token: state.placementToken, path: captured.path, title: captured.title, layout: layout };
+    var requestBody = { tenantId: state.tenantId, token: state.placementToken, preferredSide: smartPreferredSide(), path: captured.path, title: captured.title, layout: layout };
     try {
       fetch(state.base + "/api/widget/placement", {
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit",
@@ -690,8 +690,10 @@
     var changed = false;
     if (LAUNCHER_STYLES[cfg.launcherStyle] && cfg.launcherStyle !== state.launcherStyle) { state.launcherStyle = cfg.launcherStyle; changed = true; }
     if (typeof cfg.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(cfg.accentColor) && cfg.accentColor !== state.accentColor) { state.accentColor = cfg.accentColor; changed = true; }
-    if ((cfg.position === "left" || cfg.position === "right") && cfg.position !== state.position) { state.position = cfg.position; changed = true; }
-    if (typeof cfg.positionExplicit === "boolean") state.positionExplicit = cfg.positionExplicit;
+    if (!state.positionFromInit) {
+      if ((cfg.position === "left" || cfg.position === "right") && cfg.position !== state.position) { state.position = cfg.position; changed = true; }
+      if (typeof cfg.positionExplicit === "boolean") state.positionExplicit = cfg.positionExplicit;
+    }
     if (typeof cfg.logoUrl === "string") { var lu = /^(https:\/\/|data:image\/)/.test(cfg.logoUrl) ? cfg.logoUrl.slice(0, 2000) : ""; if (lu !== state.logoUrl) { state.logoUrl = lu; changed = true; } }
     if (typeof cfg.bubbleText === "string") { var bt = cfg.bubbleText.slice(0, 80); if (bt !== state.bubbleText) { state.bubbleText = bt; changed = true; } }
     if (typeof cfg.language === "string") state.language = cfg.language.slice(0, 16) || "fa";
@@ -1993,7 +1995,7 @@
     if (opts.__close) { state.pendingOpen = false; if (state.loaded) setOpen(false); return; }
     if (opts.tenantId) state.tenantId = String(opts.tenantId);
     if (opts.accentColor) state.accentColor = safeColor(opts.accentColor);
-    if (opts.position === "left" || opts.position === "right") state.position = opts.position;
+    if (opts.position === "left" || opts.position === "right") { state.position = opts.position; state.positionExplicit = true; state.positionFromInit = true; }
     if (LAUNCHER_STYLES[opts.launcherStyle]) state.launcherStyle = opts.launcherStyle;
     if (typeof opts.smartPlacementEnabled === "boolean") state.smartEnabled = opts.smartPlacementEnabled;
     if (opts.smartPlacementMode === "smooth" || opts.smartPlacementMode === "hide") state.smartMode = opts.smartPlacementMode;

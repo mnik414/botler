@@ -92,8 +92,9 @@ export async function POST(req: Request) {
 
     const settings = parseWidgetSettings(tenant.widgetSettingsJson);
     const layout = sanitizePlacementLayout(body.layout);
-    const fingerprint = placementFingerprint(layout);
-    const preferredSide = preferredPlacementSide(settings.position, settings.positionExplicit === true, layout.viewport.w);
+    const requestedSide = body.preferredSide === "left" || body.preferredSide === "right" ? body.preferredSide : null;
+    const preferredSide = requestedSide || preferredPlacementSide(settings.position, settings.positionExplicit === true, layout.viewport.w);
+    const fingerprint = placementFingerprint(layout, preferredSide);
     const preferred = defaultCornerForSide(preferredSide);
     const path = typeof body.path === "string" ? body.path.slice(0, 200) : "";
     const title = typeof body.title === "string" ? body.title.slice(0, 120) : "";

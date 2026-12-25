@@ -605,6 +605,7 @@ test("smart placement sanitizes layouts, scores corners and caches by HTML finge
   assert.equal(bannerOnly.placement, "top-left", "when both bottom corners are blocked, preferred top corner wins the tie");
   assert.equal(placementFingerprint(layout).length, 32);
   assert.notEqual(placementFingerprint(layout), placementFingerprint({ ...layout, fabSize: 120 }));
+  assert.notEqual(placementFingerprint(layout, "left"), placementFingerprint(layout, "right"), "side preference is part of the placement cache key");
   assert.equal(sanitizePlacementLayout({ viewport: { w: 99999, h: -5 }, fabSize: 9999, regions: new Array(60).fill({ x: 0, y: 0, w: 10, h: 10 }) }).viewport.w, 6000);
   assert.equal(sanitizePlacementLayout({ regions: new Array(60).fill({ x: 0, y: 0, w: 10, h: 10 }) }).regions.length, 28);
   const scores = scorePlacementCorners(layout, "bottom-left");

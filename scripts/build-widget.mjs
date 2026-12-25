@@ -42,24 +42,10 @@ const outPath = path.join(outDir, filename);
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(outPath, code);
 
-// Remove previous current hashed loaders (legacy files are overwritten with shims).
-for (const f of fs.readdirSync(outDir)) {
-  if (/^widget-[a-f0-9]{10}\.js$/.test(f) && f !== filename) {
-    try { fs.unlinkSync(path.join(outDir, f)); } catch {}
-  }
-}
-
-// Update single-source snippet constants.
 const snippetPath = path.join(root, "src/lib/widget-snippet.ts");
 let snippet = fs.readFileSync(snippetPath, "utf8");
-snippet = snippet.replace(/export const WIDGET_VERSION = "[^"]+";/, `export const WIDGET_VERSION = "${version}";`);
-snippet = snippet.replace(/export const WIDGET_CONTENT_HASH = "[^"]+";/, `export const WIDGET_CONTENT_HASH = "${hash}";`);
-snippet = snippet.replace(/export const WIDGET_FILE = `[^`]+`;/, `export const WIDGET_FILE = \`widget-${hash}.js\`;`);
-fs.writeFileSync(snippetPath, snippet);
-
-// Legacy hashed loader URLs forward to the current loader (best effort for
-// visitors whose browser/CDN has not cached the old immutable file).
-const legacy = [
+const legacySet = new Set([
+  "widget-c62f91e81d.js",
   "widget-05489a9749.js",
   "widget-9efbdece70.js",
   "widget-7984c7e6a1.js",
@@ -68,7 +54,29 @@ const legacy = [
   "widget-517d840926.js",
   "widget-1d46821a73.js",
   "widget-cb02be1ab3.js",
-];
+]);
+const listed = /export const LEGACY_WIDGET_FILES = \[([^\]]*)\];/.exec(snippet);
+if (listed) for (const m of listed[1].matchAll(/"(widget-[a-f0-9]{10}\.js)"/g)) legacySet.add(m[1]);
+for (const f of fs.readdirSync(outDir)) {
+  if (/^widget-[a-f0-9]{10}\.js$/.test(f) && f !== filename) legacySet.add(f);
+}
+legacySet.delete(filename);
+
+// Update single-source snippet constants.
+snippet = snippet.replace(/export const WIDGET_VERSION = "[^"]+";/, `export const WIDGET_VERSION = "${version}";`);
+snippet = snippet.replace(/export const WIDGET_CONTENT_HASH = "[^"]+";/, `export const WIDGET_CONTENT_HASH = "${hash}";`);
+snippet = snippet.replace(/export const WIDGET_FILE = `[^`]+`;/, `export const WIDGET_FILE = \`widget-${hash}.js\`;`);
+const legacy = Array.from(legacySet);
+snippet = snippet.replace(/export const LEGACY_WIDGET_FILES = \[[^\]]*\];/, `export const LEGACY_WIDGET_FILES = ${JSON.stringify(legacy)};`);
+fs.writeFileSync(snippetPath, snippet);
+
+// Remove obsolete current hashed loaders; every previously released URL stays
+// available as a forwarding shim so updated widgets keep loading everywhere.
+for (const f of fs.readdirSync(outDir)) {
+  if (/^widget-[a-f0-9]{10}\.js$/.test(f) && f !== filename && !legacySet.has(f)) {
+    try { fs.unlinkSync(path.join(outDir, f)); } catch {}
+  }
+}
 const shim = `/*! Botler Widget Loader legacy alias -> v${version} (${filename}) */\n(function (w, d) {\n  "use strict";\n  if (w.AIReceptionist && w.AIReceptionist.__loaded) return;\n  var cur = d.currentScript;\n  var src = (cur && cur.src) || "";\n  var base = src ? src.replace(/\\/widget(?:-[a-z0-9]+)?\\.js(\\?.*)?$/, "") : (w.location ? w.location.origin : "");\n  if (!w.AIReceptionist) {\n    w.AIReceptionist = {\n      _q: [],\n      init: function (o) { (this._q = this._q || []).push(o); if (this.__ready && this._init) this._init(o); },\n      open: function () { (this._q = this._q || []).push({ __open: true }); if (this.__ready && this._open) this._open(); },\n      close: function () { (this._q = this._q || []).push({ __close: true }); if (this.__ready && this._close) this._close(); }\n    };\n  }\n  if (!w.BotlerWidget) w.BotlerWidget = w.AIReceptionist;\n  var s = d.createElement("script");\n  s.src = base + "/${filename}?v=${version}";\n  s.async = true;\n  (d.head || d.documentElement).appendChild(s);\n})(window, document);\n`;
 for (const f of legacy) fs.writeFileSync(path.join(outDir, f), shim);
 
