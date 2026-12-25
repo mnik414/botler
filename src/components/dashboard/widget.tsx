@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
   Copy, Check, Globe, Palette, Loader2, ExternalLink, Smartphone, AlertCircle,
-  ShieldCheck, Code2, LayoutGrid, Clock, Save, Info,
+  ShieldCheck, Code2, LayoutGrid, Clock, Save, Info, Sparkles,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useApp } from "@/store/app-store";
@@ -18,6 +18,8 @@ import { FloatingWidget } from "@/components/widget/chat-widget";
 import { buildWidgetSnippet, WIDGET_INTEGRATION_GUIDE, WIDGET_VERSION } from "@/lib/widget-snippet";
 import { toFa, timeAgo } from "@/lib/format";
 import { SectionCard, LoadingBlock, ErrorBlock, useAsync } from "./shared";
+import { AvatarSettingsPanel, LauncherStylePicker } from "./avatar-settings";
+import { cloneAvatarSettings, defaultAvatarSettings, type AvatarSettings, type LauncherStyle } from "@/lib/avatar/config";
 
 const ACCENT_PRESETS = ["#10b981", "#06b6d4", "#8b5cf6", "#f59e0b", "#ef4444", "#ec4899", "#0ea5e9", "#84cc16"];
 
@@ -27,6 +29,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [accent, setAccent] = React.useState("#10b981");
   const [domainsText, setDomainsText] = React.useState("");
   const [position, setPosition] = React.useState<"left" | "right">("left");
+  const [launcherStyle, setLauncherStyle] = React.useState<LauncherStyle>("classic");
+  const [avatar, setAvatar] = React.useState<AvatarSettings>(() => defaultAvatarSettings());
   const [bubbleText, setBubbleText] = React.useState("گفتگو با منشی");
   const [logoUrl, setLogoUrl] = React.useState("");
   const [quickText, setQuickText] = React.useState("");
@@ -46,6 +50,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setAccent(tenant.accentColor || tenant.widgetSettings?.accentColor || "#10b981");
     setDomainsText((tenant.allowedDomains || []).join("\n"));
     setPosition(tenant.widgetSettings?.position === "right" ? "right" : "left");
+    setLauncherStyle((tenant.widgetSettings?.launcherStyle as LauncherStyle) || "classic");
+    setAvatar(tenant.widgetSettings?.avatar ? cloneAvatarSettings(tenant.widgetSettings.avatar) : defaultAvatarSettings());
     setBubbleText(tenant.widgetSettings?.bubbleText || "گفتگو با منشی");
     setLogoUrl(tenant.widgetSettings?.logoUrl || "");
     setQuickText((tenant.widgetSettings?.quickQuestions || []).join("\n"));
@@ -70,6 +76,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     tenantId,
     accentColor: safeAccent,
     position,
+    launcherStyle,
     bubbleText,
     logoUrl,
     name: tenant.name,
@@ -95,7 +102,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           accentColor: safeAccent,
           allowedDomains: domainsText,
           widgetSettings: {
-            position, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
+            position, launcherStyle, avatar, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
             assistantActionsEnabled, assistantAllowHtmlEdits, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
           },
         }),
@@ -187,6 +194,33 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           </div>
         </SectionCard>
       </div>
+
+      <SectionCard
+        title="دکمه شناور و کاراکتر"
+        description="استایل دکمه را انتخاب کنید: ساده و حرفه‌ای، یا یک کاراکتر زنده و بازیگوش برای کسب‌وکارهای شادتر"
+        action={<Badge variant="secondary" className="gap-1"><Sparkles className="size-3" /> جدید</Badge>}
+      >
+        <div className="space-y-5">
+          <LauncherStylePicker value={launcherStyle} onChange={setLauncherStyle} />
+          {launcherStyle === "mascot" ? (
+            <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5">
+              <AvatarSettingsPanel avatar={avatar} onChange={setAvatar} />
+            </div>
+          ) : (
+            <div className="flex items-start gap-2.5 rounded-xl border bg-muted/30 p-3 text-xs leading-6 text-muted-foreground">
+              <Info className="size-4 shrink-0 mt-0.5" />
+              <span>
+                {launcherStyle === "classic"
+                  ? "قرص کلاسیک همان ظاهر فعلی ویجت است؛ مناسب کسب‌وکارهایی که نمی‌خواهند ظاهر سایتشان تغییر کند."
+                  : launcherStyle === "round"
+                    ? "دکمه گرد، جمع‌وجور و رسمی است: نشان باتلر یا لوگوی شما داخل یک دایره هم‌رنگ برند. نگه‌داشتن روی آن در صورت فعال‌بودن گفتار صوتی، ضبط را شروع می‌کند."
+                    : "لوگوی ثابت بدون زمینه و بدون شلوغی نمایش داده می‌شود؛ مناسب برندهای رسمی. اگر لوگویی تنظیم نشده باشد، نشان باتلر با رنگ تیره نمایش داده می‌شود."}
+                {" "}برای شخصیت‌های زنده و شیطون، گزینه «کاراکتر بازیگوش» را انتخاب کنید.
+              </span>
+            </div>
+          )}
+        </div>
+      </SectionCard>
 
       <div className="grid lg:grid-cols-[1fr_360px] gap-4">
         <SectionCard title="شخصی‌سازی ویجت" description="رنگ، موقعیت، متن حباب، سوالات سریع و نمایش منابع">

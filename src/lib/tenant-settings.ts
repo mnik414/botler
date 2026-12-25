@@ -1,10 +1,20 @@
 // Single source of truth for tenant widget settings, allowed domains and public projection.
 import { createHmac, createHash, randomBytes } from "node:crypto";
+import {
+  LAUNCHER_STYLES,
+  cloneAvatarSettings,
+  defaultAvatarSettings,
+  normalizeAvatarSettings,
+  type AvatarSettings,
+  type LauncherStyle,
+} from "@/lib/avatar/config";
 
 export interface WidgetSettings {
   position: "left" | "right";
+  launcherStyle: LauncherStyle;
   bubbleText: string;
   logoUrl: string;
+  avatar: AvatarSettings;
   showSources: boolean;
   showConfidence: boolean;
   quickQuestions: string[];
@@ -23,8 +33,10 @@ export interface WidgetSettings {
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   position: "left",
+  launcherStyle: "classic",
   bubbleText: "گفتگو با منشی",
   logoUrl: "",
+  avatar: defaultAvatarSettings(),
   showSources: false,
   showConfidence: false,
   quickQuestions: [],
@@ -49,9 +61,10 @@ function safeJson<T>(raw: string | null | undefined, fallback: T): T {
 
 export function parseWidgetSettings(raw: string | null | undefined): WidgetSettings {
   const obj = safeJson<any>(raw, {});
-  const out: WidgetSettings = { ...DEFAULT_WIDGET_SETTINGS };
+  const out: WidgetSettings = { ...DEFAULT_WIDGET_SETTINGS, avatar: cloneAvatarSettings(DEFAULT_WIDGET_SETTINGS.avatar) };
   if (obj && typeof obj === "object") {
     if (obj.position === "left" || obj.position === "right") out.position = obj.position;
+    if ((LAUNCHER_STYLES as readonly string[]).includes(obj.launcherStyle)) out.launcherStyle = obj.launcherStyle as LauncherStyle;
     if (typeof obj.bubbleText === "string") out.bubbleText = obj.bubbleText.slice(0, 80);
     if (typeof obj.logoUrl === "string") out.logoUrl = obj.logoUrl.slice(0, 2000);
     if (typeof obj.showSources === "boolean") out.showSources = obj.showSources;
@@ -67,6 +80,9 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
     if (typeof obj.assistantVoiceLang === "string" && /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?$/.test(obj.assistantVoiceLang.trim())) {
       out.assistantVoiceLang = obj.assistantVoiceLang.trim().slice(0, 16);
     }
+    if (obj.avatar && typeof obj.avatar === "object" && !Array.isArray(obj.avatar)) {
+      out.avatar = normalizeAvatarSettings(obj.avatar);
+    }
   }
   return out;
 }
@@ -74,8 +90,9 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
 export function mergeWidgetSettings(raw: string | null | undefined, patch: any): WidgetSettings {
   const cur = parseWidgetSettings(raw);
   if (!patch || typeof patch !== "object") return cur;
-  const next: any = { ...cur };
+  const next: any = { ...cur, avatar: cloneAvatarSettings(cur.avatar) };
   if (patch.position === "left" || patch.position === "right") next.position = patch.position;
+  if ((LAUNCHER_STYLES as readonly string[]).includes(patch.launcherStyle)) next.launcherStyle = patch.launcherStyle;
   if (typeof patch.bubbleText === "string") next.bubbleText = patch.bubbleText.slice(0, 80);
   if (typeof patch.logoUrl === "string") next.logoUrl = patch.logoUrl.slice(0, 2000);
   if (typeof patch.showSources === "boolean") next.showSources = patch.showSources;
@@ -91,6 +108,9 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
   if (typeof patch.assistantVoiceLang === "string") {
     const lang = patch.assistantVoiceLang.trim();
     next.assistantVoiceLang = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?$/.test(lang) ? lang.slice(0, 16) : "";
+  }
+  if (patch.avatar && typeof patch.avatar === "object" && !Array.isArray(patch.avatar)) {
+    next.avatar = normalizeAvatarSettings(patch.avatar, cur.avatar);
   }
   return next as WidgetSettings;
 }

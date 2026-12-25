@@ -1,0 +1,1527 @@
+// Botler avatar runtime: a tiny spring-physics SVG character controller.
+// Shared by the widget loader (bundled into widget-avatar-<hash>.js) and the
+// dashboard/chat React previews. No framework dependencies, no eval.
+
+import {
+  AVATAR_ACTION_IDS,
+  AVATAR_CHARACTERS,
+  AVATAR_MOOD_IDS,
+  AVATAR_SIZE_PX,
+  defaultInteractions,
+  getCharacterDef,
+  type AvatarActionId,
+  type AvatarCharacterId,
+  type AvatarIdle,
+  type AvatarInteractions,
+  type AvatarMood,
+  type AvatarRoam,
+} from "./config";
+import { buildCharacterSvg, RIG_INFO } from "./characters";
+
+export type AvatarPhase = "idle" | "recording" | "transcribing" | "thinking" | "speaking" | (string & {});
+
+export interface AvatarMountOptions {
+  mode?: "fixed" | "stage" | "portrait";
+  host: HTMLElement | ShadowRoot;
+  anchorEl?: HTMLElement;
+  character?: AvatarCharacterId;
+  palette?: string;
+  customColor?: string;
+  size?: number;
+  position?: "left" | "right";
+  language?: string;
+  sound?: boolean;
+  volume?: number;
+  interactions?: Partial<AvatarInteractions>;
+  actions?: AvatarActionId[];
+  reducedMotion?: boolean;
+  entrance?: boolean;
+  onAction?: (action: AvatarActionId) => void;
+  onPoke?: (count: number) => void;
+}
+
+export interface AvatarController {
+  setPhase(phase: AvatarPhase): void;
+  setMood(mood: AvatarMood, holdMs?: number): void;
+  setOpen(open: boolean): void;
+  setHidden(hidden: boolean): void;
+  wake(force?: boolean): void;
+  poke(): void;
+  playAction(action: AvatarActionId): boolean;
+  speak(text: string): void;
+  say(text: string, ms?: number): void;
+  unlockAudio(): void;
+  startDrag(clientX: number, clientY: number): void;
+  moveDrag(clientX: number, clientY: number): void;
+  endDrag(): void;
+  cancelDrag(): void;
+  goHome(): void;
+  resize(): void;
+  getState(): { x: number; y: number; size: number; mode: string; mood: AvatarMood; asleep: boolean; dragging: boolean; actionBusy: boolean };
+  destroy(): void;
+}
+
+interface FaceParams {
+  eye: string;
+  open: number;
+  size: number;
+  s: number;
+  w: number;
+  o: number;
+  r: number;
+  browA: number;
+  browY: number;
+  browO: number;
+  browR: number;
+  cheek: number;
+  ear: number;
+  tilt: number;
+  lookX: number;
+  lookY: number;
+}
+
+const BASE: FaceParams = {
+  eye: "round", open: 1, size: 1, s: 1, w: 17, o: 0, r: 0,
+  browA: 0, browY: 0, browO: 0, browR: 0, cheek: 0.8, ear: 0, tilt: 0, lookX: 0, lookY: 0,
+};
+
+const MOODS: Record<AvatarMood, { f: Partial<FaceParams> }> = {
+  happy: { f: { o: 0.12 } },
+  love: { f: { eye: "heart", o: 0.4, w: 19, cheek: 1.2, ear: 5 } },
+  curious: { f: { size: 1.12, s: 0.3, w: 10, browO: 1, browR: -10, browY: -3, tilt: 9, ear: -6 } },
+  surprised: { f: { size: 1.3, s: 0, w: 10, o: 0.62, r: 1, browO: 1, browY: -12, ear: -14 } },
+  sad: { f: { size: 1.05, s: -0.9, w: 13, browO: 1, browA: -20, browY: 2, cheek: 0.4, ear: 32, tilt: -5 } },
+  grumpy: { f: { open: 0.66, s: -0.65, w: 14, browO: 1, browA: 22, browY: 9, cheek: 1, ear: 20 } },
+  sleepy: { f: { eye: "shut", s: 0.3, w: 8, o: 0.12, r: 1, cheek: 0.6, ear: 24, tilt: 6 } },
+  dizzy: { f: { eye: "spiral", s: -0.2, w: 15, o: 0.3, ear: 14 } },
+};
+
+const MOUTH_SHAPES: Array<[RegExp, { o: number; w: number; r: number }]> = [
+  [/[a]/, { o: 0.85, w: 18, r: 0.2 }],
+  [/[e]/, { o: 0.5, w: 20, r: 0 }],
+  [/[iy]/, { o: 0.36, w: 21, r: 0 }],
+  [/[o]/, { o: 0.78, w: 12, r: 1 }],
+  [/[uwq]/, { o: 0.4, w: 8, r: 1 }],
+  [/[mbp]/, { o: 0, w: 15, r: 0 }],
+  [/[fv]/, { o: 0.14, w: 15, r: 0 }],
+  [/[ltdnszrcgkjxh]/, { o: 0.27, w: 17, r: 0.1 }],
+];
+
+const SHAPES: Record<string, string> = {
+  heart: '<path d="M0 12C-20 0 -13 -14 -5 -11C-1 -10 0 -6 0 -6C0 -6 1 -10 5 -11C13 -14 20 0 0 12Z" fill="#f0316f"/>',
+  note: '<path d="M-3 9V-11L9 -14V5" fill="none" stroke="#2a1b4a" stroke-width="3.5"/><ellipse cx="-7" cy="9" rx="5" ry="4" fill="#2a1b4a"/><ellipse cx="5" cy="6" rx="5" ry="4" fill="#2a1b4a"/>',
+  z: '<path d="M-7 -8H7L-7 8H7" fill="none" stroke="#7c6cc2" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>',
+  star: '<path d="M0 -12L3.5 -3.5L12 0L3.5 3.5L0 12L-3.5 3.5L-12 0L-3.5 -3.5Z" fill="#ffd65c"/>',
+  crumb: '<circle r="4" fill="#b06a34"/>',
+  tear: '<path d="M0 -9C6 0 7 9 0 9C-7 9 -6 0 0 -9Z" fill="#3f8de0"/>',
+  cookie: '<circle r="19" fill="#d8914f"/><circle r="19" fill="none" stroke="#b06a34" stroke-width="3"/><g fill="#5b2d18"><circle cx="-7" cy="-6" r="3.5"/><circle cx="6" cy="-8" r="3"/><circle cx="8" cy="5" r="3.8"/><circle cx="-4" cy="8" r="3.2"/></g>',
+};
+
+const LINES = {
+  fa: {
+    mutter: ["وقت میان‌وعده‌ست؟", "دارم شمارو نگاه می‌کنم!", "پیش من بیا!", "لا لا لا. دارم کار می‌کنم.", "چه گوشه دنجی!"],
+    pokes: ["باز هم بزن!", "های! اینجا داره قلقلک می‌شه.", "این انگشت شماست؟"],
+    grumpy: "پنج بار زدی! خیلی زیاده!",
+    again: ["دوباره! دوباره!", "پرواز کردم! کوتاه بود ولی خوب بود.", "فرودم چطور بود؟"],
+    ride: "قطار نگه دار! می‌خوام پیاده شم.",
+    boo: "بوو! از اولش هم من بودم.",
+    cheer: "آفرین!",
+  },
+  en: {
+    mutter: ["Snack time yet?", "I see your cursor.", "Psst. Come say hi.", "La la la. Being a button.", "What a nice corner."],
+    pokes: ["Boop received.", "Hey! That tickles.", "Yes, this is my nose. Probably."],
+    grumpy: "Five boops! That is a lot of boops.",
+    again: ["Again! Again!", "I can fly! Briefly.", "Did I stick the landing?"],
+    ride: "Please stop the ride. I want my feet back.",
+    boo: "Boo! It was me all along.",
+    cheer: "Nice!",
+  },
+};
+
+const CSS = `
+.bav-bound{box-sizing:border-box;margin:0;padding:0;border:0;background:none;overflow:visible;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:none;cursor:grab}
+.bav-bound.bav-held{cursor:grabbing}
+.bav-bound .bav-rig{width:100%;height:100%;transform-origin:50% 92%;will-change:transform}
+.bav-bound .bav-svg{display:block;width:100%;height:100%;overflow:visible;transform-origin:50% 56%;will-change:transform;pointer-events:none}
+.bav-bound .bav-aura{position:absolute;inset:-9%;border-radius:50%;pointer-events:none;opacity:0;box-shadow:none;transition:opacity .18s,box-shadow .18s}
+.bav-bound.recording .bav-aura{opacity:1;box-shadow:0 0 0 4px rgba(240,49,111,.34),0 0 0 10px rgba(240,49,111,.12);animation:bav-pulse 1.08s ease-in-out infinite}
+.bav-bound.speaking .bav-aura{opacity:.75;box-shadow:0 0 22px 5px rgba(124,207,240,.38);animation:bav-glow 1.6s ease-in-out infinite}
+.bav-bound.bav-busy .bav-aura{opacity:.65;box-shadow:0 0 20px 5px rgba(255,214,92,.44)}
+@keyframes bav-pulse{0%,100%{transform:scale(.98);opacity:1}50%{transform:scale(1.045);opacity:.55}}
+@keyframes bav-glow{0%,100%{opacity:.45}50%{opacity:.85}}
+.bav-root{position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:1}
+.bav-root.bav-fixed{position:fixed;inset:0;z-index:2147482990}
+.bav-ground{position:absolute;left:0;top:0;width:100px;height:16px;border-radius:50%;background:radial-gradient(closest-side,rgba(30,14,60,.42),transparent);will-change:transform,opacity;pointer-events:none}
+.bav-fx{position:absolute;inset:0;overflow:visible}
+.bav-particle{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;will-change:transform,opacity}
+.bav-say{position:absolute;left:0;top:0;z-index:2;width:max-content;max-width:min(270px,calc(100% - 24px));background:#fff;color:#2a1b4a;border-radius:20px;padding:10px 15px;font-size:15px;line-height:1.38;font-weight:700;pointer-events:none;opacity:0;transition:opacity .18s;filter:drop-shadow(0 8px 18px rgba(30,14,60,.22));will-change:transform}
+.bav-say.on{opacity:1}
+.bav-say:after{content:"";position:absolute;left:var(--tail,50%);bottom:-6px;width:16px;height:16px;margin-left:-8px;background:inherit;border-radius:4px;transform:rotate(45deg);z-index:-1}
+.bav-portrait{display:block;position:relative;pointer-events:none;overflow:visible}
+.bav-portrait .bav-rig{width:100%;height:100%;transform-origin:50% 92%}
+.bav-portrait .bav-svg{display:block;width:100%;height:100%;overflow:visible;transform-origin:50% 56%}
+@media (prefers-reduced-motion:reduce){.bav-bound .bav-aura{animation:none!important}}
+`;
+
+let uid = 0;
+
+function rnd(a: number, b: number): number {
+  return a + Math.random() * (b - a);
+}
+function pick<T>(arr: T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+function clamp(v: number, a: number, b: number): number {
+  return Math.max(a, Math.min(b, v));
+}
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+function makeSet(initial: string[]): Set<string> {
+  return new Set(initial);
+}
+
+function ensureStyles(target: Node): void {
+  if (!target) return;
+  const container = target as ParentNode;
+  if (typeof container.querySelector === "function" && container.querySelector("style[data-botler-avatar]")) return;
+  const doc = target.ownerDocument || (target as Document);
+  const style = doc.createElement("style");
+  style.setAttribute("data-botler-avatar", "1");
+  style.textContent = CSS;
+  if ((target as any).nodeType === 11) (target as ShadowRoot).appendChild(style);
+  else doc.head.appendChild(style);
+}
+
+interface RigRefs {
+  svg: SVGSVGElement | null;
+  face: SVGElement;
+  shine: SVGElement;
+  cheeks: SVGElement;
+  earL: SVGElement;
+  earR: SVGElement;
+  tail: SVGElement | null;
+  antenna: SVGElement | null;
+  spikes: SVGElement | null;
+  eyes: Array<{ g: SVGElement; round: SVGElement; arc: SVGElement; shut: SVGElement; heart: SVGElement; spiral: SVGElement }>;
+  bL: SVGElement;
+  bR: SVGElement;
+  mClip: SVGElement;
+  mFill: SVGElement;
+  mLine: SVGElement;
+  teeth: SVGElement;
+  tongue: SVGElement;
+  pL: SVGElement;
+  pR: SVGElement;
+}
+
+function collectRefs(root: ParentNode): RigRefs {
+  const q = (sel: string) => root.querySelector(sel) as SVGElement;
+  const svg = root.querySelector(".bav-svg") as SVGSVGElement | null;
+  const eyeParts = (el: Element) => ({
+    g: el as SVGElement,
+    round: el.querySelector(".bav-round") as SVGElement,
+    arc: el.querySelector(".bav-arc") as SVGElement,
+    shut: el.querySelector(".bav-shut") as SVGElement,
+    heart: el.querySelector(".bav-heart") as SVGElement,
+    spiral: el.querySelector(".bav-spiral") as SVGElement,
+  });
+  return {
+    svg,
+    face: q(".bav-face"), shine: q(".bav-shine"), cheeks: q(".bav-cheeks"),
+    earL: q(".bav-earL"), earR: q(".bav-earR"),
+    tail: root.querySelector(".bav-tail") as SVGElement | null,
+    antenna: root.querySelector(".bav-antenna") as SVGElement | null,
+    spikes: root.querySelector(".bav-spikes") as SVGElement | null,
+    eyes: [eyeParts(root.querySelector(".bav-eL") as Element), eyeParts(root.querySelector(".bav-eR") as Element)],
+    bL: q(".bav-bL"), bR: q(".bav-bR"),
+    mClip: q(".bav-mClip"), mFill: q(".bav-mFill"), mLine: q(".bav-mLine"),
+    teeth: q(".bav-teeth"), tongue: q(".bav-tongue"),
+    pL: q(".bav-pawL"), pR: q(".bav-pawR"),
+  };
+}
+
+function morphShapes(word: string): Array<{ o: number; w: number; r: number }> {
+  const out: Array<{ o: number; w: number; r: number }> = [];
+  for (const ch of word.toLowerCase()) {
+    const m = MOUTH_SHAPES.find((x) => x[0].test(ch));
+    if (m && out[out.length - 1] !== m[1]) out.push(m[1]);
+  }
+  return out.length ? out : [MOUTH_SHAPES[0][1], MOUTH_SHAPES[7][1]];
+}
+
+interface TalkPlan {
+  start: number;
+  dur: number;
+  segments: Array<{ at: number; dur: number; shapes: Array<{ o: number; w: number; r: number }> }>;
+}
+
+function makeTalkPlan(text: string, now: number, maxMs = 9000): TalkPlan | null {
+  const clean = String(text || "").replace(/[*_`#>\[\](){}|]/g, " ").replace(/\s+/g, " ").trim();
+  if (!clean) return null;
+  const words = clean.split(" ").slice(0, 42);
+  const segments: TalkPlan["segments"] = [];
+  let at = 0;
+  for (const w of words) {
+    const dur = clamp(105 + Math.min(w.length, 14) * 24, 90, 240);
+    segments.push({ at, dur: Math.min(dur, 220), shapes: morphShapes(w) });
+    at += dur + 24;
+    if (at > maxMs) break;
+  }
+  return { start: now, dur: Math.min(at, maxMs), segments };
+}
+
+export function mountAvatar(options: AvatarMountOptions): AvatarController {
+  const mode = options.mode || "fixed";
+  const host = options.host;
+  const anchorEl = options.anchorEl || null;
+  const isPortrait = mode === "portrait";
+  const isFixed = mode === "fixed";
+  const interactive = !isPortrait;
+
+  const character = (AVATAR_CHARACTERS[options.character as AvatarCharacterId] ? options.character : "pip") as AvatarCharacterId;
+  const palette = typeof options.palette === "string" && (options.palette === "custom" || AVATAR_CHARACTERS[character].palettes.some((p) => p.id === options.palette))
+    ? options.palette
+    : AVATAR_CHARACTERS[character].palettes[0].id;
+  const customColor = options.customColor;
+  const size = Math.max(48, Math.round(options.size || AVATAR_SIZE_PX.md));
+  const side = options.position === "right" ? "right" : "left";
+  const lang = String(options.language || "fa").toLowerCase().startsWith("fa") ? "fa" : "en";
+  const lines = LINES[lang];
+  const rigInfo = RIG_INFO[character];
+
+  const inter: AvatarInteractions = { ...defaultInteractions(), ...(options.interactions || {}) };
+  if (Array.isArray(options.actions)) {
+    inter.actions = options.actions.filter((a, i, arr) => (AVATAR_ACTION_IDS as readonly string[]).includes(a) && arr.indexOf(a) === i);
+  } else if (options.interactions && Array.isArray(options.interactions.actions)) {
+    inter.actions = options.interactions.actions.filter((a, i, arr) => (AVATAR_ACTION_IDS as readonly string[]).includes(a) && arr.indexOf(a) === i);
+  }
+  const soundEnabled = options.sound !== undefined ? !!options.sound : !!inter.sound;
+  const volume = clamp(options.volume !== undefined ? options.volume : inter.volume / 100, 0, 1);
+  const roarMode: AvatarRoam = inter.roam;
+  const idleMode: AvatarIdle = inter.idle;
+  const canDrag = interactive && inter.drag;
+  const allowNap = interactive && inter.nap;
+  const allowChatter = interactive && inter.idleChatter;
+  const allowEntrance = options.entrance !== false;
+  const actionAllow = makeSet(inter.actions);
+
+  let reduced = options.reducedMotion;
+  if (reduced === undefined) {
+    try { reduced = window.matchMedia("(prefers-reduced-motion:reduce)").matches; } catch { reduced = false; }
+  }
+
+  // ── DOM ────────────────────────────────────────────────────────────────
+  const doc = (host as Node).ownerDocument || document;
+  ensureStyles(host);
+  const prefix = `bav${++uid}`;
+  const svgMarkup = buildCharacterSvg(character, palette, customColor, prefix);
+  let anchor: HTMLElement;
+  let root: HTMLDivElement | null = null;
+  let fxNode: HTMLDivElement | null = null;
+  let ground: HTMLDivElement | null = null;
+  let sayEl: HTMLDivElement | null = null;
+  let refs: RigRefs;
+
+  if (isPortrait) {
+    const holder = host as HTMLElement;
+    const span = doc.createElement("span");
+    span.className = "bav-portrait";
+    span.style.width = `${size}px`;
+    span.style.height = `${size}px`;
+    span.setAttribute("aria-hidden", "true");
+    span.innerHTML = `<div class="bav-rig">${svgMarkup}</div>`;
+    holder.appendChild(span);
+    anchor = span;
+    refs = collectRefs(anchor);
+  } else {
+    if (!anchorEl) throw new Error("BotlerAvatar: anchorEl is required");
+    anchor = anchorEl;
+    anchor.classList.add("bav-bound");
+    anchor.style.position = isFixed ? "fixed" : "absolute";
+    anchor.style.left = "0";
+    anchor.style.top = "0";
+    anchor.style.right = "auto";
+    anchor.style.bottom = "auto";
+    anchor.style.width = `${size}px`;
+    anchor.style.height = `${size}px`;
+    anchor.innerHTML = `<span class="bav-aura" aria-hidden="true"></span><div class="bav-rig">${svgMarkup}</div>`;
+    refs = collectRefs(anchor);
+    root = doc.createElement("div");
+    root.className = `bav-root${isFixed ? " bav-fixed" : " bav-contained"}`;
+    root.setAttribute("aria-hidden", "true");
+    root.setAttribute("dir", "ltr");
+    ground = doc.createElement("div");
+    ground.className = "bav-ground";
+    fxNode = doc.createElement("div");
+    fxNode.className = "bav-fx";
+    sayEl = doc.createElement("div");
+    sayEl.className = "bav-say";
+    sayEl.setAttribute("dir", lang === "fa" ? "rtl" : "ltr");
+    root.appendChild(ground);
+    root.appendChild(sayEl);
+    root.appendChild(fxNode);
+    host.appendChild(root);
+    ground.style.width = `${size}px`;
+    ground.style.height = `${Math.max(10, Math.round(size * 0.14))}px`;
+  }
+
+  // ── geometry / state ───────────────────────────────────────────────────
+  let bounds = { w: 0, h: 0 };
+  const sideInset = isFixed ? 18 : 14;
+  const bottomInset = isFixed ? 16 : 12;
+  let pos = { x: 0, y: 0 };
+  let vel = { x: 0, y: 0 };
+  let mode2: "rest" | "hop" | "drag" | "fly" = "rest";
+  let spot: "home" | "free" = "home";
+  let hop: { x0: number; y0: number; x: number; y: number; h: number; dur: number; p: number; sp: number; done: (ok: boolean) => void } | null = null;
+  let drag: { targetX: number; targetY: number; lx: number; ly: number; lt: number; vx: number; vy: number } | null = null;
+  let act = 0;
+  let busyAction = false;
+  let isOpen = false;
+  let hidden = false;
+  let destroyed = false;
+
+  let sq = 0;
+  let sqv = 0;
+  let tilt = 0;
+  let tiltv = 0;
+  let spin = 0;
+  let off = 0;
+  let pawY = 0;
+
+  let mood: AvatarMood = "happy";
+  let moodTimer = 0;
+  let F: FaceParams = { ...BASE };
+  let blinkAt = 2;
+  let blinkT = 0;
+  let winkT = 0;
+  let twitch = 0;
+  let twitchSide = 0;
+  let glance = { x: 0, y: 0 };
+  let glanceAt = 0;
+  let mouse = { x: 0, y: 0, t: -99999 };
+  let focusTarget: { x: number; y: number } | null = null;
+  let waving = 0;
+  let dancing = false;
+  let chewing = 0;
+  let thinking = false;
+  let recording = false;
+  let phaseTalking = false;
+  let asleep = false;
+  let orderedNap = false;
+  let sleptAt = 0;
+  let talkPlan: TalkPlan | null = null;
+  let lastInteraction = Date.now();
+  let last = 0;
+
+  let audioCtx: AudioContext | null = null;
+  let audioUnlocked = false;
+
+  let homeTimer = 0;
+  let sayTimer = 0;
+  let idleTimer = 0;
+  let introTimer = 0;
+  let entranceMode = false;
+  let raf = 0;
+  let resizeObs: ResizeObserver | null = null;
+  let cleanupFns: Array<() => void> = [];
+
+  const floor = () => Math.max(bottomInset, bounds.h - size - bottomInset);
+  const homeSpot = () => ({
+    x: side === "right" ? Math.max(sideInset, bounds.w - size - sideInset) : sideInset,
+    y: floor(),
+  });
+  const ease = (dt: number, k: number) => 1 - Math.exp(-dt * k);
+  const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+  function setTimer(fn: () => void, ms: number): number {
+    return window.setTimeout(fn, ms);
+  }
+  function clearTimer(id: number) {
+    if (id) window.clearTimeout(id);
+  }
+
+  // ── sound ──────────────────────────────────────────────────────────────
+  function audio(): AudioContext | null {
+    try {
+      const Ctor = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!Ctor) return null;
+      if (!audioCtx) audioCtx = new Ctor();
+      if (audioCtx && audioCtx.state === "suspended") void audioCtx.resume();
+      return audioCtx;
+    } catch { return null; }
+  }
+  function blip(freq: number, dur = 0.1, opts: { type?: OscillatorType; vol?: number; to?: number; at?: number } = {}) {
+    if (!soundEnabled || reduced || volume <= 0 || !audioUnlocked) return;
+    const a = audio();
+    if (!a) return;
+    try {
+      const t = a.currentTime + (opts.at || 0);
+      const o = a.createOscillator();
+      const g = a.createGain();
+      o.type = opts.type || "triangle";
+      o.frequency.setValueAtTime(freq, t);
+      o.frequency.exponentialRampToValueAtTime(Math.max(20, opts.to || freq), t + dur);
+      const peak = Math.max(0.0001, (opts.vol ?? 0.12) * volume);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(a.destination);
+      o.start(t);
+      o.stop(t + dur + 0.03);
+    } catch { /* audio is optional */ }
+  }
+  function boing() {
+    blip(240, 0.16, { to: 560, vol: 0.075, type: "sine" });
+  }
+
+  // ── geometry / layout ──────────────────────────────────────────────────
+  function readBounds() {
+    if (isPortrait) return;
+    if (isFixed) bounds = { w: window.innerWidth || doc.documentElement.clientWidth || 0, h: window.innerHeight || doc.documentElement.clientHeight || 0 };
+    else {
+      const el = host as HTMLElement;
+      bounds = { w: el.clientWidth || 0, h: el.clientHeight || 0 };
+    }
+  }
+  function toLocal(clientX: number, clientY: number) {
+    if (isFixed) return { x: clientX, y: clientY };
+    const rect = (host as HTMLElement).getBoundingClientRect();
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  }
+
+  // ── mood / phase ───────────────────────────────────────────────────────
+  function moodActive() {
+    return recording || thinking || !!talkPlan || phaseTalking || chewing > 0 || busyAction;
+  }
+  function setMood(next: AvatarMood, holdMs = 9000) {
+    if (!(AVATAR_MOOD_IDS as readonly string[]).includes(next)) return;
+    clearTimer(moodTimer);
+    moodTimer = 0;
+    if (next !== "happy" && next !== "sleepy" && holdMs > 0) {
+      const back = () => {
+        if (moodActive() || asleep) { moodTimer = setTimer(back, 1500); return; }
+        setMood("happy");
+      };
+      moodTimer = setTimer(back, holdMs);
+    }
+    if (mood === next) return;
+    mood = next;
+    if (next === "love" && root && !reduced) puff("heart", 3);
+  }
+  function wake(force = true) {
+    lastInteraction = Date.now();
+    if (!asleep) return;
+    if (!force && Date.now() - sleptAt < (orderedNap ? 7000 : 900)) return;
+    asleep = false;
+    orderedNap = false;
+    clearTimer(moodTimer);
+    setMood("surprised", 3200);
+    if (mode2 === "rest" && spot === "home" && !reduced) {
+      sqv += 3;
+      void hopInPlace(44, 0.42);
+    }
+  }
+  function sleep(byOrder = false) {
+    if (asleep || isPortrait) return;
+    asleep = true;
+    orderedNap = byOrder;
+    sleptAt = Date.now();
+    dancing = false;
+    waving = 0;
+    chewing = 0;
+    talkPlan = null;
+    clearTimer(moodTimer);
+    moodTimer = 0;
+    mood = "sleepy";
+    if (sayEl) sayEl.classList.remove("on");
+  }
+
+  // ── speech bubble ──────────────────────────────────────────────────────
+  function say(text: string, ms = 2000) {
+    if (!sayEl || isPortrait || !text) return;
+    if (isFixed && (isOpen || hidden)) return;
+    sayEl.textContent = String(text).slice(0, 160);
+    sayEl.classList.add("on");
+    clearTimer(sayTimer);
+    sayTimer = setTimer(() => { if (sayEl) sayEl.classList.remove("on"); }, ms);
+  }
+  function sayLocal(text: string, ms = 2000) {
+    say(text, ms);
+  }
+
+  // ── particles ──────────────────────────────────────────────────────────
+  function shapeEl(kind: string, x: number, y: number): SVGElement | null {
+    if (!fxNode || !SHAPES[kind]) return null;
+    const s = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("width", "1");
+    s.setAttribute("height", "1");
+    s.setAttribute("class", "bav-particle");
+    s.style.left = `${x}px`;
+    s.style.top = `${y}px`;
+    s.innerHTML = SHAPES[kind];
+    fxNode.appendChild(s);
+    return s;
+  }
+  function puff(kind: string, count = 1) {
+    if (reduced || !fxNode || isPortrait || count <= 0) return;
+    if (isFixed && hidden) return;
+    for (let i = 0; i < count; i++) {
+      const down = kind === "tear" || kind === "crumb";
+      const sx = pos.x + size * (kind === "tear" ? pick([0.3, 0.7]) : rnd(0.2, 0.8));
+      const sy = pos.y + size * (down ? 0.62 : rnd(0.05, 0.3));
+      const s = shapeEl(kind, sx, sy);
+      if (!s) continue;
+      const dx = kind === "tear" ? rnd(-8, 8) : rnd(-46, 46);
+      const dy = down ? rnd(35, 70) : rnd(-105, -60);
+      const r = kind === "tear" ? 0 : rnd(-35, 35);
+      try {
+        const anim = s.animate(
+          [
+            { transform: "scale(0) rotate(0deg)", opacity: 1 },
+            { transform: `translate(${dx * 0.5}px,${dy * 0.5}px) scale(1) rotate(${r / 2}deg)`, opacity: 1, offset: 0.4 },
+            { transform: `translate(${dx}px,${dy}px) scale(.8) rotate(${r}deg)`, opacity: 0 },
+          ],
+          { duration: rnd(900, 1500), easing: "ease-out" }
+        );
+        anim.onfinish = () => s.remove();
+        anim.oncancel = () => s.remove();
+      } catch { s.remove(); }
+    }
+  }
+  let puffAt = 0;
+  function ambientParticles(now: number) {
+    if (reduced || !fxNode || now - puffAt < 850) return;
+    puffAt = now;
+    if (asleep || mood === "sleepy") puff("z");
+    else if (mood === "love" && !recording) puff("heart");
+    else if (mood === "sad" && !recording) puff("tear");
+    else if (mood === "dizzy") puff("star");
+    if (dancing) puff("note");
+  }
+
+  // ── movement ───────────────────────────────────────────────────────────
+  function cancelHop() {
+    if (hop) {
+      const d = hop.done;
+      hop = null;
+      d(false);
+    }
+  }
+  function hopTo(x: number, y: number, h = 70, dur = 0.5, sp = 0): Promise<boolean> {
+    if (isPortrait || destroyed) return Promise.resolve(false);
+    if (hop) cancelHop();
+    return new Promise((resolve) => {
+      mode2 = "hop";
+      sqv -= 4;
+      hop = { x0: pos.x, y0: pos.y, x, y, h: reduced ? 0 : h, dur: reduced ? 0.01 : dur, p: 0, sp: reduced ? 0 : sp, done: resolve };
+      if (h > 30) boing();
+    });
+  }
+  async function travel(x: number, y: number, me: number): Promise<boolean> {
+    const n = clamp(Math.round(Math.abs(x - pos.x) / 170), 1, 7);
+    const x0 = pos.x;
+    const y0 = pos.y;
+    for (let i = 1; i <= n; i++) {
+      if (me !== act || destroyed) return false;
+      if (!(await hopTo(x0 + (x - x0) * (i / n), y0 + (y - y0) * (i / n), 46, 0.34))) return false;
+    }
+    return me === act && !destroyed;
+  }
+  function hopInPlace(h = 60, dur = 0.5, sp = 0): Promise<boolean> {
+    if (spot === "free" || mode2 === "drag" || mode2 === "fly") return hopTo(pos.x, floor(), h, dur, sp);
+    const hsp = homeSpot();
+    return hopTo(hsp.x, hsp.y, h, dur, sp);
+  }
+  async function goHome(me: number): Promise<boolean> {
+    if (isPortrait) return false;
+    const hsp = homeSpot();
+    if (await travel(hsp.x, hsp.y, me)) {
+      if (me === act) { spot = "home"; pos.y = floor(); }
+      return me === act;
+    }
+    return false;
+  }
+  function laterHome(ms = 3800) {
+    clearTimer(homeTimer);
+    homeTimer = setTimer(() => {
+      if (destroyed || mode2 !== "rest" || spot !== "free" || drag || busyAction || asleep) return;
+      const me = ++act;
+      void goHome(me);
+    }, reduced ? ms * 0.4 : ms);
+  }
+  function stopIdleActions() {
+    dancing = false;
+    waving = 0;
+    chewing = 0;
+    talkPlan = null;
+  }
+  function interrupt() {
+    act++;
+    cancelHop();
+    stopIdleActions();
+    focusTarget = null;
+    busyAction = false;
+    if (anchor) anchor.classList.remove("bav-busy");
+  }
+  function homeNow() {
+    const hsp = homeSpot();
+    pos.x = hsp.x;
+    pos.y = hsp.y;
+    vel = { x: 0, y: 0 };
+    spot = "home";
+  }
+
+  // ── drag ───────────────────────────────────────────────────────────────
+  // Store pointer offset separately to keep the drag shape simple.
+  let dragOffset: { x: number; y: number } | null = null;
+  function beginDrag(clientX: number, clientY: number) {
+    if (!canDrag || isPortrait || destroyed) return;
+    wake(true);
+    interrupt();
+    clearTimer(homeTimer);
+    const p = toLocal(clientX, clientY);
+    dragOffset = { x: p.x - pos.x, y: p.y - pos.y };
+    drag = { targetX: pos.x, targetY: pos.y, lx: p.x, ly: p.y, lt: nowMs(), vx: 0, vy: 0 };
+    mode2 = "drag";
+    spot = "free";
+    spin = 0;
+    anchor.classList.add("bav-held");
+    blip(500, 0.12, { to: 800, vol: 0.06 });
+  }
+  function moveDrag(clientX: number, clientY: number) {
+    if (!drag || !dragOffset) return;
+    const p = toLocal(clientX, clientY);
+    const now = nowMs();
+    const dt = Math.max(0.004, (now - drag.lt) / 1000);
+    drag.vx += ((p.x - drag.lx) / dt - drag.vx) * 0.45;
+    drag.vy += ((p.y - drag.ly) / dt - drag.vy) * 0.45;
+    drag.lx = p.x;
+    drag.ly = p.y;
+    drag.lt = now;
+    drag.targetX = p.x - dragOffset.x;
+    drag.targetY = p.y - dragOffset.y;
+    lastInteraction = Date.now();
+  }
+  function endDrag() {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    dragOffset = null;
+    anchor.classList.remove("bav-held");
+    if (mode2 !== "drag") return;
+    if (nowMs() - d.lt > 120) { d.vx = 0; d.vy = 0; }
+    vel = { x: clamp(d.vx, -2600, 2600), y: clamp(d.vy, -2400, 2400) };
+    mode2 = "fly";
+    if (Math.hypot(vel.x, vel.y) > 750) {
+      blip(300, 0.35, { to: 1100, vol: 0.06, type: "sine" });
+      if (!reduced) puff("star", 3);
+    }
+  }
+  function cancelDrag() {
+    if (!drag) return;
+    drag = null;
+    dragOffset = null;
+    anchor.classList.remove("bav-held");
+    if (mode2 === "drag") { mode2 = "rest"; pos.x = clamp(pos.x, 0, Math.max(0, bounds.w - size)); pos.y = floor(); }
+    laterHome(3000);
+  }
+  function landed() {
+    if (entranceMode) {
+      entranceMode = false;
+      setMood("happy");
+      laterHome(650);
+      return;
+    }
+    if (mood === "dizzy") sayLocal(lines.ride, 2600);
+    else {
+      if (!reduced) puff("star", 4);
+      setMood("happy");
+      if (Math.random() < 0.65) sayLocal(pick(lines.again), 2200);
+    }
+    laterHome();
+  }
+
+  // ── actions ────────────────────────────────────────────────────────────
+  function setRecordingVisual(on: boolean) {
+    recording = on;
+    if (anchor) anchor.classList.toggle("recording", on);
+    if (on) {
+      talkPlan = null;
+      wake(true);
+    }
+  }
+  function setPhase(phase: AvatarPhase) {
+    if (isPortrait) {
+      recording = phase === "recording";
+      thinking = phase === "transcribing" || phase === "thinking";
+      phaseTalking = phase === "speaking";
+      if (phase !== "idle") { asleep = false; }
+      return;
+    }
+    if (phase === "recording") setRecordingVisual(true);
+    else setRecordingVisual(false);
+    if (anchor) anchor.classList.toggle("speaking", phase === "speaking");
+    thinking = phase === "transcribing" || phase === "thinking";
+    phaseTalking = phase === "speaking";
+    if (phase !== "idle") {
+      wake(true);
+      lastInteraction = Date.now();
+    }
+    if (phase === "thinking" || phase === "transcribing") {
+      talkPlan = null;
+      if (!asleep) setMood("curious", 0);
+    } else if (phase === "speaking") {
+      if (mood === "sleepy") setMood("happy");
+    } else if (phase === "idle" && !busyAction && !asleep && (mood === "curious" || mood === "surprised") && !talkPlan) {
+      const t = setTimer(() => { if (!moodActive() && !asleep && (mood === "curious" || mood === "surprised")) setMood("happy"); }, 900);
+      moodTimer = t;
+    }
+  }
+  function speak(text: string) {
+    if (isPortrait) return;
+    const plan = makeTalkPlan(text, nowMs());
+    if (!plan) return;
+    wake(true);
+    talkPlan = plan;
+    lastInteraction = Date.now();
+    if (mood === "sleepy" || mood === "sad") setMood("happy", 0);
+  }
+  function unlockAudio() {
+    audioUnlocked = true;
+    if (
+      soundEnabled && !reduced && volume > 0) {
+      try {
+        const a = audio();
+        if (a && a.state === "suspended") void a.resume();
+      } catch { /* ignore */ }
+    }
+  }
+  function poke() {
+    if (isPortrait) return;
+    wake(true);
+    lastInteraction = Date.now();
+    unlockAudio();
+    sqv += 4.5;
+    boing();
+    if (waving > 0 || busyAction || recording) return;
+    if (!inter.poke) { winkT = 0.3; return; }
+    const n = Date.now();
+    pokeTimes = pokeTimes.filter((t) => n - t < 2600);
+    pokeTimes.push(n);
+    if (pokeTimes.length >= 5) {
+      pokeTimes = [];
+      setMood("grumpy", 6000);
+      sayLocal(lines.grumpy, 2300);
+      if (options.onPoke) options.onPoke(5);
+      return;
+    }
+    winkT = 0.36;
+    if (Math.random() < 0.34) sayLocal(pick(lines.pokes), 1500);
+    if (options.onPoke) options.onPoke(pokeTimes.length);
+  }
+  let pokeTimes: number[] = [];
+
+  async function playAction(action: AvatarActionId): Promise<boolean> {
+    if (isPortrait || destroyed || mode2 === "drag") return false;
+    if (!(AVATAR_ACTION_IDS as readonly string[]).includes(action)) return false;
+    if (!actionAllow.has(action)) return false;
+    wake(true);
+    lastInteraction = Date.now();
+    unlockAudio();
+    interrupt();
+    const me = ++act;
+    busyAction = true;
+    if (anchor) anchor.classList.add("bav-busy");
+    if (options.onAction) { try { options.onAction(action); } catch { /* ignore */ } }
+    let ok = true;
+    try {
+      if (action === "dance") {
+        setMood("happy", 0);
+        const cols: AvatarMood[] = ["love", "curious", "surprised", "happy"];
+        const bass = [110, 110, 165, 131];
+        dancing = true;
+        for (let i = 0; i < 8 && me === act && !destroyed; i++) {
+          blip(130, 0.13, { to: 42, vol: 0.22, type: "sine" });
+          blip(bass[i % 4], 0.2, { vol: 0.08, at: 0.2 });
+          if (i % 2) blip(pick([523, 659, 784]), 0.12, { vol: 0.05, at: 0.1 });
+          if (i % 4 === 3) setMood(cols[(i / 4) | 0] || "happy", 1200);
+          await wait(reduced ? 150 : 420);
+        }
+        if (me === act) { dancing = false; setMood("happy"); if (!reduced) puff("star", 4); }
+      } else if (action === "jump") {
+        setMood("happy", 0);
+        for (const h of [80, 135, Math.min(210, bounds.h * 0.35)]) {
+          if (me !== act || destroyed) { ok = false; break; }
+          if (!(await hopInPlace(h, 0.38 + h / 650))) { ok = false; break; }
+        }
+        if (ok && me === act && !reduced) puff("star", 5);
+      } else if (action === "spin") {
+        setMood("surprised", 0);
+        if (!(await hopInPlace(Math.min(130, bounds.h * 0.25), 0.9, 720))) ok = false;
+        if (ok && me === act) { setMood("dizzy", 4200); if (!reduced) puff("star", 4); }
+      } else if (action === "wave") {
+        setMood("happy", 0);
+        waving = 2.3;
+        await wait(reduced ? 500 : 2300);
+      } else if (action === "sing") {
+        setMood("love", 0);
+        const notes = [262, 262, 392, 392, 440, 440, 392, 349];
+        const words = ["la", "la", "laa", "la", "la", "laa", "la", "laaa"];
+        const segments: TalkPlan["segments"] = [];
+        let at = 0;
+        for (let i = 0; i < notes.length; i++) {
+          const dur = i === 5 || i === 7 ? 520 : 330;
+          segments.push({ at, dur: dur * (reduced ? 0.3 : 0.92), shapes: morphShapes(words[i]) });
+          at += dur * (reduced ? 0.35 : 1);
+        }
+        talkPlan = { start: nowMs(), dur: at, segments };
+        for (let i = 0; i < notes.length && me === act && !destroyed; i++) {
+          const long = i === 5 || i === 7;
+          blip(notes[i] * 2, (long ? 0.5 : 0.31), { vol: 0.1 });
+          blip(notes[i] * 2.01, (long ? 0.5 : 0.31), { type: "sine", vol: 0.06 });
+          if (i % 2 === 0 && !reduced) puff("note", 1);
+          await wait((long ? 520 : 330) * (reduced ? 0.35 : 1));
+        }
+      } else if (action === "walk") {
+        setMood("curious", 0);
+        await wait(reduced ? 80 : 500);
+        if (me !== act || destroyed) ok = false;
+        else {
+          const hsp = homeSpot();
+          let span = roarMode === "page" ? bounds.w * 0.42 : Math.min(bounds.w * 0.24, 180);
+          if (isOpen) span = Math.min(span, 80);
+          span = Math.max(0, Math.min(span, side === "left" ? bounds.w - size - sideInset - hsp.x : hsp.x - sideInset));
+          if (span > 24) {
+            spot = "free";
+            const targetX = hsp.x + (side === "left" ? span : -span);
+            ok = await travel(targetX, floor(), me);
+            if (ok) { spot = "free"; winkT = 0.55; await wait(reduced ? 150 : 700); if (me === act) ok = await goHome(me); }
+          } else {
+            ok = await hopInPlace(50, 0.45);
+          }
+        }
+        if (ok && me === act) setMood("happy");
+      } else if (action === "hide") {
+        setMood("curious", 0);
+        if (me !== act) ok = false;
+        else {
+          spot = "free";
+          ok = await hopTo(pos.x, bounds.h + size * 0.55, 0, 0.3);
+          if (ok && me === act) {
+            await wait(reduced ? 160 : 650);
+            if (me !== act) ok = false;
+            else {
+              pos.x = clamp(homeSpot().x + rnd(-24, 24), 0, Math.max(0, bounds.w - size));
+              pos.y = bounds.h + size * 0.55;
+              setMood("surprised", 0);
+              ok = await hopTo(pos.x, floor(), 170, 0.7);
+              if (ok && me === act) {
+                spot = "home";
+                if (!reduced) puff("star", 5);
+                sayLocal(lines.boo, 2200);
+                boing();
+                await wait(reduced ? 350 : 1200);
+              }
+            }
+          }
+        }
+      } else if (action === "cookie") {
+        setMood("surprised", 0);
+        const cxp = clamp(pos.x + size * 0.5 + rnd(20, 60), size * 0.4, bounds.w - size * 0.4);
+        const cyp = floor() + size * 0.62;
+        const startY = cyp - Math.min(bounds.h - 60, 280);
+        if (root && fxNode) {
+          const cookie = shapeEl("cookie", cxp, startY);
+          if (cookie) {
+            focusTarget = { x: cxp, y: cyp };
+            if (!reduced) {
+              try {
+                await cookie.animate(
+                  [{ transform: "translateY(0) rotate(0deg)" }, { transform: `translateY(${cyp - startY}px) rotate(300deg)` }],
+                  { duration: 650, easing: "cubic-bezier(.5,0,.9,.6)" }
+                ).finished;
+              } catch { await wait(300); }
+            } else { await wait(120); }
+            cookie.remove();
+            focusTarget = null;
+            if (me !== act || destroyed) ok = false;
+            else {
+              chewing = 1.4;
+              setMood("love", 4400);
+              for (let i = 0; i < 5 && me === act && !destroyed; i++) {
+                if (!reduced) puff("crumb", 2);
+                blip(rnd(120, 200), 0.06, { type: "square", vol: 0.045 });
+                await wait(reduced ? 120 : 250);
+              }
+              if (me === act) { chewing = 0; await wait(reduced ? 150 : 450); }
+            }
+          }
+        }
+      } else if (action === "nap") {
+        sleep(true);
+        await wait(reduced ? 100 : 350);
+        if (me === act) {
+          busyAction = false;
+          if (anchor) anchor.classList.remove("bav-busy");
+        }
+        return true;
+      }
+    } catch { ok = false; }
+    if (me === act) {
+      busyAction = false;
+      if (anchor) anchor.classList.remove("bav-busy");
+      if (action !== "nap" && !asleep) {
+        if (mood === "surprised" || mood === "curious") setMood("happy", 800);
+      }
+      if (spot === "free" && mode2 === "rest" && !drag) laterHome(3600);
+    }
+    return ok && me === act && !destroyed;
+  }
+
+  // ── idle autonomy ──────────────────────────────────────────────────────
+  function scheduleIdle() {
+    clearTimer(idleTimer);
+    idleTimer = 0;
+    if (destroyed || isPortrait || idleMode === "off") return;
+    const delay = idleMode === "subtle" ? rnd(11000, 17000) : rnd(6000, 11000);
+    idleTimer = setTimer(() => {
+      idleTimer = 0;
+      runIdleTick();
+      scheduleIdle();
+    }, delay);
+  }
+  function runIdleTick() {
+    if (destroyed || isPortrait || asleep || recording || thinking || phaseTalking || talkPlan || busyAction || drag || mode2 !== "rest" || spot !== "home" || isFixed && hidden) return;
+    if (isFixed && isOpen) return;
+    if (inter.nap && Date.now() - lastInteraction > inter.napAfterSec * 1000) { sleep(false); return; }
+    if (reduced) { winkT = 0.32; return; }
+    const lively = idleMode === "lively";
+    const r = Math.random();
+    if (r < 0.22) winkT = 0.38;
+    else if (r < 0.4) void hopInPlace(34, 0.34);
+    else if (r < 0.52) { twitch = 26; twitchSide = Math.random() < 0.5 ? 0 : 1; }
+    else if (lively && r < 0.62) void hopInPlace(70, 0.62, 360);
+    else if (lively && r < 0.74 && allowChatter) sayLocal(pick(lines.mutter), 2100);
+    else if (lively && r < 0.9 && roarMode !== "dock" && !isOpen) roamSomewhere();
+  }
+  function roamSomewhere() {
+    if (isPortrait || busyAction || asleep || isOpen || roarMode === "dock" || mode2 !== "rest" || spot !== "home") return;
+    const me = ++act;
+    const hsp = homeSpot();
+    // The mascot docks at a viewport edge, so "roam" always travels away from
+    // that edge (to the right when docked left, to the left when docked right).
+    const away = side === "left" ? bounds.w - size - sideInset - hsp.x : hsp.x - sideInset;
+    const maxSpan = Math.max(0, Math.min(away, roarMode === "page" ? bounds.w : 190));
+    if (maxSpan < 24) return;
+    const span = rnd(Math.min(42, maxSpan), maxSpan);
+    const targetX = clamp(hsp.x + (side === "left" ? span : -span), sideInset, Math.max(sideInset, bounds.w - size - sideInset));
+    busyAction = true;
+    if (anchor) anchor.classList.add("bav-busy");
+    void (async () => {
+      spot = "free";
+      let ok = await travel(targetX, floor(), me);
+      if (ok && me === act) { await wait(reduced ? 80 : 900); if (me === act) { winkT = 0.45; await wait(reduced ? 50 : 350); ok = await goHome(me); } }
+      if (me === act) {
+        busyAction = false;
+        if (anchor) anchor.classList.remove("bav-busy");
+        if (!ok) { spot = "home"; }
+      }
+    })();
+  }
+
+  // ── draw ───────────────────────────────────────────────────────────────
+  function talkMouth(now: number, t: number): { o: number; w: number; r: number } | null {
+    if (talkPlan) {
+      const elapsed = now - talkPlan.start;
+      if (elapsed > talkPlan.dur) { talkPlan = null; }
+      else {
+        let seg = talkPlan.segments[0];
+        for (const s of talkPlan.segments) { if (s.at <= elapsed) seg = s; else break; }
+        const local = clamp((elapsed - seg.at) / Math.max(1, seg.dur), 0, 0.999);
+        const sh = seg.shapes[Math.min(seg.shapes.length - 1, Math.floor(local * seg.shapes.length))];
+        if (sh) return sh;
+      }
+    }
+    if (phaseTalking) {
+      const wave = Math.sin(t * 17.2) * 0.5 + 0.5;
+      return { o: 0.12 + wave * 0.55, w: 14 + Math.sin(t * 9.1) * 3.5, r: wave > 0.68 ? 0.45 : 0.08 };
+    }
+    return null;
+  }
+
+  function drawRig(now: number, t: number) {
+    const n = (v: number) => v.toFixed(2);
+    refs.face.setAttribute("transform", `translate(${n(F.lookX * 11)} ${n(F.lookY * 8)})`);
+    refs.shine.setAttribute("transform", `translate(${n(-F.lookX * 4)} 0) rotate(-9 84 60)`);
+    const piv = rigInfo.earPivots;
+    refs.earL.setAttribute("transform", `rotate(${n(-F.ear + (twitch && twitchSide === 0 ? twitch : 0))} ${piv[0][0]} ${piv[0][1]})`);
+    refs.earR.setAttribute("transform", `rotate(${n(F.ear - (twitch && twitchSide === 1 ? twitch : 0))} ${piv[1][0]} ${piv[1][1]})`);
+    if (refs.tail && rigInfo.tailPivot) {
+      const p = rigInfo.tailPivot;
+      const wag = reduced ? 0 : Math.sin(t * (dancing ? 9 : 2.5)) * (dancing ? 11 : 5) + clamp(tilt * 0.25, -8, 8) - F.lookX * 3;
+      refs.tail.setAttribute("transform", `rotate(${n(wag)} ${p[0]} ${p[1]})`);
+    }
+    if (refs.antenna && rigInfo.antennaPivot) {
+      const p = rigInfo.antennaPivot;
+      const sway = (reduced ? 0 : Math.sin(t * (dancing ? 8 : 3.1)) * (dancing ? 16 : 5) - tilt * 0.55 - clamp(vel.y * 0.012, -25, 25));
+      refs.antenna.setAttribute("transform", `rotate(${n(sway)} ${p[0]} ${p[1]})`);
+    }
+    if (refs.spikes && rigInfo.spikePivot) {
+      const p = rigInfo.spikePivot;
+      const wig = (reduced ? 0 : Math.sin(t * (dancing ? 9 : 2.8 + 0.4) * 1.0) * (dancing ? 4 : 1.6) + clamp(tilt * 0.12, -4, 4));
+      refs.spikes.setAttribute("transform", `rotate(${n(wig)} ${p[0]} ${p[1]})`);
+    }
+    refs.cheeks.setAttribute("opacity", n(clamp(F.cheek, 0, 1)));
+
+    refs.eyes.forEach((e, i) => {
+      const open = i === 1 && winkT > 0 ? 0 : F.open;
+      let kind = F.eye;
+      if (kind === "round" && open < 0.16) kind = winkT > 0 && i === 1 ? "arc" : "shut";
+      const kinds: Array<"round" | "arc" | "shut" | "heart" | "spiral"> = ["round", "arc", "shut", "heart", "spiral"];
+      for (const k of kinds) e[k].style.display = k === kind ? "" : "none";
+      e.g.setAttribute("transform", `translate(${n((i ? 133 : 67) + F.lookX * 3)} ${n(112 + F.lookY * 3)})`);
+      if (kind === "round") e.round.setAttribute("transform", `scale(${n(F.size)} ${n(F.size * open)})`);
+      if (kind === "spiral") e.spiral.setAttribute("transform", `rotate(${n(reduced ? 20 : t * 260 * (i ? -1 : 1))})`);
+      if (kind === "heart") e.heart.setAttribute("transform", `scale(${n(1.02 + Math.sin(t * 7) * 0.1)})`);
+    });
+
+    refs.bL.setAttribute("transform", `translate(67 ${n(84 + F.browY)}) rotate(${n(F.browA)})`);
+    refs.bR.setAttribute("transform", `translate(133 ${n(84 + F.browY + F.browR)}) rotate(${n(-F.browA)})`);
+    refs.bL.style.opacity = n(F.browO);
+    refs.bR.style.opacity = n(F.browO);
+
+    const y = 139 - F.s * 2 - F.r * F.o * 2;
+    const a = 100 - F.w;
+    const b = 100 + F.w;
+    const c = F.s * 13;
+    const top = y + c * (1 - F.r * F.o) - F.o * F.r * 20;
+    const bot = y + c + F.o * 40;
+    const d = `M${n(a)} ${n(y)}C${n(a)} ${n(top)} ${n(b)} ${n(top)} ${n(b)} ${n(y)}C${n(b)} ${n(bot)} ${n(a)} ${n(bot)} ${n(a)} ${n(y)}Z`;
+    refs.mClip.setAttribute("d", d);
+    refs.mFill.setAttribute("d", d);
+    refs.mLine.setAttribute("d", d);
+    refs.teeth.setAttribute("y", n(y + (top - y) * 0.75 - 2));
+    refs.teeth.style.opacity = F.o > 0.3 && F.r < 0.5 ? "1" : "0";
+    refs.tongue.setAttribute("cy", n(y + (bot - y) * 0.75 + 3));
+    refs.tongue.style.opacity = F.o > 0.15 ? "1" : "0";
+  }
+
+  // ── frame loop ─────────────────────────────────────────────────────────
+  function frame(now: number) {
+    if (destroyed) return;
+    raf = window.requestAnimationFrame(frame);
+    const dt = Math.min(0.034, Math.max(0.001, (now - last) / 1000));
+    const t = now / 1000;
+    last = now;
+    const e = (k: number) => ease(dt, k);
+    let lean = 0;
+
+    if (mode2 === "hop" && hop) {
+      hop.p = Math.min(1, hop.p + dt / hop.dur);
+      const p = hop.p;
+      const px = pos.x;
+      pos.x = hop.x0 + (hop.x - hop.x0) * p;
+      pos.y = hop.y0 + (hop.y - hop.y0) * p - 4 * hop.h * p * (1 - p);
+      spin = hop.sp * (p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p));
+      lean = clamp(((pos.x - px) / dt) * 0.025, -16, 16);
+      if (p >= 1) {
+        const done = hop.done;
+        hop = null;
+        mode2 = "rest";
+        spin = 0;
+        sqv += 5;
+        done(true);
+      }
+    } else if (mode2 === "drag" && drag) {
+      const px = pos.x;
+      pos.x += (drag.targetX - pos.x) * e(24);
+      pos.y += (drag.targetY - pos.y) * e(24);
+      lean = clamp(((pos.x - px) / dt) * 0.025, -38, 38);
+      drag.vx *= Math.exp(-dt * 6);
+      drag.vy *= Math.exp(-dt * 6);
+    } else if (mode2 === "fly") {
+      vel.y += 2700 * dt;
+      pos.x += vel.x * dt;
+      pos.y += vel.y * dt;
+      spin += vel.x * 0.45 * dt;
+      const maxX = Math.max(0, bounds.w - size);
+      if (pos.x < 0 || pos.x > maxX) {
+        pos.x = clamp(pos.x, 0, maxX);
+        vel.x *= -0.65;
+        tiltv += vel.x * 0.2;
+        boing();
+      }
+      if (pos.y < -size * 1.5 && vel.y < 0) vel.y *= 0.8;
+      if (pos.y > floor()) {
+        pos.y = floor();
+        sqv += clamp(vel.y * 0.005, 1, 8);
+        if (Math.abs(vel.y) < 190) {
+          mode2 = "rest";
+          spot = "free";
+          spin = 0;
+          landed();
+        } else {
+          vel.y *= -0.52;
+          vel.x *= 0.72;
+          boing();
+        }
+      }
+    } else if (!isPortrait) {
+      if (spot === "home") {
+        const hsp = homeSpot();
+        pos.x += (hsp.x - pos.x) * e(18);
+        pos.y += (hsp.y - pos.y) * e(18);
+      } else if (!drag) {
+        pos.x = clamp(pos.x, 0, Math.max(0, bounds.w - size));
+        pos.y = floor();
+      }
+    }
+
+    if (mode2 === "rest" && spin) spin *= 1 - e(12);
+    sqv += (-sq * 420 - sqv * 15) * dt;
+    sq += sqv * dt;
+
+    // ── expression targets
+    const T: FaceParams = { ...BASE, ...MOODS[mood].f };
+    if (now - glanceAt > 0) {
+      glance = { x: rnd(-1, 1), y: rnd(-0.6, 0.6) };
+      glanceAt = now + rnd(900, 2800);
+    }
+    let gx = glance.x;
+    let gy = glance.y;
+    let look: { x: number; y: number } | null = null;
+    if (focusTarget) look = focusTarget;
+    else if (!isPortrait && now - mouse.t < 3500) look = mouse;
+    if (look) {
+      gx = Math.tanh((look.x - (pos.x + size / 2)) / 260);
+      gy = Math.tanh((look.y - (pos.y + size / 2)) / 260);
+    }
+    if (thinking) { gx = 0.6; gy = -0.9; T.s = 0.2; T.w = 9; T.browO = 1; T.browR = -9; }
+    if (asleep) { gx = 0; gy = 0.35; }
+    T.lookX = gx;
+    T.lookY = gy;
+
+    if (mode2 === "drag" || mode2 === "fly") {
+      if (mood !== "dizzy") { T.size = 1.25; T.s = 0.3; T.o = 0.75; T.w = 13; T.r = 0.8; T.eye = "round"; }
+      T.ear = -clamp(vel.y * 0.02, -30, 30);
+    }
+    if (recording) {
+      T.ear = -10;
+      T.size = 1.08;
+      T.s = 0.32;
+      T.w = 10;
+      T.browO = 0.7;
+      T.browY = -4;
+      T.cheek = 1;
+      T.tilt = 3;
+      T.open = 1.04;
+      T.eye = "round";
+    }
+    if (chewing > 0) {
+      chewing -= dt;
+      T.o = 0.28 + 0.28 * Math.sin(t * 26);
+      T.w = 14;
+      T.r = 0.3;
+      T.eye = "arc";
+    }
+    if (dancing) T.eye = Math.sin(t * 3.1) > -0.2 ? "arc" : "round";
+    if (asleep) { T.o = 0.13 + 0.1 * Math.sin(t * 1.8); T.eye = "shut"; T.s = 0.3; T.w = 8; T.r = 1; }
+    if (waving > 0) { T.cheek = Math.max(T.cheek, 1); T.s = Math.max(T.s, 0.5); }
+
+    blinkAt -= dt;
+    if (blinkAt < 0) {
+      blinkAt = rnd(1.8, 5);
+      blinkT = 0.13;
+      if (Math.random() < 0.2) blinkAt = 0.28;
+    }
+    if (blinkT > 0) { blinkT -= dt; T.open = 0; }
+    if (winkT > 0) winkT -= dt;
+    twitch *= Math.exp(-dt * 9);
+    if (!asleep && !isPortrait && Math.random() < dt * 0.35) {
+      twitch = rnd(14, 26);
+      twitchSide = Math.random() < 0.5 ? 0 : 1;
+    }
+
+    const mouth = talkMouth(now, t);
+    if (mouth && !asleep) {
+      T.o = mouth.o * (reduced ? 0.6 : 1);
+      T.w = mouth.w;
+      T.r = mouth.r;
+      T.s *= 0.6;
+      T.cheek += 0.15;
+      T.eye = mood === "love" ? "heart" : mood === "dizzy" ? "spiral" : "round";
+    }
+    // `phaseTalking` talking is a state: mouth override wins over idle chatter.
+    for (const k of Object.keys(T) as Array<keyof FaceParams>) {
+      if (k === "eye") { F.eye = T.eye; continue; }
+      const target = T[k] as number;
+      const cur = F[k] as number;
+      const speed = k === "open" ? 45 : k === "o" || k === "w" || k === "r" || k === "s" ? 34 : k === "lookX" || k === "lookY" ? 9 : 11;
+      (F[k] as number) = cur + (target - cur) * e(speed);
+    }
+
+    off = 0;
+    let dTilt = 0;
+    if (dancing && !reduced) {
+      const b = t * Math.PI * 2;
+      off = -Math.abs(Math.sin(b)) * size * 0.15;
+      dTilt = Math.sin(b) * 15;
+      sq += Math.cos(b * 2) * 0.012;
+    }
+    if ((phaseTalking || talkPlan) && !reduced) {
+      off -= F.o * 3;
+      dTilt += Math.sin(t * 4.2) * 2.5;
+    }
+    if (mood === "dizzy" && !reduced) dTilt += Math.sin(t * 5) * 8;
+    if (recording && !reduced) dTilt += Math.sin(t * 3.1) * 1.6;
+    if (mode2 === "drag" || mode2 === "fly") dTilt = 0;
+    tiltv += ((F.tilt + lean + dTilt - tilt) * 190 - tiltv * 17) * dt;
+    tilt += tiltv * dt;
+
+    const breath = reduced ? 0 : Math.sin(t * (asleep ? 1.8 : 2.6)) * (asleep ? 0.03 : 0.014);
+    const s = clamp(sq + breath, -0.35, 0.4);
+
+    if (!isPortrait) {
+      anchor.style.transform = `translate3d(${pos.x.toFixed(2)}px,${pos.y.toFixed(2)}px,0)`;
+    }
+    const rig = anchor.querySelector(".bav-rig") as HTMLElement | null;
+    if (rig) rig.style.transform = `translateY(${off.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg) scale(${(1 + s * 0.75).toFixed(3)},${(1 - s).toFixed(3)})`;
+    if (refs.svg) refs.svg.style.transform = `rotate(${spin.toFixed(2)}deg)`;
+
+    drawRig(now, t);
+
+    if (waving > 0) waving -= dt;
+    const wv = waving > 0 ? 1 : 0;
+    pawY += (wv - pawY) * e(14);
+    const pd = dancing ? Math.sin(t * Math.PI * 2) * 16 : 0;
+    refs.pR.setAttribute("transform", `translate(${(140 + pawY * 48).toFixed(2)} ${(180 - pawY * 88 - Math.max(0, pd) * 2).toFixed(2)}) rotate(${(pawY * (Math.sin(t * 15) * 32 - 40)).toFixed(2)} 0 14)`);
+    refs.pL.setAttribute("transform", `translate(60 ${(180 - Math.max(0, -pd) * 2).toFixed(2)})`);
+
+    if (!isPortrait && ground) {
+      const h = clamp((floor() - pos.y - off) / 260, 0, 1);
+      ground.style.transform = `translate3d(${pos.x.toFixed(2)}px,${bounds.h - 13}px,0) scale(${(1 - h * 0.5).toFixed(3)})`;
+      ground.style.opacity = isFixed && hidden || pos.y > floor() + 8 ? "0" : String(clamp(1 - h * 0.8, 0, 1));
+    }
+    if (sayEl && sayEl.classList.contains("on")) {
+      const bw = sayEl.offsetWidth;
+      const bh = sayEl.offsetHeight;
+      const cx = pos.x + size / 2;
+      const bx = clamp(cx - bw * 0.6, 12, Math.max(12, bounds.w - bw - 12));
+      const by = Math.max(12, Math.min(bounds.h - bh - 12, pos.y - bh - 12));
+      sayEl.style.transform = `translate3d(${bx.toFixed(1)}px,${by.toFixed(1)}px,0)`;
+      sayEl.style.setProperty("--tail", `${clamp(cx - bx, 26, Math.max(26, bw - 26))}px`);
+    }
+
+    if (!isPortrait) {
+      ambientParticles(now);
+      if (!asleep && allowNap && !isOpen && !busyAction && !recording && !thinking && !phaseTalking && !talkPlan && mode2 === "rest" && spot === "home" && Date.now() - lastInteraction > inter.napAfterSec * 1000) {
+        sleep(false);
+      }
+    }
+  }
+
+  // ── listeners / boot ───────────────────────────────────────────────────
+  function updateBounds(initial = false) {
+    if (isPortrait) return;
+    const old = bounds;
+    readBounds();
+    if (initial) {
+      homeNow();
+      return;
+    }
+    if (old.w === 0 || old.h === 0) { homeNow(); return; }
+    if (mode2 === "rest" && spot === "home") homeNow();
+    else {
+      pos.x = clamp(pos.x, 0, Math.max(0, bounds.w - size));
+      if (mode2 === "rest") pos.y = floor();
+    }
+  }
+
+  if (isPortrait) {
+    homeNow();
+  } else {
+    updateBounds(true);
+    const rsp = homeSpot();
+    const startAtHome = reduced || idleMode !== "lively" || !isFixed;
+    if (isFixed && !startAtHome && allowEntrance) {
+      pos = { x: rsp.x, y: -size * 1.3 };
+      mode2 = "fly";
+      spot = "free";
+      entranceMode = true;
+      vel = { x: side === "left" ? 34 : -34, y: 0 };
+      clearTimer(introTimer);
+      introTimer = setTimer(() => {
+        if (!destroyed && mode2 === "rest" && !isOpen && !busyAction && !recording) sayLocal(pick(lines.mutter), 2200);
+      }, 1700);
+    } else {
+      homeNow();
+    }
+
+    const onResize = () => updateBounds(false);
+    if (isFixed) {
+      window.addEventListener("resize", onResize);
+      cleanupFns.push(() => window.removeEventListener("resize", onResize));
+    } else if (typeof ResizeObserver !== "undefined") {
+      const hostEl = host as HTMLElement;
+      resizeObs = new ResizeObserver(() => updateBounds(false));
+      resizeObs.observe(hostEl);
+      cleanupFns.push(() => { if (resizeObs) resizeObs.disconnect(); });
+    }
+
+    const setMouseFromEvent = (cx: number, cy: number) => {
+      const p = toLocal(cx, cy);
+      mouse.x = p.x;
+      mouse.y = p.y;
+      mouse.t = nowMs();
+    };
+
+    if (isFixed) {
+      const onMove = (ev: PointerEvent) => {
+        setMouseFromEvent(ev.clientX, ev.clientY);
+        lastInteraction = Date.now();
+        if (asleep) wake(false);
+      };
+      const onActivity = () => { lastInteraction = Date.now(); if (asleep) wake(false); };
+      window.addEventListener("pointermove", onMove, { passive: true });
+      window.addEventListener("pointerdown", onActivity, { passive: true });
+      window.addEventListener("keydown", onActivity);
+      window.addEventListener("wheel", onActivity, { passive: true });
+      cleanupFns.push(() => window.removeEventListener("pointermove", onMove));
+      cleanupFns.push(() => window.removeEventListener("pointerdown", onActivity));
+      cleanupFns.push(() => window.removeEventListener("keydown", onActivity));
+      cleanupFns.push(() => window.removeEventListener("wheel", onActivity));
+    } else {
+      const hostEl = host as HTMLElement;
+      const onMove = (ev: PointerEvent) => {
+        const local = toLocal(ev.clientX, ev.clientY);
+        mouse.x = local.x;
+        mouse.y = local.y;
+        mouse.t = nowMs();
+        lastInteraction = Date.now();
+        if (asleep) wake(false);
+      };
+      const onLeave = () => { mouse.t = -99999; };
+      const onDown = () => { lastInteraction = Date.now(); if (asleep) wake(false); };
+      hostEl.addEventListener("pointermove", onMove);
+      hostEl.addEventListener("pointerleave", onLeave);
+      hostEl.addEventListener("pointerdown", onDown);
+      cleanupFns.push(() => hostEl.removeEventListener("pointermove", onMove));
+      cleanupFns.push(() => hostEl.removeEventListener("pointerleave", onLeave));
+      cleanupFns.push(() => hostEl.removeEventListener("pointerdown", onDown));
+    }
+    scheduleIdle();
+  }
+
+  if (typeof window !== "undefined" && window.matchMedia) {
+    try {
+      const mq = window.matchMedia("(prefers-reduced-motion:reduce)");
+      const onMq = () => { reduced = mq.matches; };
+      if (typeof mq.addEventListener === "function") {
+        mq.addEventListener("change", onMq);
+        cleanupFns.push(() => mq.removeEventListener("change", onMq));
+      }
+    } catch { /* ignore */ }
+  }
+
+  last = nowMs();
+  raf = window.requestAnimationFrame(frame);
+
+  return {
+    setPhase,
+    setMood,
+    setOpen(open: boolean) {
+      isOpen = !!open;
+      if (isOpen) {
+        clearTimer(idleTimer);
+        idleTimer = 0;
+        clearTimer(homeTimer);
+        if (!isPortrait && mode2 === "rest" && spot === "free" && !drag && !busyAction) {
+          const me = ++act;
+          void goHome(me);
+        }
+        if (sayEl) sayEl.classList.remove("on");
+      } else {
+        lastInteraction = Date.now();
+        scheduleIdle();
+      }
+    },
+    setHidden(v: boolean) {
+      hidden = !!v;
+      if (anchor) anchor.style.visibility = hidden ? "hidden" : "";
+      if (ground) ground.style.opacity = hidden ? "0" : "";
+    },
+    wake,
+    poke,
+    playAction(action: AvatarActionId) {
+      let accepted = false;
+      if (interactive && !destroyed && (AVATAR_ACTION_IDS as readonly string[]).includes(action)) {
+        // Explicit admin allow-list applies to every external trick request.
+        if (actionAllow.has(action)) {
+          accepted = true;
+          void playAction(action);
+        }
+      }
+      return accepted;
+    },
+    speak,
+    say(text: string, ms?: number) { say(text, ms); },
+    unlockAudio,
+    startDrag: beginDrag,
+    moveDrag,
+    endDrag,
+    cancelDrag,
+    goHome() {
+      if (isPortrait || destroyed || mode2 === "drag") return;
+      wake(true);
+      const me = ++act;
+      void goHome(me);
+    },
+    resize() { updateBounds(false); },
+    getState() {
+      return { x: pos.x, y: pos.y, size, mode: mode2, mood, asleep, dragging: mode2 === "drag", actionBusy: busyAction };
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      cancelHop();
+      window.cancelAnimationFrame(raf);
+      clearTimer(homeTimer);
+      clearTimer(sayTimer);
+      clearTimer(idleTimer);
+      clearTimer(introTimer);
+      clearTimer(moodTimer);
+      for (const fn of cleanupFns) { try { fn(); } catch { /* ignore */ } }
+      cleanupFns = [];
+      if (resizeObs) { try { resizeObs.disconnect(); } catch { /* ignore */ } resizeObs = null; }
+      if (mode === "portrait") {
+        try { anchor.remove(); } catch { /* ignore */ }
+      } else {
+        try {
+          if (root && root.parentNode) root.parentNode.removeChild(root);
+          anchor.classList.remove("bav-bound", "bav-held", "bav-busy", "recording", "speaking");
+          anchor.style.position = "";
+          anchor.style.left = "";
+          anchor.style.top = "";
+          anchor.style.right = "";
+          anchor.style.bottom = "";
+          anchor.style.width = "";
+          anchor.style.height = "";
+          anchor.style.transform = "";
+          if (anchorEl) anchor.innerHTML = "";
+        } catch { /* ignore */ }
+      }
+      try { if (audioCtx && audioCtx.state !== "closed") void audioCtx.close(); } catch { /* ignore */ }
+      audioCtx = null;
+    },
+  };
+}
+
+export function isValidAvatarCharacter(id: unknown): id is AvatarCharacterId {
+  return !!(AVATAR_CHARACTERS[id as AvatarCharacterId]);
+}
+
+export function avatarCharacterName(id: AvatarCharacterId): string {
+  return getCharacterDef(id).name;
+}

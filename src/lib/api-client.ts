@@ -1,4 +1,5 @@
 // Client-side API helpers
+import type { AvatarActionId, AvatarMood } from "@/lib/avatar/config";
 import type { ChatMessage, RagSource } from "@/lib/types";
 import type { ChatAction } from "@/lib/flow-definition";
 
@@ -223,4 +224,6 @@ export interface ChatResponse {
   leadCaptured?: boolean;
   bookingCreated: { type: string; label: string } | null;
   duplicate?: boolean;
+  assistantAvatar?: { action?: AvatarActionId; mood?: AvatarMood; text?: string } | null;
+  replyLanguage?: string;
 }

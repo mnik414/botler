@@ -30,6 +30,11 @@ import {
 import { resolveAssistantPolicy } from "../src/lib/assistant-policy";
 import { buildSpeechSessionTranscript, mergeSpeechBoundary, toSpeechText, normalizeSpeechLang } from "../src/lib/speech-transcript";
 import { buildWidgetSnippet, WIDGET_FILE } from "../src/lib/widget-snippet";
+import { parseWidgetSettings, mergeWidgetSettings } from "../src/lib/tenant-settings";
+import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings } from "../src/lib/avatar/config";
+import { detectAvatarPlayIntent } from "../src/lib/avatar-intent";
+import { buildCharacterSvg } from "../src/lib/avatar/characters";
+import { AVATAR_FILE } from "../src/lib/avatar/asset";
 import fs from "node:fs";
 
 test("toEn converts Persian and Arabic-Indic digits", () => {
@@ -440,10 +445,115 @@ test("speech transcript utilities merge overlaps, sessions and markdown-free spe
 test("widget loader mirrors the page-assistant protocol and snippet uses the new hashed file", () => {
   const loader = fs.readFileSync("public/widget.js", "utf8");
   assert.ok(fs.readFileSync(`public/${WIDGET_FILE}`, "utf8") === loader, "hashed loader must match public/widget.js");
-  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill"]) {
+  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "BotlerAvatar", "launcherStyle", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill"]) {
     assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
   }
   assert.ok(!/new Function|eval\s*\(/.test(loader), "loader must not use eval/new Function (host CSP safe)");
   const snippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t" });
   assert.ok(snippet.includes(WIDGET_FILE));
+  const mascotSnippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t", launcherStyle: "mascot" });
+  assert.ok(mascotSnippet.includes("\"launcherStyle\":\"mascot\""));
+});
+
+test("launcher style and avatar settings are normalized, merged and backward compatible", () => {
+  const legacy = parseWidgetSettings("{}");
+  assert.equal(legacy.launcherStyle, "classic");
+  assert.equal(legacy.avatar.character, "pip");
+  assert.equal(legacy.avatar.preset, "playful");
+  assert.equal(legacy.avatar.interactions.actions.length, AVATAR_ACTION_IDS.length);
+  // Returned objects must not share mutable defaults.
+  legacy.avatar.interactions.actions.push("dance");
+  assert.equal(parseWidgetSettings("{}").avatar.interactions.actions.filter((a) => a === "dance").length, 1);
+
+  const parsed = parseWidgetSettings(JSON.stringify({
+    launcherStyle: "mascot",
+    avatar: {
+      character: "bolt", palette: "aqua", preset: "freedom", size: "lg", customColor: "#aBcDeF",
+      interactions: { drag: false, roam: "near", volume: 999, napAfterSec: 2, actions: ["dance", "dance", "nope", "jump"] },
+    },
+  }));
+  assert.equal(parsed.launcherStyle, "mascot");
+  assert.equal(parsed.avatar.character, "bolt");
+  assert.equal(parsed.avatar.palette, "aqua");
+  assert.equal(parsed.avatar.preset, "freedom");
+  assert.equal(parsed.avatar.size, "lg");
+  assert.equal(parsed.avatar.customColor, "#abcdef");
+  assert.equal(parsed.avatar.interactions.drag, false, "explicit field overrides the freedom preset");
+  assert.equal(parsed.avatar.interactions.roam, "near");
+  assert.equal(parsed.avatar.interactions.volume, 100);
+  assert.equal(parsed.avatar.interactions.napAfterSec, 10);
+  assert.deepEqual(parsed.avatar.interactions.actions, ["dance", "jump"]);
+
+  const invalid = parseWidgetSettings(JSON.stringify({
+    launcherStyle: "rocket",
+    avatar: { character: "alien", palette: "neon", size: "giant", preset: "chaos", customColor: "red", interactions: { roam: "moon", idle: "wild", volume: "loud", actions: "dance" } },
+  }));
+  assert.equal(invalid.launcherStyle, "classic");
+  assert.equal(invalid.avatar.character, "pip");
+  assert.equal(invalid.avatar.palette, "lavender");
+  assert.equal(invalid.avatar.size, "md");
+  assert.equal(invalid.avatar.customColor, "#b7a4ff");
+  assert.equal(invalid.avatar.interactions.roam, "near");
+  assert.equal(invalid.avatar.interactions.idle, "lively");
+  assert.equal(invalid.avatar.interactions.volume, 45);
+
+  const calm = mergeWidgetSettings("{}", { launcherStyle: "mascot", avatar: { preset: "calm", character: "mochi", palette: "rose" } });
+  assert.equal(calm.launcherStyle, "mascot");
+  assert.equal(calm.avatar.preset, "calm");
+  assert.equal(calm.avatar.interactions.drag, false);
+  assert.equal(calm.avatar.interactions.sound, false);
+  const tweaked = mergeWidgetSettings(JSON.stringify(calm), { avatar: { interactions: { drag: true } } });
+  assert.equal(tweaked.avatar.preset, "calm");
+  assert.equal(tweaked.avatar.interactions.drag, true);
+  assert.equal(tweaked.avatar.interactions.roam, "dock");
+  assert.equal(tweaked.avatar.character, "mochi");
+
+  const preset = avatarPresetSettings("freedom", calm.avatar);
+  assert.equal(preset.preset, "freedom");
+  assert.equal(preset.interactions.roam, "page");
+  assert.equal(preset.interactions.drag, true);
+  assert.equal(preset.character, "mochi", "presets keep the chosen character and palette");
+  assert.equal(getAvatarColors("pip", "custom", "#123456").body, "#123456");
+  assert.equal(getAvatarColors("pip", "custom", "not-a-color").body, "#b7a4ff");
+  assert.equal(normalizeAvatarSettings({ palette: "aqua", character: "mochi" }).palette, "cream", "unknown palette falls back to the character default");
+});
+
+test("avatar play intent only matches whole commands and respects the action allow-list", () => {
+  const all = [...AVATAR_ACTION_IDS];
+  assert.equal(detectAvatarPlayIntent("برقص", all, "fa")?.action, "dance");
+  assert.equal(detectAvatarPlayIntent("لطفاً برقص برام!", all, "fa")?.action, "dance");
+  assert.equal(detectAvatarPlayIntent("میشه برقصی؟", all, "fa")?.action, "dance");
+  assert.equal(detectAvatarPlayIntent("یه کلوچه بده", all, "fa")?.action, "cookie");
+  assert.equal(detectAvatarPlayIntent("قایم شو", all, "fa")?.action, "hide");
+  assert.equal(detectAvatarPlayIntent("do a little dance!", all, "en")?.action, "dance");
+  assert.equal(detectAvatarPlayIntent("Can you dance for me, please?", all, "en")?.action, "dance");
+  assert.equal(detectAvatarPlayIntent("hey mochi, spin around", all, "en")?.action, "spin");
+  assert.equal(detectAvatarPlayIntent("catch a cookie", all, "en")?.action, "cookie");
+  assert.equal(detectAvatarPlayIntent("Good night!", all, "en")?.action, "nap");
+  assert.equal(detectAvatarPlayIntent("sing me a song", all, "en")?.action, "sing");
+  // Business questions containing the same words must never hijack the AI.
+  assert.equal(detectAvatarPlayIntent("کلاس رقص دارید؟", all, "fa"), null);
+  assert.equal(detectAvatarPlayIntent("قیمت کلوچه چنده؟", all, "fa"), null);
+  assert.equal(detectAvatarPlayIntent("Do you have dance classes?", all, "en"), null);
+  assert.equal(detectAvatarPlayIntent("How much is a cookie?", all, "en"), null);
+  assert.equal(detectAvatarPlayIntent("Where do you hide the prices?", all, "en"), null);
+  assert.equal(detectAvatarPlayIntent("", all, "en"), null);
+  // Disabled actions are not offered.
+  assert.equal(detectAvatarPlayIntent("برقص", ["cookie"], "fa"), null);
+  assert.equal(detectAvatarPlayIntent("برقص", [], "fa"), null);
+  assert.equal(detectAvatarPlayIntent("cookie", ["dance", "cookie"], "en")?.reply.includes("Cookie"), true);
+  assert.equal(detectAvatarPlayIntent("cookie", ["dance", "cookie"], "fa")?.replyLanguage, "fa-IR");
+});
+
+test("avatar runtime asset and all four character rigs are generated", () => {
+  const asset = fs.readFileSync(`public${AVATAR_FILE}`, "utf8");
+  assert.ok(asset.length > 20_000 && asset.length < 90_000, "avatar runtime should stay a compact cached asset");
+  assert.ok(asset.includes("BotlerAvatar"));
+  assert.ok(!/new Function|eval\s*\(/.test(asset), "avatar runtime must be CSP-safe");
+  for (const id of AVATAR_CHARACTER_IDS) {
+    const svg = buildCharacterSvg(id, "custom", "#336699", `t-${id}`);
+    assert.ok(svg.startsWith("<svg") && svg.includes("bav-face") && svg.includes("bav-eL") && svg.includes("bav-pawR"), `${id} rig must expose shared face parts`);
+    assert.ok(svg.includes(`t-${id}Body`));
+    assert.ok(!svg.includes("undefined") && !svg.includes("NaN"));
+  }
 });

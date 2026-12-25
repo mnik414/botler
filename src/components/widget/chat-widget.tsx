@@ -27,6 +27,9 @@ import {
 import { captureDomSnapshot, executeDomActionPlan } from "@/lib/widget-dom";
 import { toSpeechText, normalizeSpeechLang } from "@/lib/speech-transcript";
 import { useBrowserDictation } from "@/components/widget/use-widget-dictation";
+import { AvatarPortrait } from "@/components/widget/avatar-portrait";
+import type { AvatarActionId, AvatarMood, AvatarSettings, LauncherStyle } from "@/lib/avatar/config";
+import { mountAvatar, type AvatarController } from "@/lib/avatar/engine";
 
 interface FloatingWidgetProps {
   tenantId: string;
@@ -45,9 +48,15 @@ type AssistantNoticeState = {
   undo?: () => Promise<void>;
 };
 type PendingConfirmationState = { message: string };
+type AvatarCue = {
+  text?: string;
+  action?: AvatarActionId;
+  mood?: AvatarMood;
+};
 type AssistantActionEnvelope = {
   assistantAction?: AssistantActionPlan | null;
   assistantPolicy?: AssistantPolicy | null;
+  assistantAvatar?: { action?: AvatarActionId; mood?: AvatarMood; text?: string } | null;
   summary?: string;
   replyLanguage?: string;
   conversationId?: string;
@@ -149,7 +158,8 @@ interface WidgetSessionInfo {
   tenant: { id: string; slug: string; name: string; accentColor: string; logoUrl?: string; language?: string };
   agent: { name: string; greetingMessage: string };
   widgetSettings: {
-    position: "left" | "right"; bubbleText: string; logoUrl: string; showSources: boolean; showConfidence: boolean;
+    position: "left" | "right"; launcherStyle?: LauncherStyle; avatar?: AvatarSettings;
+    bubbleText: string; logoUrl: string; showSources: boolean; showConfidence: boolean;
     quickQuestions: string[]; greeting: string; accentColor: string; pageContextEnabled?: boolean;
     assistantActionsEnabled?: boolean; assistantAllowHtmlEdits?: boolean; assistantVoiceEnabled?: boolean;
     assistantReadAloudEnabled?: boolean; assistantVoiceLang?: string;
@@ -263,6 +273,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const [assistantNotice, setAssistantNotice] = useState<AssistantNoticeState | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmationState | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [avatarMood, setAvatarMood] = useState<AvatarMood | undefined>(undefined);
   const [busyLabel, setBusyLabel] = useState("");
   const [inIframe, setInIframe] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -296,7 +307,9 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const pttFinalRef = useRef<(text: string) => void>(() => {});
   const pttErrorRef = useRef<(message: string) => void>(() => {});
   const parentHandlersRef = useRef<{ message: (ev: MessageEvent) => void }>({ message: () => {} });
-  const fabPointerRef = useRef<{ id: number; x: number; y: number; holding: boolean; cancel: boolean } | null>(null);
+  const fabRef = useRef<HTMLButtonElement>(null);
+  const directAvatarRef = useRef<AvatarController | null>(null);
+  const fabPointerRef = useRef<{ id: number; x: number; y: number; holding: boolean; cancel: boolean; dragging: boolean } | null>(null);
   const fabHoldTimerRef = useRef<number | null>(null);
   const fabSuppressClickRef = useRef(false);
   const sessionTokenRef = useRef<string>("");
@@ -324,6 +337,19 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const setPhase = useCallback((phase: AssistantPhase) => {
     hfPhaseRef.current = phase;
     setHfPhase(phase);
+  }, []);
+
+  // Forward avatar cues to the host loader (embedded) or to a directly mounted
+  // avatar FAB on the same page (Botler's own site / previews).
+  const emitAvatarCue = useCallback((cue: AvatarCue) => {
+    if (typeof window === "undefined") return;
+    if (cue.mood) setAvatarMood(cue.mood);
+    try {
+      if (window.parent !== window) window.parent.postMessage({ type: "assistant:avatar-cue", cue }, "*");
+    } catch {}
+    try {
+      window.dispatchEvent(new CustomEvent("botler:avatar-cue", { detail: cue }));
+    } catch {}
   }, []);
 
   // Mic button dictation writes into the text input (PTT auto-sends separately).
@@ -1046,6 +1072,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "ذخیره پاسخ ناموفق بود.");
       }
+      emitAvatarCue({ text: finalAnswer.slice(0, 900), mood: "happy" });
       setMessages((m) => [
         ...m.filter((x) => x.id !== streamingId),
         { id: `action-reply-${Date.now()}`, role: "assistant", content: finalAnswer, createdAt: new Date().toISOString() },
@@ -1080,7 +1107,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   }, [
     applyAssistantPolicy, askConfirmation, commitAssistantText, dictationLanguage, executeAssistantAction,
     loadConversations, loadHistory, postAssistantContinuation, requestAssistantSnapshot, setPhase, showNotice,
-    speakReply, stopSpeaking,
+    speakReply, stopSpeaking, emitAvatarCue,
   ]);
 
   const finishReply = useCallback(async (reply: ChatResponse, optimistic: WidgetMsg | null, streamingId: string, voiceMode = false) => {
@@ -1135,10 +1162,16 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       if (conversationRef.current.id === newCid) loadHistory(newCid, newTok);
     }, 350);
     setShowFeedback(true);
+    const avatarCue: AvatarCue = {};
+    if (replyText) avatarCue.text = replyText.slice(0, 900);
+    if (extra.assistantAvatar?.action) avatarCue.action = extra.assistantAvatar.action;
+    if (extra.assistantAvatar?.mood) avatarCue.mood = extra.assistantAvatar.mood;
+    else if (reply.handoff) avatarCue.mood = "sad";
+    if (avatarCue.text || avatarCue.action || avatarCue.mood) emitAvatarCue(avatarCue);
     if (voiceMode && replyText && !reply.handoff && assistantPolicyRef.current.voiceReadAloudEnabled) {
       speakReply(replyText, extra.replyLanguage || undefined, "خواندن پاسخ با صدای بلند در این مرورگر در دسترس نیست.");
     }
-  }, [loadHistory, loadConversations, applyAssistantPolicy, disablePageContext, handleAssistantActionLoop, speakReply]);
+  }, [loadHistory, loadConversations, applyAssistantPolicy, disablePageContext, handleAssistantActionLoop, speakReply, emitAvatarCue]);
 
   const startNewChat = useCallback(() => {
     if (loadingRef.current) return;
@@ -1682,12 +1715,16 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     fabSuppressClickRef.current = true;
     clearFabHold();
     unlockSpeechSynthesis();
-    fabPointerRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, holding: false, cancel: false };
+    if (directAvatarRef.current) {
+      directAvatarRef.current.unlockAudio();
+      directAvatarRef.current.wake(true);
+    }
+    fabPointerRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, holding: false, cancel: false, dragging: false };
     const pointerId = e.pointerId;
     fabHoldTimerRef.current = window.setTimeout(() => {
       fabHoldTimerRef.current = null;
       const pointer = fabPointerRef.current;
-      if (!pointer || pointer.id !== pointerId || pointer.cancel) return;
+      if (!pointer || pointer.id !== pointerId || pointer.cancel || pointer.dragging) return;
       if (hfPhaseRef.current === "recording" || hfPhaseRef.current === "transcribing") return;
       pointer.holding = true;
       fabSuppressClickRef.current = true;
@@ -1697,13 +1734,34 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
 
   const onFabPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const pointer = fabPointerRef.current;
-    if (!pointer || pointer.id !== e.pointerId || !pointer.holding || pointer.cancel) return;
-    if (Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) > 90) {
-      pointer.cancel = true;
-      pointer.holding = false;
+    if (!pointer || pointer.id !== e.pointerId) return;
+    const dist = Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y);
+    const canDrag = !!directAvatarRef.current && !!session?.widgetSettings?.avatar?.interactions?.drag;
+    if (!pointer.holding && !pointer.dragging && !pointer.cancel && canDrag && dist > 8) {
       clearFabHold();
-      cancelPtt();
+      pointer.dragging = true;
+      pointer.holding = false;
+      if (directAvatarRef.current) {
+        directAvatarRef.current.startDrag(pointer.x, pointer.y);
+        directAvatarRef.current.moveDrag(e.clientX, e.clientY);
+      }
+      return;
     }
+    if (pointer.dragging) {
+      if (directAvatarRef.current) directAvatarRef.current.moveDrag(e.clientX, e.clientY);
+      return;
+    }
+    if (pointer.cancel) return;
+    if (!pointer.holding && directAvatarRef.current && dist > 90) {
+      pointer.cancel = true;
+      clearFabHold();
+      return;
+    }
+    if (!pointer.holding || dist <= 90) return;
+    pointer.cancel = true;
+    pointer.holding = false;
+    clearFabHold();
+    cancelPtt();
   };
 
   const onFabPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -1712,11 +1770,16 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     clearFabHold();
     if (!pointer || pointer.id !== e.pointerId) return;
     window.setTimeout(() => { if (!fabPointerRef.current) fabSuppressClickRef.current = false; }, 400);
+    if (pointer.dragging) {
+      if (directAvatarRef.current) directAvatarRef.current.endDrag();
+      return;
+    }
     if (pointer.holding) {
       if (!pointer.cancel) stopPtt();
       return;
     }
     if (pointer.cancel) return;
+    if (directAvatarRef.current && open) { directAvatarRef.current.poke(); return; }
     if (hfPhaseRef.current === "speaking") { stopSpeaking(); return; }
     setOpen(true);
   };
@@ -1727,11 +1790,16 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     clearFabHold();
     window.setTimeout(() => { if (!fabPointerRef.current) fabSuppressClickRef.current = false; }, 400);
     if (!pointer || pointer.id !== e.pointerId) return;
+    if (pointer.dragging) {
+      if (directAvatarRef.current) directAvatarRef.current.cancelDrag();
+      return;
+    }
     if (pointer.holding) cancelPtt();
   };
 
   const onFabClick = () => {
     if (fabSuppressClickRef.current) { fabSuppressClickRef.current = false; return; }
+    if (directAvatarRef.current && open) { directAvatarRef.current.poke(); return; }
     if (hfPhaseRef.current === "speaking") { stopSpeaking(); return; }
     setOpen(true);
   };
@@ -1745,6 +1813,57 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const isBotler = session?.tenant?.slug === BOTLER_TENANT_SLUG;
   const headerTitle = buildWidgetTitle(agentName, tenantName, isBotler);
   const settings = session?.widgetSettings;
+  const launcherStyle: LauncherStyle = !inIframe && settings?.launcherStyle && ["classic", "round", "logo", "mascot"].includes(settings.launcherStyle)
+    ? settings.launcherStyle
+    : "classic";
+  const isMascotLauncher = !inIframe && launcherStyle === "mascot" && !!settings?.avatar;
+  const logoSrc = settings?.logoUrl || session?.tenant?.logoUrl || "";
+
+  // Direct (non-embedded) widget: mount the same avatar runtime used by the
+  // host-page loader on Botler's own pages and previews.
+  useEffect(() => {
+    if (inIframe || !isMascotLauncher || !settings?.avatar || !fabRef.current) return;
+    const av = settings.avatar;
+    const inter = av.interactions;
+    const anchor = fabRef.current;
+    const ctrl = mountAvatar({
+      mode: "fixed",
+      host: document.body,
+      anchorEl: anchor,
+      character: av.character,
+      palette: av.palette,
+      customColor: av.customColor,
+      size: av.size === "sm" ? 92 : av.size === "lg" ? 140 : 116,
+      position: "left",
+      language: session?.tenant?.language || "fa",
+      interactions: inter,
+      actions: Array.isArray(inter.actions) ? inter.actions : undefined,
+    });
+    directAvatarRef.current = ctrl;
+    if (hfPhaseRef.current !== "idle") ctrl.setPhase(hfPhaseRef.current);
+    const onCue = (ev: Event) => {
+      const cue = (ev as CustomEvent).detail as AvatarCue | undefined;
+      if (!cue) return;
+      if (cue.text) ctrl.speak(cue.text.slice(0, 900));
+      if (cue.mood) ctrl.setMood(cue.mood, 6500);
+      if (cue.action) ctrl.playAction(cue.action);
+    };
+    window.addEventListener("botler:avatar-cue", onCue);
+    return () => {
+      window.removeEventListener("botler:avatar-cue", onCue);
+      try { ctrl.destroy(); } catch {}
+      if (directAvatarRef.current === ctrl) directAvatarRef.current = null;
+    };
+  }, [inIframe, isMascotLauncher, settings?.avatar, session?.tenant?.language]);
+
+  useEffect(() => {
+    if (directAvatarRef.current) directAvatarRef.current.setPhase(hfPhase === "transcribing" ? "thinking" : hfPhase);
+  }, [hfPhase]);
+
+  useEffect(() => {
+    if (directAvatarRef.current) directAvatarRef.current.setOpen(open);
+  }, [open, isMascotLauncher, settings?.avatar]);
+
   const quickQuestions = useMemo(() => {
     if (settings?.quickQuestions?.length) return settings.quickQuestions;
     if (isBotler) return ["باتلر چیه؟", "پلن‌ها و قیمت‌ها", "چطور منشی بسازم؟", "اتصال به سایت"];
@@ -1786,13 +1905,24 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       <div className="px-4 py-3 flex items-center justify-between text-white shrink-0" style={{ background: `linear-gradient(135deg, ${solidAccent}, ${accent})` }}>
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative shrink-0">
-            <Avatar className="size-10 border-2 border-white/30">
-              {settings?.logoUrl || session?.tenant?.logoUrl ? (
-                <img src={settings?.logoUrl || session?.tenant?.logoUrl} alt="" className="size-full object-cover" />
-              ) : (
-                <AvatarFallback className="bg-white/20 text-white"><Sparkles className="size-5" /></AvatarFallback>
-              )}
-            </Avatar>
+            {settings?.launcherStyle === "mascot" && settings?.avatar ? (
+              <div className="size-10 rounded-full border-2 border-white/30 bg-white/20 flex items-center justify-center overflow-hidden">
+                <AvatarPortrait
+                  avatar={settings.avatar}
+                  size={36}
+                  mood={avatarMood}
+                  phase={hfPhase === "transcribing" ? "thinking" : hfPhase}
+                />
+              </div>
+            ) : (
+              <Avatar className="size-10 border-2 border-white/30">
+                {settings?.logoUrl || session?.tenant?.logoUrl ? (
+                  <img src={settings?.logoUrl || session?.tenant?.logoUrl} alt="" className="size-full object-cover" />
+                ) : (
+                  <AvatarFallback className="bg-white/20 text-white"><Sparkles className="size-5" /></AvatarFallback>
+                )}
+              </Avatar>
+            )}
             <span className="absolute -bottom-0.5 -left-0.5 size-3.5 rounded-full bg-emerald-400 border-2 border-white" />
           </div>
           <div className="min-w-0">
@@ -2155,19 +2285,38 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     </div>
   );
 
+  const mascotPx = settings?.avatar?.size === "sm" ? 92 : settings?.avatar?.size === "lg" ? 140 : 116;
+  const fabAriaLabel = hfPhase === "speaking"
+    ? "توقف خواندن پاسخ"
+    : launcherStyle === "mascot"
+      ? "گفتگو با منشی — بزنید، یا برای صحبت نگه دارید"
+      : "گفتگو با منشی — بزنید برای باز کردن، نگه دارید و صحبت کنید";
+
   if (variant === "panel") return <div className="h-full w-full min-h-0">{panel}</div>;
 
   return (
     <>
       {open && (
-        <div data-botler-widget="1" className="fixed bottom-5 left-5 z-50 w-[calc(100vw-2.5rem)] max-w-sm h-[min(600px,80dvh)] shadow-2xl" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>
+        <div
+          data-botler-widget="1"
+          className="fixed bottom-5 left-5 z-50 w-[calc(100vw-2.5rem)] max-w-sm h-[min(600px,80dvh)] shadow-2xl"
+          style={isMascotLauncher
+            ? { paddingBottom: "env(safe-area-inset-bottom, 0px)", bottom: mascotPx + 30, height: `min(600px, calc(100dvh - ${mascotPx + 46}px))` }
+            : { paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+        >
           {panel}
         </div>
       )}
-      {!open && (
+      {(!open || isMascotLauncher) && (
         <>
-          {(hfPhase !== "idle" || assistantNotice || pendingConfirmation) && (
-            <div data-botler-widget="1" className="fixed bottom-20 left-5 z-50 w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl border bg-background p-3 text-xs shadow-2xl space-y-2" role="status" aria-live="polite">
+          {!open && (hfPhase !== "idle" || assistantNotice || pendingConfirmation) && (
+            <div
+              data-botler-widget="1"
+              className="fixed bottom-20 left-5 z-50 w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl border bg-background p-3 text-xs shadow-2xl space-y-2"
+              style={isMascotLauncher ? { bottom: mascotPx + 30 } : undefined}
+              role="status"
+              aria-live="polite"
+            >
               {hfPhase !== "idle" && (
                 <div className="flex items-center gap-2">
                   {hfPhase === "recording" ? <Mic className="size-3.5 text-red-600 animate-pulse" /> : hfPhase === "speaking" ? <Volume2 className="size-3.5 text-primary" /> : <Loader2 className="size-3.5 animate-spin text-primary" />}
@@ -2200,21 +2349,81 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               )}
             </div>
           )}
-          <button
-            data-botler-widget="1"
-            onPointerDown={onFabPointerDown}
-            onPointerMove={onFabPointerMove}
-            onPointerUp={onFabPointerUp}
-            onPointerCancel={onFabPointerCancel}
-            onContextMenu={(e) => e.preventDefault()}
-            onClick={onFabClick}
-            aria-label={hfPhase === "speaking" ? "توقف خواندن پاسخ" : "گفتگو با منشی — بزنید برای باز کردن، نگه دارید و صحبت کنید"}
-            className="fixed bottom-5 left-5 z-50 flex touch-none select-none items-center gap-2 rounded-full text-white pl-4 pr-3 py-3 shadow-2xl hover:scale-105 transition"
-            style={{ background: hfPhase === "recording" ? "#dc2626" : accent, marginBottom: "env(safe-area-inset-bottom, 0px)" }}
-          >
-            {hfPhase === "recording" ? <Mic className="size-5 animate-pulse" /> : hfPhase === "transcribing" || hfPhase === "thinking" ? <Loader2 className="size-5 animate-spin" /> : hfPhase === "speaking" ? <Volume2 className="size-5" /> : <MessageSquare className="size-5" />}
-            <span className="text-sm font-medium">{isBotler ? "گفتگو با منشی باتلر" : "گفتگو با منشی"}</span>
-          </button>
+          {isMascotLauncher ? (
+            <button
+              ref={fabRef}
+              data-botler-widget="1"
+              onPointerDown={onFabPointerDown}
+              onPointerMove={onFabPointerMove}
+              onPointerUp={onFabPointerUp}
+              onPointerCancel={onFabPointerCancel}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={onFabClick}
+              aria-label={fabAriaLabel}
+              aria-expanded={open}
+              className="fixed bottom-5 left-5 z-50 touch-none select-none rounded-full border-0 bg-transparent p-0 shadow-none outline-none focus-visible:ring-4 focus-visible:ring-primary/40"
+            />
+          ) : launcherStyle === "round" ? (
+            <button
+              data-botler-widget="1"
+              onPointerDown={onFabPointerDown}
+              onPointerMove={onFabPointerMove}
+              onPointerUp={onFabPointerUp}
+              onPointerCancel={onFabPointerCancel}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={onFabClick}
+              aria-label={fabAriaLabel}
+              className="fixed bottom-5 left-5 z-50 flex size-14 touch-none select-none items-center justify-center rounded-full p-0 text-white shadow-2xl hover:scale-105 transition"
+              style={{ background: hfPhase === "recording" ? "#dc2626" : accent, marginBottom: "env(safe-area-inset-bottom, 0px)" }}
+            >
+              {hfPhase === "recording" ? <Mic className="size-5 animate-pulse" /> : hfPhase === "transcribing" || hfPhase === "thinking" ? <Loader2 className="size-5 animate-spin" /> : hfPhase === "speaking" ? <Volume2 className="size-5" /> : logoSrc ? (
+                <img src={logoSrc} alt="" className="size-14 rounded-full object-cover" />
+              ) : (
+                <MessageSquare className="size-5" />
+              )}
+            </button>
+          ) : launcherStyle === "logo" ? (
+            <button
+              data-botler-widget="1"
+              onPointerDown={onFabPointerDown}
+              onPointerMove={onFabPointerMove}
+              onPointerUp={onFabPointerUp}
+              onPointerCancel={onFabPointerCancel}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={onFabClick}
+              aria-label={fabAriaLabel}
+              className="fixed bottom-5 left-5 z-50 flex size-14 touch-none select-none items-center justify-center rounded-2xl bg-transparent p-0 shadow-none hover:scale-105 transition"
+              style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }}
+            >
+              {hfPhase === "recording" ? (
+                <span className="flex size-11 items-center justify-center rounded-full bg-red-600 text-white shadow-lg"><Mic className="size-5 animate-pulse" /></span>
+              ) : hfPhase === "transcribing" || hfPhase === "thinking" ? (
+                <Loader2 className="size-7 animate-spin text-primary" />
+              ) : hfPhase === "speaking" ? (
+                <Volume2 className="size-7 text-primary drop-shadow-lg" />
+              ) : logoSrc ? (
+                <img src={logoSrc} alt="" className="size-12 rounded-2xl object-contain drop-shadow-xl" />
+              ) : (
+                <Bot className="size-10 text-foreground drop-shadow-xl" />
+              )}
+            </button>
+          ) : (
+            <button
+              data-botler-widget="1"
+              onPointerDown={onFabPointerDown}
+              onPointerMove={onFabPointerMove}
+              onPointerUp={onFabPointerUp}
+              onPointerCancel={onFabPointerCancel}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={onFabClick}
+              aria-label={fabAriaLabel}
+              className="fixed bottom-5 left-5 z-50 flex touch-none select-none items-center gap-2 rounded-full text-white pl-4 pr-3 py-3 shadow-2xl hover:scale-105 transition"
+              style={{ background: hfPhase === "recording" ? "#dc2626" : accent, marginBottom: "env(safe-area-inset-bottom, 0px)" }}
+            >
+              {hfPhase === "recording" ? <Mic className="size-5 animate-pulse" /> : hfPhase === "transcribing" || hfPhase === "thinking" ? <Loader2 className="size-5 animate-spin" /> : hfPhase === "speaking" ? <Volume2 className="size-5" /> : <MessageSquare className="size-5" />}
+              <span className="text-sm font-medium">{isBotler ? "گفتگو با منشی باتلر" : "گفتگو با منشی"}</span>
+            </button>
+          )}
         </>
       )}
     </>

@@ -1,18 +1,25 @@
-/*! Botler Widget Loader v2.3.0 — launcher, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.0.0 — styles + animated mascot launcher, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "2.3.0";
+  var VERSION = "3.0.0";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
   var state = {
-    tenantId: null, accentColor: "#10b981", position: "left", bubbleText: "", logoUrl: "",
+    tenantId: null, accentColor: "#10b981", position: "left", launcherStyle: "classic", bubbleText: "", logoUrl: "",
     loaded: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
     base: "", waitingForBody: false, pendingOpen: false, pageContext: false,
     policy: null, widgetReady: false, pendingPtt: null, pendingPttTimer: null, pttPointer: null,
     holdTimer: null, holdStart: 0, suppressClick: false, assistantState: null, hud: null,
-    undos: [], undoSeq: 0, activeAction: false, dragThreshold: 90, holdMs: 350
+    undos: [], undoSeq: 0, activeAction: false, dragThreshold: 90, holdMs: 350,
+    avatar: null, avatarConfig: null, avatarAsset: "", avatarLoading: false, avatarSize: 0, mascotEntered: false,
+    language: "fa", configRequested: false, voiceAllowed: null
   };
+  var LAUNCHER_STYLES = { classic: 1, round: 1, logo: 1, mascot: 1 };
+  var AVATAR_ACTIONS = { dance: 1, jump: 1, spin: 1, wave: 1, sing: 1, walk: 1, hide: 1, cookie: 1, nap: 1 };
+  var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
+  var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
+  var BOTLER_MARK = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 4v16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M7 4.5h4.5a3.25 3.25 0 0 1 0 6.5H7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 11h5a3.25 3.25 0 0 1 0 6.5H7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19.3" cy="4.5" r="1.9" fill="#fbbf24"/></svg>';
 
   var SENSITIVE_TYPES = { password: 1, file: 1, hidden: 1 };
   var EXCLUDED_SELECTOR = "script,style,noscript,template,svg,canvas,img,video,audio,iframe,object,embed,map,area,[aria-hidden='true'],[data-assistant-ignore],[data-botler-widget],#ai-receptionist-host";
@@ -49,6 +56,217 @@
     if (cls) n.className = cls;
     if (text) n.textContent = text;
     return n;
+  }
+
+
+  function safeLogoSrc() { return state.logoUrl && /^(https:\/\/|data:image\/)/.test(state.logoUrl) ? state.logoUrl : ""; }
+  function escAttr(v) { return String(v || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"); }
+  function mascotSize() {
+    var av = state.avatarConfig && typeof state.avatarConfig === "object" ? state.avatarConfig : {};
+    var base = AVATAR_SIZES[av.size] || AVATAR_SIZES.md;
+    var vw = w.innerWidth || d.documentElement.clientWidth || 1024;
+    return vw <= 600 ? Math.round(base * 0.82) : base;
+  }
+  function defaultBubbleText() { return state.bubbleText || "گفتگو با منشی"; }
+  function launcherLabel() {
+    var base = defaultBubbleText();
+    if (state.launcherStyle !== "mascot") return base;
+    return base + (state.voiceAllowed === false ? " — برای باز کردن بزنید" : " — برای باز کردن بزنید، برای صحبت نگه دارید");
+  }
+  function syncLauncherLayout() {
+    var isMascot = state.launcherStyle === "mascot";
+    var bottom = isMascot ? mascotSize() + 26 : 78;
+    if (state.panel) {
+      if (isMascot) {
+        state.panel.style.bottom = "calc(" + bottom + "px + env(safe-area-inset-bottom,0px))";
+        state.panel.style.height = "min(620px, calc(100dvh - " + (bottom + 12) + "px))";
+        state.panel.style.maxHeight = "calc(100vh - " + (bottom + 12) + "px)";
+      } else {
+        state.panel.style.bottom = "";
+        state.panel.style.height = "";
+        state.panel.style.maxHeight = "";
+      }
+    }
+    if (state.hud) {
+      state.hud.style.bottom = isMascot ? "calc(" + (bottom + 2) + "px + env(safe-area-inset-bottom,0px))" : "";
+    }
+  }
+  function remountLauncher() {
+    if (!state.shadow) return;
+    if (state.avatar) {
+      try { state.avatar.destroy(); } catch (e) {}
+      state.avatar = null;
+    }
+    if (state.launcher && state.launcher.parentNode) state.launcher.parentNode.removeChild(state.launcher);
+    state.launcher = null;
+    mountLauncher();
+  }
+  function mountLauncher() {
+    if (!state.shadow) return;
+    var styleName = LAUNCHER_STYLES[state.launcherStyle] ? state.launcherStyle : "classic";
+    var launcher = d.createElement("button");
+    launcher.type = "button";
+    launcher.className = "launcher" + (styleName === "classic" ? "" : " style-" + styleName) + (state.position === "right" ? " right" : "");
+    launcher.setAttribute("data-style", styleName);
+    launcher.setAttribute("aria-label", launcherLabel());
+    launcher.setAttribute("aria-expanded", state.open ? "true" : "false");
+    launcher.style.setProperty("--b-accent", state.accentColor);
+    var logoSrc = safeLogoSrc();
+    var icon = '<span class="icon" aria-hidden="true">' + BOTLER_MARK + '</span>';
+    if (styleName === "mascot") {
+      launcher.className += " mascot loading";
+      launcher.style.width = mascotSize() + "px";
+      launcher.style.height = mascotSize() + "px";
+      launcher.innerHTML = icon + '<span class="txt"></span>';
+    } else if (styleName === "round") {
+      launcher.innerHTML = logoSrc ? '<img class="logo" alt="" src="' + escAttr(logoSrc) + '">' : icon;
+    } else if (styleName === "logo") {
+      launcher.innerHTML = logoSrc ? '<img class="logo" alt="" src="' + escAttr(logoSrc) + '">' : icon + '<span class="txt"></span>';
+    } else {
+      launcher.innerHTML = (logoSrc ? '<img class="logo" alt="" src="' + escAttr(logoSrc) + '">' : icon) + '<span class="txt"></span>';
+    }
+    var txt = launcher.querySelector(".txt");
+    if (txt) txt.textContent = defaultBubbleText();
+    launcher.addEventListener("click", function (ev) {
+      if (state.suppressClick) { state.suppressClick = false; try { ev.preventDefault(); } catch (e) {} return; }
+      if (styleName === "mascot" && state.open) { setOpen(false); return; }
+      handleLauncherActivate();
+    });
+    launcher.addEventListener("pointerdown", onLauncherPointerDown);
+    launcher.addEventListener("pointermove", onLauncherPointerMove);
+    launcher.addEventListener("pointerup", onLauncherPointerUp);
+    launcher.addEventListener("pointercancel", onLauncherPointerCancel);
+    launcher.addEventListener("contextmenu", function (ev) { try { ev.preventDefault(); } catch (e) {} });
+    state.launcher = launcher;
+    state.avatarSize = styleName === "mascot" ? mascotSize() : 0;
+    if (state.hud && state.hud.parentNode === state.shadow) state.shadow.insertBefore(launcher, state.hud);
+    else state.shadow.appendChild(launcher);
+    syncLauncherLayout();
+    updateLauncherVisual();
+    if (styleName === "mascot") {
+      if (w.BotlerAvatar && w.BotlerAvatar.mount && state.avatarAsset) mountMascot();
+      else if (state.avatarAsset) loadAvatarRuntime();
+    }
+  }
+  function loadAvatarRuntime() {
+    if (!state.avatarAsset || state.avatarLoading || state.launcherStyle !== "mascot") return;
+    if (w.BotlerAvatar && w.BotlerAvatar.mount) { mountMascot(); return; }
+    state.avatarLoading = true;
+    var s = d.createElement("script");
+    s.src = state.base + state.avatarAsset;
+    s.async = true;
+    s.onload = function () {
+      state.avatarLoading = false;
+      if (state.launcherStyle === "mascot") mountMascot();
+    };
+    s.onerror = function () {
+      state.avatarLoading = false;
+      if (state.launcherStyle === "mascot") {
+        state.launcherStyle = "round";
+        remountLauncher();
+        localNotice("کاراکتر بارگذاری نشد؛ دکمه ساده نمایش داده می‌شود.", "error");
+      }
+    };
+    (d.head || d.documentElement).appendChild(s);
+  }
+  function mountMascot() {
+    if (!state.launcher || state.launcherStyle !== "mascot" || !state.launcher.classList.contains("mascot")) return;
+    if (state.avatar) return;
+    if (!w.BotlerAvatar || !w.BotlerAvatar.mount) { loadAvatarRuntime(); return; }
+    var av = state.avatarConfig && typeof state.avatarConfig === "object" ? state.avatarConfig : {};
+    var inter = av.interactions && typeof av.interactions === "object" ? av.interactions : {};
+    var size = mascotSize();
+    state.launcher.classList.remove("loading");
+    state.launcher.innerHTML = "";
+    try {
+      state.avatar = w.BotlerAvatar.mount({
+        mode: "fixed",
+        host: state.shadow,
+        anchorEl: state.launcher,
+        character: av.character || "pip",
+        palette: av.palette || "lavender",
+        customColor: typeof av.customColor === "string" ? av.customColor : "",
+        size: size,
+        position: state.position === "right" ? "right" : "left",
+        language: state.language || "fa",
+        interactions: inter,
+        actions: Array.isArray(inter.actions) ? inter.actions.slice(0, 12) : undefined,
+        entrance: !state.mascotEntered
+      });
+      state.avatarSize = size;
+      state.mascotEntered = true;
+      var phase = state.assistantState ? state.assistantState.phase : "idle";
+      if (phase && phase !== "idle") state.avatar.setPhase(phase);
+      if (state.open) state.avatar.setOpen(true);
+    } catch (e) {
+      state.avatar = null;
+      state.launcherStyle = "round";
+      remountLauncher();
+    }
+  }
+  function applyAvatarCue(cue) {
+    if (!cue || typeof cue !== "object" || !state.avatar) return;
+    if (typeof cue.text === "string" && cue.text.trim()) state.avatar.speak(cue.text.slice(0, 600));
+    if (typeof cue.mood === "string" && AVATAR_MOODS[cue.mood]) state.avatar.setMood(cue.mood, 6500);
+    if (typeof cue.action === "string" && AVATAR_ACTIONS[cue.action]) state.avatar.playAction(cue.action);
+  }
+  function applyRemoteConfig(cfg) {
+    if (!cfg || typeof cfg !== "object") return;
+    var changed = false;
+    if (LAUNCHER_STYLES[cfg.launcherStyle] && cfg.launcherStyle !== state.launcherStyle) { state.launcherStyle = cfg.launcherStyle; changed = true; }
+    if (typeof cfg.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(cfg.accentColor) && cfg.accentColor !== state.accentColor) { state.accentColor = cfg.accentColor; changed = true; }
+    if ((cfg.position === "left" || cfg.position === "right") && cfg.position !== state.position) { state.position = cfg.position; changed = true; }
+    if (typeof cfg.logoUrl === "string") { var lu = /^(https:\/\/|data:image\/)/.test(cfg.logoUrl) ? cfg.logoUrl.slice(0, 2000) : ""; if (lu !== state.logoUrl) { state.logoUrl = lu; changed = true; } }
+    if (typeof cfg.bubbleText === "string") { var bt = cfg.bubbleText.slice(0, 80); if (bt !== state.bubbleText) { state.bubbleText = bt; changed = true; } }
+    if (typeof cfg.language === "string") state.language = cfg.language.slice(0, 16) || "fa";
+    if (cfg.capabilities && typeof cfg.capabilities.voiceInputEnabled === "boolean") state.voiceAllowed = cfg.capabilities.voiceInputEnabled;
+    if (cfg.avatar && typeof cfg.avatar === "object" && !Array.isArray(cfg.avatar)) state.avatarConfig = cfg.avatar;
+    if (typeof cfg.avatarAsset === "string" && /^\/widget-avatar-[a-f0-9]{10}\.js$/.test(cfg.avatarAsset)) state.avatarAsset = cfg.avatarAsset;
+    else if (state.launcherStyle === "mascot" && !state.avatar) state.avatarAsset = "";
+    if (state.panel) state.panel.className = "panel" + (state.position === "right" ? " right" : "") + (state.open ? " open" : "");
+    if (state.launcherStyle === "mascot" && !state.avatarAsset) {
+      state.launcherStyle = "round";
+      changed = true;
+    }
+    if (changed) {
+      remountLauncher();
+    } else {
+      var txt = state.launcher && state.launcher.querySelector(".txt");
+      if (txt) txt.textContent = defaultBubbleText();
+      if (state.launcher) state.launcher.setAttribute("aria-label", launcherLabel());
+      syncLauncherLayout();
+      if (state.launcherStyle === "mascot" && !state.avatar && state.avatarAsset) {
+        if (w.BotlerAvatar && w.BotlerAvatar.mount) mountMascot();
+        else loadAvatarRuntime();
+      }
+    }
+  }
+  function fetchWidgetConfig() {
+    if (state.configRequested || !state.tenantId) return;
+    state.configRequested = true;
+    var fallback = function () {
+      if (state.launcherStyle === "mascot" && !state.avatarAsset) {
+        state.launcherStyle = "round";
+        remountLauncher();
+      }
+    };
+    try {
+      fetch(state.base + "/api/widget/config", {
+        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit",
+        body: JSON.stringify({ tenantId: state.tenantId })
+      }).then(function (res) { return res && res.ok ? res.json() : null; }).then(function (cfg) {
+        if (cfg) applyRemoteConfig(cfg); else fallback();
+      }).catch(fallback);
+    } catch (e) { fallback(); }
+  }
+  function onLoaderResize() {
+    if (state.launcherStyle !== "mascot") { syncLauncherLayout(); return; }
+    var sz = mascotSize();
+    if (sz !== state.avatarSize) remountLauncher();
+    else {
+      syncLauncherLayout();
+      if (state.avatar) state.avatar.resize();
+    }
   }
 
   function build() {
@@ -91,6 +309,24 @@
       ".launcher.recording{background:#dc2626}" +
       ".launcher.speaking{box-shadow:0 0 0 4px rgba(16,185,129,.28),0 10px 30px rgba(0,0,0,.25)}" +
       ".launcher .txt{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+      ".launcher.style-round{width:56px;height:56px;min-height:56px;padding:0;justify-content:center;gap:0;border-radius:9999px}" +
+      ".launcher.style-round .icon{width:34px;height:34px;background:transparent}" +
+      ".launcher.style-round .icon svg{width:24px;height:24px}" +
+      ".launcher.style-round .logo{width:56px;height:56px;border-radius:9999px;object-fit:cover;background:rgba(255,255,255,.22)}" +
+      ".launcher.style-round:hover{transform:translateY(-2px) scale(1.04)}" +
+      ".launcher.style-logo{width:56px;height:56px;min-height:56px;padding:0;justify-content:center;gap:0;background:transparent!important;box-shadow:none!important;color:#1f2937}" +
+      ".launcher.style-logo:hover{transform:translateY(-2px) scale(1.05)}" +
+      ".launcher.style-logo .logo{width:52px;height:52px;border-radius:14px;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(15,23,42,.22))}" +
+      ".launcher.style-logo .icon{width:48px;height:48px;border-radius:16px;background:#fff;color:#2a1b4a;border:1px solid rgba(42,27,74,.08);box-shadow:0 8px 24px rgba(42,27,74,.16)}" +
+      ".launcher.style-logo .icon svg{width:28px;height:28px}" +
+      ".launcher.style-logo.recording .icon,.launcher.style-logo.recording .logo{filter:drop-shadow(0 0 12px rgba(220,38,38,.85))}" +
+      ".launcher.style-round .txt,.launcher.style-logo .txt,.launcher.mascot .txt{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}" +
+      ".launcher.mascot{display:block;width:112px;height:112px;min-height:0;padding:0;border-radius:50%;background:transparent!important;box-shadow:none!important;overflow:visible;transition:none}" +
+      ".launcher.mascot:hover{transform:none}" +
+      ".launcher.mascot.recording,.launcher.mascot.speaking{background:transparent!important;box-shadow:none!important}" +
+      ".launcher.mascot.loading{display:flex;align-items:center;justify-content:center}" +
+      ".launcher.mascot.loading .icon{width:64%;height:64%;background:var(--b-accent);box-shadow:0 12px 32px rgba(0,0,0,.22);color:#fff}" +
+      ".launcher.mascot.loading .icon svg{width:44%;height:44%}" +
       ".panel{position:fixed;bottom:calc(78px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));width:min(390px,calc(100vw - 24px));height:min(620px,calc(100dvh - 104px));max-height:calc(100vh - 104px);z-index:2147483000;border-radius:18px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.08);background:#fff;display:none;pointer-events:auto}" +
       ".panel.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
       ".panel.open{display:flex;flex-direction:column}" +
@@ -118,27 +354,7 @@
       "@supports not (height:100dvh){.panel{max-height:calc(100vh - 104px)}}";
     shadow.appendChild(style);
 
-    var launcher = d.createElement("button");
-    launcher.type = "button";
-    launcher.setAttribute("aria-label", "گفتگو با منشی");
-    launcher.className = "launcher" + (state.position === "right" ? " right" : "");
-    launcher.style.setProperty("--b-accent", state.accentColor);
-    var logoSrc = state.logoUrl && /^(https:\/\/|data:image\/)/.test(state.logoUrl) ? state.logoUrl : "";
-    launcher.innerHTML =
-      (logoSrc ? '<img class="logo" alt="" src="' + logoSrc.replace(/"/g, "&quot;") + '">' : '<span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 4v16" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M7 4.5h4.5a3.25 3.25 0 0 1 0 6.5H7" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 11h5a3.25 3.25 0 0 1 0 6.5H7" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19.3" cy="4.5" r="1.9" fill="#fbbf24"/></svg></span>') +
-      '<span class="txt"></span>';
-    launcher.querySelector(".txt").textContent = state.bubbleText || "گفتگو با منشی";
-    launcher.addEventListener("click", function (ev) {
-      if (state.suppressClick) { state.suppressClick = false; try { ev.preventDefault(); } catch (e) {} return; }
-      handleLauncherActivate();
-    });
-    launcher.addEventListener("pointerdown", onLauncherPointerDown);
-    launcher.addEventListener("pointermove", onLauncherPointerMove);
-    launcher.addEventListener("pointerup", onLauncherPointerUp);
-    launcher.addEventListener("pointercancel", onLauncherPointerCancel);
-    launcher.addEventListener("contextmenu", function (ev) { try { ev.preventDefault(); } catch (e) {} });
-    shadow.appendChild(launcher);
-    state.launcher = launcher;
+    mountLauncher();
 
     var hud = el("div", "hud" + (state.position === "right" ? " right" : ""));
     hud.setAttribute("role", "status");
@@ -148,7 +364,9 @@
     renderHud();
 
     d.body.appendChild(host);
+    w.addEventListener("resize", onLoaderResize);
     if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
+    fetchWidgetConfig();
 
     try {
       fetch(state.base + "/api/widget/ping", {
@@ -158,6 +376,17 @@
     } catch (e) {}
   }
 
+  function isMascotStyle() { return state.launcherStyle === "mascot"; }
+  function avatarDragEnabled() {
+    if (!isMascotStyle() || !state.avatar || !state.avatarConfig) return false;
+    var inter = state.avatarConfig.interactions;
+    return !!(inter && typeof inter === "object" && inter.drag === true);
+  }
+  function syncAvatarPhase(override) {
+    if (!state.avatar) return;
+    var phase = override || (state.assistantState ? state.assistantState.phase : "idle") || "idle";
+    state.avatar.setPhase(phase);
+  }
   function handleLauncherActivate() {
     if (state.assistantState && state.assistantState.phase === "speaking") {
       sendToIframe({ type: "assistant:stop-speaking" });
@@ -166,35 +395,71 @@
     if (state.open) { setOpen(false); return; }
     setOpen(true);
   }
+  function pointerTap() {
+    if (isMascotStyle() && state.open) {
+      if (state.avatar) state.avatar.poke();
+      return;
+    }
+    handleLauncherActivate();
+  }
 
   function onLauncherPointerDown(ev) {
     if (!ev || (ev.pointerType === "mouse" && ev.button !== 0)) return;
     try { state.launcher.setPointerCapture(ev.pointerId); } catch (e) {}
     state.suppressClick = true;
     clearHoldTimer();
-    state.pttPointer = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, holding: false, cancel: false };
+    if (isMascotStyle() && state.avatar) {
+      state.avatar.unlockAudio();
+      state.avatar.wake(true);
+    }
+    var now = Date.now();
+    state.pttPointer = {
+      id: ev.pointerId, x: ev.clientX, y: ev.clientY, lx: ev.clientX, ly: ev.clientY, lt: now,
+      holding: false, cancel: false, dragging: false
+    };
     var pid = ev.pointerId;
     state.holdTimer = setTimeout(function () {
       state.holdTimer = null;
       var p = state.pttPointer;
-      if (!p || p.id !== pid || p.cancel) return;
+      if (!p || p.id !== pid || p.cancel || p.dragging) return;
       if (state.assistantState && (state.assistantState.phase === "recording" || state.assistantState.phase === "transcribing")) return;
       p.holding = true;
       state.holdStart = Date.now();
       state.suppressClick = true;
+      if (isMascotStyle() && state.avatar) state.avatar.setPhase("recording");
       beginPtt();
     }, state.holdMs);
   }
 
   function onLauncherPointerMove(ev) {
     var p = state.pttPointer;
-    if (!p || p.id !== ev.pointerId || !p.holding || p.cancel) return;
+    if (!p || p.id !== ev.pointerId) return;
     var dx = ev.clientX - p.x, dy = ev.clientY - p.y;
-    if (Math.sqrt(dx * dx + dy * dy) > state.dragThreshold) {
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    if (!p.holding && !p.dragging && !p.cancel && isMascotStyle() && avatarDragEnabled() && dist > 8) {
+      clearHoldTimer();
+      p.dragging = true;
+      state.suppressClick = true;
+      if (state.avatar) {
+        state.avatar.startDrag(p.x, p.y);
+        state.avatar.moveDrag(ev.clientX, ev.clientY);
+      }
+      return;
+    }
+    if (p.dragging) {
+      if (state.avatar) state.avatar.moveDrag(ev.clientX, ev.clientY);
+      return;
+    }
+    if (p.cancel) return;
+    if (dist > state.dragThreshold) {
       p.cancel = true;
       p.holding = false;
+      p.dragging = false;
       clearHoldTimer();
-      sendToIframe({ type: "assistant:ptt-cancel" });
+      if (state.assistantState && (state.assistantState.phase === "recording" || state.assistantState.phase === "transcribing")) {
+        sendToIframe({ type: "assistant:ptt-cancel" });
+      }
+      syncAvatarPhase();
     }
   }
 
@@ -204,12 +469,24 @@
     clearHoldTimer();
     if (!p || p.id !== ev.pointerId) return;
     setTimeout(function () { if (!state.pttPointer) state.suppressClick = false; }, 400);
-    if (p.holding) {
-      if (!p.cancel) sendToIframe({ type: "assistant:ptt-stop" });
+    if (p.dragging) {
+      if (state.avatar) state.avatar.endDrag();
       return;
     }
-    if (p.cancel) return;
-    handleLauncherActivate();
+    if (p.holding) {
+      if (!p.cancel) {
+        if (state.pendingPtt === "start" && !state.widgetReady) {
+          state.pendingPtt = null;
+          if (state.pendingPttTimer) { clearTimeout(state.pendingPttTimer); state.pendingPttTimer = null; }
+        } else {
+          sendToIframe({ type: "assistant:ptt-stop" });
+        }
+      }
+      syncAvatarPhase();
+      return;
+    }
+    if (p.cancel) { syncAvatarPhase(); return; }
+    pointerTap();
   }
 
   function onLauncherPointerCancel(ev) {
@@ -217,10 +494,16 @@
     state.pttPointer = null;
     clearHoldTimer();
     setTimeout(function () { if (!state.pttPointer) state.suppressClick = false; }, 400);
-    if (p && p.holding) {
+    if (!p || p.id !== ev.pointerId) return;
+    if (p.dragging) {
+      if (state.avatar) state.avatar.cancelDrag();
+      return;
+    }
+    if (p.holding) {
       p.holding = false;
       sendToIframe({ type: "assistant:ptt-cancel" });
     }
+    syncAvatarPhase();
   }
 
   function clearHoldTimer() {
@@ -228,10 +511,6 @@
   }
 
   function beginPtt() {
-    if (state.policy && state.policy.voiceInputEnabled === false) {
-      localNotice("گفتار صوتی برای این ویجت فعال نیست.", "error");
-      return;
-    }
     ensurePanel();
     state.pendingPtt = "start";
     if (state.widgetReady) flushPendingPtt();
@@ -241,6 +520,7 @@
         if (state.pendingPtt === "start") {
           state.pendingPtt = null;
           localNotice("دستیار در دسترس نیست. دوباره تلاش کنید.", "error");
+          if (state.avatar) state.avatar.setPhase("idle");
         }
       }, 4000);
     }
@@ -255,10 +535,12 @@
 
   function localNotice(message, tone) {
     state.assistantState = { phase: "idle", notice: { message: message, tone: tone || "info", canUndo: false } };
+    updateLauncherVisual();
     renderHud();
     setTimeout(function () {
       if (state.assistantState && state.assistantState.notice && state.assistantState.notice.message === message) {
         state.assistantState = null;
+        updateLauncherVisual();
         renderHud();
       }
     }, 8000);
@@ -278,6 +560,7 @@
     state.shadow.appendChild(panel);
     state.panel = panel;
     state.iframe = iframe;
+    syncLauncherLayout();
   }
 
   function setOpen(open) {
@@ -286,6 +569,8 @@
     state.open = open;
     if (state.panel) state.panel.classList.toggle("open", open);
     if (state.launcher) state.launcher.setAttribute("aria-expanded", open ? "true" : "false");
+    if (state.avatar) state.avatar.setOpen(open);
+    syncLauncherLayout();
     renderHud();
   }
   function toggle() { setOpen(!state.open); }
@@ -1025,7 +1310,10 @@
     var phase = state.assistantState ? state.assistantState.phase : "idle";
     state.launcher.classList.toggle("recording", phase === "recording");
     state.launcher.classList.toggle("speaking", phase === "speaking");
-    state.launcher.setAttribute("aria-label", phase === "speaking" ? "توقف خواندن پاسخ" : phase === "recording" ? "در حال شنیدن" : "گفتگو با منشی — نگه دارید و صحبت کنید");
+    if (state.avatar) state.avatar.setPhase(phase || "idle");
+    var idleLabel = isMascotStyle() ? launcherLabel() : defaultBubbleText() + (state.voiceAllowed === false ? "" : " — نگه دارید و صحبت کنید");
+    var label = phase === "speaking" ? "توقف خواندن پاسخ" : phase === "recording" ? "در حال شنیدن" : idleLabel;
+    state.launcher.setAttribute("aria-label", label);
   }
 
   function sendToIframe(payload) {
@@ -1072,6 +1360,14 @@
           maxSnapshotChars: Math.max(4000, Math.min(20000, Number(p.maxSnapshotChars) || 18000)),
           maxTextChars: Math.max(1000, Math.min(12000, Number(p.maxTextChars) || 6000))
         };
+        state.voiceAllowed = state.policy.voiceInputEnabled;
+        if (state.pendingPtt === "start" && state.policy.voiceInputEnabled === false) {
+          state.pendingPtt = null;
+          if (state.pendingPttTimer) { clearTimeout(state.pendingPttTimer); state.pendingPttTimer = null; }
+          localNotice("گفتار صوتی برای این ویجت فعال نیست.", "error");
+          if (state.avatar) { state.avatar.setPhase("idle"); state.avatar.setMood("curious", 1800); }
+        }
+        updateLauncherVisual();
       }
       return;
     }
@@ -1080,6 +1376,10 @@
       state.assistantState = st && typeof st === "object" ? st : null;
       updateLauncherVisual();
       renderHud();
+      return;
+    }
+    if (type === "assistant:avatar-cue") {
+      applyAvatarCue(ev.data.cue);
       return;
     }
     if (type === "assistant:snapshot-request") {
@@ -1137,6 +1437,7 @@
     if (opts.tenantId) state.tenantId = String(opts.tenantId);
     if (opts.accentColor) state.accentColor = safeColor(opts.accentColor);
     if (opts.position === "left" || opts.position === "right") state.position = opts.position;
+    if (LAUNCHER_STYLES[opts.launcherStyle]) state.launcherStyle = opts.launcherStyle;
     if (typeof opts.bubbleText === "string") state.bubbleText = opts.bubbleText.slice(0, 80);
     if (typeof opts.logoUrl === "string") state.logoUrl = opts.logoUrl;
     if (typeof opts.autoOpen === "boolean" && opts.autoOpen) setTimeout(function () { setOpen(true); }, 300);
@@ -1146,7 +1447,12 @@
   function init(opts) {
     if (state.loaded) {
       if (opts && opts.tenantId && opts.tenantId !== state.tenantId) return;
-      if (opts && opts.bubbleText && state.launcher) state.launcher.querySelector(".txt").textContent = String(opts.bubbleText).slice(0, 80);
+      if (opts && opts.bubbleText && state.launcher) {
+        state.bubbleText = String(opts.bubbleText).slice(0, 80);
+        var initTxt = state.launcher.querySelector(".txt");
+        if (initTxt) initTxt.textContent = state.bubbleText;
+        state.launcher.setAttribute("aria-label", isMascotStyle() ? launcherLabel() : defaultBubbleText());
+      }
       if (opts && opts.autoOpen) setOpen(true);
       return;
     }

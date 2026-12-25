@@ -18,6 +18,7 @@ import { LLMError } from "@/lib/llm-providers";
 import { raiseAlert, notifyTenant } from "@/lib/alerts";
 import { logger } from "@/lib/logger";
 import { randomBytes } from "crypto";
+import { detectAvatarPlayIntent } from "@/lib/avatar-intent";
 
 const MAX_HISTORY = 8;
 
@@ -453,6 +454,61 @@ export async function POST(req: Request) {
         leadCaptured: false,
         bookingCreated: null,
       });
+    }
+
+    // Mascot play commands ("برقص", "do a little dance") are whole-message
+    // intents with a fixed, admin-curated action allow-list. They answer
+    // deterministically without an LLM call and still consume quota + history.
+    if (!assistantContinuation && widgetSettings.launcherStyle === "mascot" && widgetSettings.avatar.interactions.aiActions) {
+      const play = detectAvatarPlayIntent(message, widgetSettings.avatar.interactions.actions, tenant.language);
+      if (play) {
+        if (isNewConversation) {
+          convo = await db.conversation.create({
+            data: {
+              tenantId,
+              channel: "widget",
+              status: "ai",
+              endUserName: "مهمان",
+              trackToken: randomBytes(16).toString("hex"),
+              ...(visitorId ? { visitorId } : {}),
+              clientIp: ip,
+            },
+          });
+        }
+        await db.message.create({
+          data: { conversationId: convo!.id, role: "user", content: message.trim().slice(0, settings.limits.maxMessageLen), clientKey, clientIp: ip },
+        });
+        await db.message.create({
+          data: {
+            conversationId: convo!.id,
+            role: "assistant",
+            content: play.reply,
+            confidence: 0.96,
+            tokens: 0,
+            sourcesJson: "[]",
+            clientIp: ip,
+          },
+        });
+        await db.conversation.update({
+          where: { id: convo!.id },
+          data: { confidence: 0.96, status: "ai", messageCount: { increment: 2 }, updatedAt: new Date() },
+        });
+        reservedMsg = false;
+        reservedConv = false;
+        return NextResponse.json({
+          conversationId: convo!.id,
+          trackToken: convo!.trackToken,
+          reply: play.reply,
+          handoff: false,
+          replyLanguage: play.replyLanguage,
+          assistantAvatar: { action: play.action, mood: play.mood },
+          actions: [],
+          lead: { detected: false, saved: false },
+          growth: { isBusinessOwner: false, score: 0, signals: [] },
+          leadCaptured: false,
+          bookingCreated: null,
+        });
+      }
     }
 
     // Opt-in visible page-section context from the website widget. It is only

@@ -54,6 +54,14 @@ Policy: platform settings `assistant` (kill switch/caps/STT provider) ∩ plan f
 ```
 Wire protocol/types/validators live in `src/lib/assistant-protocol.ts` (the host loader mirrors the same allow-list/limits); same-page variants use `src/lib/widget-dom.ts`; speech helpers in `src/lib/speech-transcript.ts`.
 
+### Launcher styles & animated mascot
+- `widgetSettings.launcherStyle` selects `classic` (legacy pill), `round` (default for new tenants), `logo` (static logo/mark), or `mascot` (animated character). Existing tenants without the field keep `classic`.
+- `Public POST /api/widget/config` bootstraps the launcher appearance and voice capability with CORS + the same allowed-domain check (never private settings). The host loader lazy-loads the content-hashed `widget-avatar-<hash>.js` runtime only for mascots; failures fall back to the round button.
+- Mascot runtime (`src/lib/avatar/`): one shared SVG face/body rig with four characters (Pip, Mochi, Bolt, Sprout), palette normalizer, spring/physics controller, moods, particles, optional sound, drag/throw, idle/roam, nap and nine actions. Characters are generated from pure specs and bundled by `scripts/build-avatar.mjs` (run automatically via `prebuild`); the dashboard preview imports the same engine directly.
+- Hold-to-record stays on every launcher style (existing 350 ms hold + voice policy/quota). Drag starts only when the pointer moves before the hold threshold; admin can disable drag but never repurpose hold for something else. Voice-disabled holds show the existing notice instead of a stuck recording state.
+- Mascot chat actions use the deterministic whole-message play-intent detector (`src/lib/avatar-intent.ts`, e.g. «برقص» / "do a little dance") so business questions containing the same words still reach the AI/RAG pipeline. `/api/chat` answers allowed play commands with a scripted reply + validated `assistantAvatar` cue after quota reservation and normal message persistence; the iframe forwards cues to the host loader. Disabled actions are never returned.
+- Admin lives in Dashboard → Widget (`src/components/dashboard/avatar-settings.tsx`): launcher style cards, live interactive preview, four characters, colourways/custom body colour, size, and Calm/Playful/Full-freedom/Custom presets with per-action allow-list, roam range, idle energy, chatter, nap timeout, sounds/volume and AI-action toggle. "Full freedom" remains bounded by the fixed action allow-list, viewport, reduced-motion, voice policy and page-assistant permissions.
+
 ## Channels
 - Adapters (`src/lib/channel-adapters.ts`) declare credential fields and implement `verifyCredentials`, `setWebhook`, `sendMessage` (chunked + 429/5xx backoff), `verifyWebhook`, `parseIncomingMessages`.
 - Connect validates credentials and webhook setup before `connected`; failures persisted with status/error.

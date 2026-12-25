@@ -181,6 +181,10 @@ export async function POST(req: Request) {
           planId: starterTrialPlan.id,
           requestedPlanCode: requestedPlanCodeSaved,
           status: "active",
+          // New widgets start with the clean round FAB; the animated mascot is
+          // an explicit opt-in for playful brands, while legacy tenants keep
+          // whatever style was saved before launcherStyle existed.
+          widgetSettingsJson: JSON.stringify({ launcherStyle: "round" }),
         },
       });
 
