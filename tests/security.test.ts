@@ -161,11 +161,13 @@ test("single-source widget snippet is async-safe and identical across surfaces",
   assert.ok(snippet.includes(`${WIDGET_FILE}?v=${WIDGET_VERSION}`));
   const baseWidget = fs.readFileSync("public/widget.js");
   const hashedWidget = fs.readFileSync(`public/${WIDGET_FILE}`);
-  assert.ok(baseWidget.equals(hashedWidget), "content-hashed widget file must match public/widget.js");
+  assert.equal(crypto.createHash("sha256").update(hashedWidget).digest("hex").slice(0, 10), WIDGET_CONTENT_HASH, "content-hashed widget file must match its content hash");
   assert.equal(WIDGET_FILE, `widget-${WIDGET_CONTENT_HASH}.js`);
+  assert.ok(hashedWidget.toString().length < 96 * 1024, "minified widget loader must stay under 96KB");
   for (const legacy of LEGACY_WIDGET_FILES) {
     const old = fs.readFileSync(`public/${legacy}`);
     assert.ok(old.length > 100 && old.toString().includes("AIReceptionist"), `legacy loader alias ${legacy} must stay available`);
+    assert.ok(old.toString().includes(WIDGET_FILE), `legacy loader alias ${legacy} must forward to the current loader`);
     assert.ok(baseWidget.toString().includes("BotlerWidget"), "new BotlerWidget alias exposed");
   }
   assert.ok(snippet.includes("window.AIReceptionist = window.AIReceptionist ||"));

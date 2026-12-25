@@ -309,7 +309,9 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const pttStopWatchdogRef = useRef<number | null>(null);
   const parentHandlersRef = useRef<{ message: (ev: MessageEvent) => void }>({ message: () => {} });
   const fabRef = useRef<HTMLButtonElement>(null);
+  const mascotPanelRef = useRef<HTMLDivElement>(null);
   const directAvatarRef = useRef<AvatarController | null>(null);
+  const mascotGreetedRef = useRef(false);
   const fabPointerRef = useRef<{ id: number; x: number; y: number; holding: boolean; cancel: boolean; dragging: boolean } | null>(null);
   const fabHoldTimerRef = useRef<number | null>(null);
   const fabSuppressClickRef = useRef(false);
@@ -1804,7 +1806,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     const pointer = fabPointerRef.current;
     if (!pointer || pointer.id !== e.pointerId) return;
     const dist = Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y);
-    const canDrag = !!directAvatarRef.current && !!session?.widgetSettings?.avatar?.interactions?.drag;
+    const canDrag = !open && !!directAvatarRef.current && !!session?.widgetSettings?.avatar?.interactions?.drag;
     if (!pointer.holding && !pointer.dragging && !pointer.cancel && canDrag && dist > 8) {
       clearFabHold();
       pointer.dragging = true;
@@ -1928,9 +1930,46 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     if (directAvatarRef.current) directAvatarRef.current.setPhase(hfPhase === "transcribing" ? "thinking" : hfPhase);
   }, [hfPhase]);
 
+  const mascotPx = settings?.avatar?.size === "sm" ? 92 : settings?.avatar?.size === "lg" ? 140 : 116;
+
   useEffect(() => {
-    if (directAvatarRef.current) directAvatarRef.current.setOpen(open);
-  }, [open, isMascotLauncher, settings?.avatar]);
+    const ctrl = directAvatarRef.current;
+    if (!ctrl) return;
+    if (!isMascotLauncher) {
+      ctrl.setOpen(open);
+      return;
+    }
+    if (!open) {
+      ctrl.setOpen(false);
+      ctrl.setPerch(null);
+      return;
+    }
+    let raf1 = 0;
+    let raf2 = 0;
+    const placePerch = () => {
+      const el = mascotPanelRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 10 || r.height < 10) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const x = Math.max(4, Math.min(r.left + 20, vw - mascotPx - 4));
+      const y = Math.max(4, Math.min(r.top - mascotPx * 0.89, vh - mascotPx - 4));
+      ctrl.setPerch({ x: Math.round(x), y: Math.round(y) });
+      ctrl.setOpen(true);
+      if (!mascotGreetedRef.current) {
+        mascotGreetedRef.current = true;
+        ctrl.hello();
+      }
+    };
+    raf1 = window.requestAnimationFrame(() => { raf2 = window.requestAnimationFrame(placePerch); });
+    window.addEventListener("resize", placePerch);
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      window.removeEventListener("resize", placePerch);
+    };
+  }, [open, isMascotLauncher, mascotPx, settings?.avatar]);
 
   const quickQuestions = useMemo(() => {
     if (settings?.quickQuestions?.length) return settings.quickQuestions;
@@ -2353,7 +2392,6 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     </div>
   );
 
-  const mascotPx = settings?.avatar?.size === "sm" ? 92 : settings?.avatar?.size === "lg" ? 140 : 116;
   const fabAriaLabel = hfPhase === "speaking"
     ? "توقف خواندن پاسخ"
     : launcherStyle === "mascot"
@@ -2366,10 +2404,11 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     <>
       {open && (
         <div
+          ref={mascotPanelRef}
           data-botler-widget="1"
           className="fixed bottom-5 left-5 z-50 w-[calc(100vw-2.5rem)] max-w-sm h-[min(600px,80dvh)] shadow-2xl"
           style={isMascotLauncher
-            ? { paddingBottom: "env(safe-area-inset-bottom, 0px)", bottom: mascotPx + 30, height: `min(600px, calc(100dvh - ${mascotPx + 46}px))` }
+            ? { bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", height: `min(600px, calc(100dvh - ${Math.ceil(mascotPx * 0.89) + 28}px))` }
             : { paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         >
           {panel}

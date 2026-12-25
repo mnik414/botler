@@ -36,3 +36,4 @@ worklog.md
 tests
 scripts/*
 !scripts/build-avatar.mjs
+!scripts/build-widget.mjs

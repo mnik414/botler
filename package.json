@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
-    "prebuild": "node scripts/build-avatar.mjs",
+    "prebuild": "node scripts/build-avatar.mjs && node scripts/build-widget.mjs",
     "build:avatar": "node scripts/build-avatar.mjs",
     "build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/",
     "start": "NODE_ENV=production node .next/standalone/server.js",
@@ -29,7 +29,8 @@
     "test:visual": "tsx --test tests/visual.test.ts",
     "test:seo": "tsx --test tests/seo.test.ts",
     "generate:brand": "node scripts/generate-brand-assets.mjs",
-    "test:lighthouse": "tsx scripts/lighthouse-audit.ts"
+    "test:lighthouse": "tsx scripts/lighthouse-audit.ts",
+    "build:widget": "node scripts/build-widget.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.11.1",

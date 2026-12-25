@@ -32,6 +32,7 @@ export interface AvatarMountOptions {
   size?: number;
   position?: "left" | "right";
   corner?: AvatarCorner;
+  point?: { x: number; y: number } | null;
   language?: string;
   sound?: boolean;
   volume?: number;
@@ -60,6 +61,9 @@ export interface AvatarController {
   cancelDrag(): void;
   goHome(): void;
   setCorner(corner: AvatarCorner, opts?: { instant?: boolean }): void;
+  setDock(point: { x: number; y: number } | null, opts?: { instant?: boolean }): void;
+  setPerch(point: { x: number; y: number } | null): void;
+  hello(): void;
   resize(): void;
   getState(): { x: number; y: number; size: number; mode: string; mood: AvatarMood; asleep: boolean; dragging: boolean; actionBusy: boolean };
   destroy(): void;
@@ -130,6 +134,7 @@ const LINES = {
     ride: "قطار نگه دار! می‌خوام پیاده شم.",
     boo: "بوو! از اولش هم من بودم.",
     cheer: "آفرین!",
+    hello: "سلام! من اینجام!",
   },
   en: {
     mutter: ["Snack time yet?", "I see your cursor.", "Psst. Come say hi.", "La la la. Being a button.", "What a nice corner."],
@@ -139,6 +144,7 @@ const LINES = {
     ride: "Please stop the ride. I want my feet back.",
     boo: "Boo! It was me all along.",
     cheer: "Nice!",
+    hello: "Hi there!",
   },
 };
 
@@ -155,6 +161,7 @@ const CSS = `
 @keyframes bav-glow{0%,100%{opacity:.45}50%{opacity:.85}}
 .bav-root{position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:1}
 .bav-root.bav-fixed{position:fixed;inset:0;z-index:2147482990}
+.bav-bound.perch .bav-ground{opacity:0!important}
 .bav-ground{position:absolute;left:0;top:0;width:100px;height:16px;border-radius:50%;background:radial-gradient(closest-side,rgba(30,14,60,.42),transparent);will-change:transform,opacity;pointer-events:none}
 .bav-fx{position:absolute;inset:0;overflow:visible}
 .bav-particle{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;will-change:transform,opacity}
@@ -297,6 +304,8 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     ? options.corner
     : options.position === "right" ? "bottom-right" : "bottom-left";
   let corner: AvatarCorner = initialCorner;
+  let dockPoint: { x: number; y: number } | null = options.point && Number.isFinite(options.point.x) && Number.isFinite(options.point.y) ? { x: options.point.x, y: options.point.y } : null;
+  let perchPoint: { x: number; y: number } | null = null;
   let side: "left" | "right" = corner.endsWith("right") ? "right" : "left";
   let dockTop = corner.startsWith("top");
   const lang = String(options.language || "fa").toLowerCase().startsWith("fa") ? "fa" : "en";
@@ -442,10 +451,29 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   let cleanupFns: Array<() => void> = [];
 
   const floor = () => Math.max(bottomInset, bounds.h - size - bottomInset);
-  const homeSpot = () => ({
-    x: side === "right" ? Math.max(sideInset, bounds.w - size - sideInset) : sideInset,
-    y: dockTop ? topInset : floor(),
-  });
+  function clampDock(p: { x: number; y: number }) {
+    return {
+      x: clamp(p.x, 0, Math.max(0, bounds.w - size)),
+      y: clamp(p.y, 0, Math.max(0, bounds.h - size)),
+    };
+  }
+  function syncSide() {
+    if (perchPoint) side = perchPoint.x + size / 2 < bounds.w / 2 ? "left" : "right";
+    else if (dockPoint) side = dockPoint.x + size / 2 < bounds.w / 2 ? "left" : "right";
+    else side = corner.endsWith("right") ? "right" : "left";
+    dockTop = !dockPoint && !perchPoint && corner.startsWith("top");
+  }
+  function cornerHome() {
+    return {
+      x: side === "right" ? Math.max(sideInset, bounds.w - size - sideInset) : sideInset,
+      y: dockTop ? topInset : floor(),
+    };
+  }
+  const homeSpot = () => {
+    if (perchPoint) return clampDock(perchPoint);
+    if (dockPoint) return clampDock(dockPoint);
+    return cornerHome();
+  };
   const ease = (dt: number, k: number) => 1 - Math.exp(-dt * k);
   const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -491,13 +519,32 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   }
 
   // ── geometry / layout ──────────────────────────────────────────────────
-  function readBounds() {
-    if (isPortrait) return;
-    if (isFixed) bounds = { w: window.innerWidth || doc.documentElement.clientWidth || 0, h: window.innerHeight || doc.documentElement.clientHeight || 0 };
-    else {
+  // Android/iOS URL bars grow and shrink the visual viewport while scrolling.
+  // Fixed FABs must not chase that transient height, or they flicker between
+  // two positions. Freeze the bottom anchor on height-only mobile deltas;
+  // real resizes/orientation changes still update it.
+  let stableViewport = { w: 0, h: 0 };
+  function readBounds(): boolean {
+    if (isPortrait) return false;
+    const oldW = bounds.w;
+    const oldH = bounds.h;
+    if (isFixed) {
+      const rawW = window.innerWidth || doc.documentElement.clientWidth || 0;
+      const rawH = window.innerHeight || doc.documentElement.clientHeight || 0;
+      const mobileLike = typeof navigator !== "undefined" && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") || (navigator.maxTouchPoints || 0) > 0);
+      if (!stableViewport.w || !stableViewport.h) stableViewport = { w: rawW, h: rawH };
+      else {
+        const widthChanged = rawW !== stableViewport.w;
+        const heightDelta = Math.abs(rawH - stableViewport.h);
+        const toolbarOnly = mobileLike && !widthChanged && heightDelta > 0 && heightDelta <= 180;
+        if (!toolbarOnly) stableViewport = { w: rawW, h: rawH };
+      }
+      bounds = { w: stableViewport.w, h: stableViewport.h };
+    } else {
       const el = host as HTMLElement;
       bounds = { w: el.clientWidth || 0, h: el.clientHeight || 0 };
     }
+    return bounds.w !== oldW || bounds.h !== oldH;
   }
   function toLocal(clientX: number, clientY: number) {
     if (isFixed) return { x: clientX, y: clientY };
@@ -634,7 +681,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     });
   }
   async function travel(x: number, y: number, me: number): Promise<boolean> {
-    const n = clamp(Math.round(Math.abs(x - pos.x) / 170), 1, 7);
+    const n = clamp(Math.round(Math.hypot(x - pos.x, y - pos.y) / 170), 1, 7);
     const x0 = pos.x;
     const y0 = pos.y;
     for (let i = 1; i <= n; i++) {
@@ -691,7 +738,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   // Store pointer offset separately to keep the drag shape simple.
   let dragOffset: { x: number; y: number } | null = null;
   function beginDrag(clientX: number, clientY: number) {
-    if (!canDrag || isPortrait || destroyed) return;
+    if (!canDrag || isPortrait || destroyed || (isOpen && !!perchPoint)) return;
     wake(true);
     interrupt();
     clearTimer(homeTimer);
@@ -745,7 +792,9 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (entranceMode) {
       entranceMode = false;
       setMood("happy");
-      laterHome(650);
+      waving = 2.4;
+      sayLocal(lines.hello, 2200);
+      laterHome(900);
       return;
     }
     if (mood === "dizzy") sayLocal(lines.ride, 2600);
@@ -878,6 +927,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       } else if (action === "wave") {
         setMood("happy", 0);
         waving = 2.3;
+        sayLocal(lines.hello, 2000);
         await wait(reduced ? 500 : 2300);
       } else if (action === "sing") {
         setMood("love", 0);
@@ -922,16 +972,18 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
         if (me !== act) ok = false;
         else {
           spot = "free";
-          const hideY = dockTop ? -size * 1.4 : bounds.h + size * 0.55;
+          const hspHide = homeSpot();
+          const hideUp = hspHide.y + size / 2 < bounds.h / 2;
+          const hideY = hideUp ? -size * 1.4 : bounds.h + size * 0.55;
           ok = await hopTo(pos.x, hideY, 0, 0.3);
           if (ok && me === act) {
             await wait(reduced ? 160 : 650);
             if (me !== act) ok = false;
             else {
-              pos.x = clamp(homeSpot().x + rnd(-24, 24), 0, Math.max(0, bounds.w - size));
+              pos.x = clamp(hspHide.x + rnd(-24, 24), 0, Math.max(0, bounds.w - size));
               pos.y = hideY;
               setMood("surprised", 0);
-              ok = await hopTo(pos.x, homeSpot().y, dockTop ? 110 : 170, 0.7);
+              ok = await hopTo(pos.x, hspHide.y, hideUp ? 110 : 170, 0.7);
               if (ok && me === act) {
                 spot = "home";
                 if (!reduced) puff("star", 5);
@@ -945,7 +997,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       } else if (action === "cookie") {
         setMood("surprised", 0);
         const cxp = clamp(pos.x + size * 0.5 + rnd(20, 60), size * 0.4, bounds.w - size * 0.4);
-        const cyp = (dockTop ? Math.min(bounds.h - size, topInset) : floor()) + size * 0.62;
+        const cyp = (dockPoint || perchPoint ? homeSpot().y : dockTop ? Math.min(bounds.h - size, topInset) : floor()) + size * 0.62;
         const startY = cyp - Math.min(bounds.h - 60, 280);
         if (root && fxNode) {
           const cookie = shapeEl("cookie", cxp, startY);
@@ -1025,18 +1077,21 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (isPortrait || busyAction || asleep || isOpen || roarMode === "dock" || mode2 !== "rest" || spot !== "home") return;
     const me = ++act;
     const hsp = homeSpot();
-    // The mascot docks at a viewport edge, so "roam" always travels away from
-    // that edge (to the right when docked left, to the left when docked right).
-    const away = side === "left" ? bounds.w - size - sideInset - hsp.x : hsp.x - sideInset;
+    // Roam away from the docking edge; for an arbitrary point, allow both
+    // horizontal directions within the viewport.
+    const away = dockPoint || perchPoint
+      ? (side === "left" ? bounds.w - size - hsp.x : hsp.x)
+      : (side === "left" ? bounds.w - size - sideInset - hsp.x : hsp.x - sideInset);
     const maxSpan = Math.max(0, Math.min(away, roarMode === "page" ? bounds.w : 190));
     if (maxSpan < 24) return;
     const span = rnd(Math.min(42, maxSpan), maxSpan);
-    const targetX = clamp(hsp.x + (side === "left" ? span : -span), sideInset, Math.max(sideInset, bounds.w - size - sideInset));
+    const dir = side === "left" ? 1 : -1;
+    const targetX = clamp(hsp.x + dir * span, dockPoint || perchPoint ? 0 : sideInset, Math.max(dockPoint || perchPoint ? 0 : sideInset, bounds.w - size - (dockPoint || perchPoint ? 0 : sideInset)));
     busyAction = true;
     if (anchor) anchor.classList.add("bav-busy");
     void (async () => {
       spot = "free";
-      let ok = await travel(targetX, dockTop ? topInset : floor(), me);
+      let ok = await travel(targetX, dockPoint || perchPoint ? hsp.y : dockTop ? topInset : floor(), me);
       if (ok && me === act) { await wait(reduced ? 80 : 900); if (me === act) { winkT = 0.45; await wait(reduced ? 50 : 350); ok = await goHome(me); } }
       if (me === act) {
         busyAction = false;
@@ -1317,14 +1372,15 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (!isPortrait && ground) {
       const h = clamp((floor() - pos.y - off) / 260, 0, 1);
       ground.style.transform = `translate3d(${pos.x.toFixed(2)}px,${bounds.h - 13}px,0) scale(${(1 - h * 0.5).toFixed(3)})`;
-      ground.style.opacity = dockTop || isFixed && hidden || pos.y > floor() + 8 ? "0" : String(clamp(1 - h * 0.8, 0, 1));
+      const hovering = !!(dockPoint && !perchPoint && homeSpot().y < floor() - 48);
+      ground.style.opacity = perchPoint || dockTop || hovering || (isFixed && hidden) || pos.y > floor() + 8 ? "0" : String(clamp(1 - h * 0.8, 0, 1));
     }
     if (sayEl && sayEl.classList.contains("on")) {
       const bw = sayEl.offsetWidth;
       const bh = sayEl.offsetHeight;
       const cx = pos.x + size / 2;
       const bx = clamp(cx - bw * 0.6, 12, Math.max(12, bounds.w - bw - 12));
-      const below = dockTop;
+      const below = !perchPoint && (dockTop || !!(dockPoint && homeSpot().y < size + 24));
       sayEl.classList.toggle("bav-say-below", below);
       const by = Math.max(12, Math.min(bounds.h - bh - 12, below ? pos.y + size + 12 : pos.y - bh - 12));
       sayEl.style.transform = `translate3d(${bx.toFixed(1)}px,${by.toFixed(1)}px,0)`;
@@ -1343,16 +1399,19 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   function updateBounds(initial = false) {
     if (isPortrait) return;
     const old = bounds;
-    readBounds();
+    const changed = readBounds();
     if (initial) {
+      syncSide();
       homeNow();
       return;
     }
-    if (old.w === 0 || old.h === 0) { homeNow(); return; }
+    if (old.w === 0 || old.h === 0) { syncSide(); homeNow(); return; }
+    if (!changed) return;
+    syncSide();
     if (mode2 === "rest" && spot === "home") homeNow();
     else {
       pos.x = clamp(pos.x, 0, Math.max(0, bounds.w - size));
-      if (mode2 === "rest") pos.y = floor();
+      if (mode2 === "rest") pos.y = dockPoint || perchPoint ? clamp(pos.y, 0, Math.max(0, bounds.h - size)) : floor();
     }
   }
 
@@ -1442,13 +1501,23 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     } catch { /* ignore */ }
   }
 
+  function moveHomeSmooth() {
+    if (isOpen && perchPoint) return;
+    cancelHop();
+    stopIdleActions();
+    busyAction = false;
+    if (anchor) anchor.classList.remove("bav-busy");
+    const me = ++act;
+    void goHome(me);
+  }
   function setCorner(next: AvatarCorner, opts: { instant?: boolean } = {}) {
     if (!(AVATAR_CORNER_IDS as readonly string[]).includes(next)) return;
     if (isPortrait) return;
-    const changed = next !== corner;
+    const hadPoint = !!dockPoint;
+    const changed = next !== corner || hadPoint;
     corner = next;
-    side = corner.endsWith("right") ? "right" : "left";
-    dockTop = corner.startsWith("top");
+    dockPoint = null;
+    syncSide();
     if (!changed || destroyed) return;
     if (mode2 === "drag") return;
     if (opts.instant) {
@@ -1456,12 +1525,45 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       homeNow();
       return;
     }
-    cancelHop();
-    stopIdleActions();
-    busyAction = false;
-    if (anchor) anchor.classList.remove("bav-busy");
-    const me = ++act;
-    void goHome(me);
+    if (spot === "home" || isOpen) moveHomeSmooth();
+  }
+  function setDock(point: { x: number; y: number } | null, opts: { instant?: boolean } = {}) {
+    if (isPortrait || destroyed) return;
+    let next: { x: number; y: number } | null = null;
+    if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) next = clampDock({ x: Math.round(point.x), y: Math.round(point.y) });
+    const same = (!next && !dockPoint) || (!!next && !!dockPoint && Math.abs(next.x - dockPoint.x) < 1 && Math.abs(next.y - dockPoint.y) < 1);
+    dockPoint = next;
+    syncSide();
+    if (same || destroyed || isOpen && perchPoint) return;
+    if (mode2 === "drag") return;
+    if (opts.instant) {
+      interrupt();
+      homeNow();
+      return;
+    }
+    if (spot === "home") moveHomeSmooth();
+  }
+  function setPerch(point: { x: number; y: number } | null) {
+    if (isPortrait || destroyed) return;
+    let next: { x: number; y: number } | null = null;
+    if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) next = clampDock({ x: Math.round(point.x), y: Math.round(point.y) });
+    const same = (!next && !perchPoint) || (!!next && !!perchPoint && Math.abs(next.x - perchPoint.x) < 1 && Math.abs(next.y - perchPoint.y) < 1);
+    perchPoint = next;
+    if (anchor) anchor.classList.toggle("perch", !!perchPoint);
+    syncSide();
+    if (same || destroyed || !isOpen || mode2 === "drag") return;
+    if (spot === "home") moveHomeSmooth();
+    else if (!drag && !busyAction) {
+      const me = ++act;
+      void goHome(me);
+    }
+  }
+  function hello() {
+    if (isPortrait || destroyed) return;
+    wake(true);
+    setMood("happy", 0);
+    waving = 2.4;
+    if (!isOpen) sayLocal(lines.hello, 2200);
   }
 
   last = nowMs();
@@ -1476,13 +1578,28 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
         clearTimer(idleTimer);
         idleTimer = 0;
         clearTimer(homeTimer);
-        if (!isPortrait && mode2 === "rest" && spot === "free" && !drag && !busyAction) {
+        if (sayEl) sayEl.classList.remove("on");
+        if (!isPortrait && !drag && !busyAction) {
+          entranceMode = false;
+          const hsp = homeSpot();
+          if (Math.hypot(hsp.x - pos.x, hsp.y - pos.y) > 1) {
+            cancelHop();
+            const me = ++act;
+            void goHome(me);
+          }
+        }
+      } else {
+        lastInteraction = Date.now();
+        const hadPerch = !!perchPoint;
+        if (perchPoint) {
+          perchPoint = null;
+          if (anchor) anchor.classList.remove("perch");
+          syncSide();
+        }
+        if (hadPerch && !isPortrait && !drag && mode2 === "rest" && !busyAction) {
           const me = ++act;
           void goHome(me);
         }
-        if (sayEl) sayEl.classList.remove("on");
-      } else {
-        lastInteraction = Date.now();
         scheduleIdle();
       }
     },
@@ -1518,6 +1635,9 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       void goHome(me);
     },
     setCorner,
+    setDock,
+    setPerch,
+    hello,
     resize() { updateBounds(false); },
     getState() {
       return { x: pos.x, y: pos.y, size, mode: mode2, mood, asleep, dragging: mode2 === "drag", actionBusy: busyAction };
@@ -1540,7 +1660,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       } else {
         try {
           if (root && root.parentNode) root.parentNode.removeChild(root);
-          anchor.classList.remove("bav-bound", "bav-held", "bav-busy", "recording", "speaking");
+          anchor.classList.remove("bav-bound", "bav-held", "bav-busy", "recording", "speaking", "perch");
           anchor.style.position = "";
           anchor.style.left = "";
           anchor.style.top = "";

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 
 import { toEn, toFa, formatNumber, formatDay, formatToman } from "../src/lib/format";
 import { rateLimit } from "../src/lib/rate-limit";
@@ -29,13 +30,13 @@ import {
 } from "../src/lib/assistant-protocol";
 import { resolveAssistantPolicy } from "../src/lib/assistant-policy";
 import { buildSpeechSessionTranscript, mergeSpeechBoundary, toSpeechText, normalizeSpeechLang } from "../src/lib/speech-transcript";
-import { buildWidgetSnippet, WIDGET_FILE } from "../src/lib/widget-snippet";
+import { buildWidgetSnippet, WIDGET_FILE, WIDGET_CONTENT_HASH } from "../src/lib/widget-snippet";
 import { parseWidgetSettings, mergeWidgetSettings } from "../src/lib/tenant-settings";
 import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings } from "../src/lib/avatar/config";
 import { detectAvatarPlayIntent } from "../src/lib/avatar-intent";
 import { buildCharacterSvg } from "../src/lib/avatar/characters";
 import { AVATAR_FILE } from "../src/lib/avatar/asset";
-import { sanitizePlacementLayout, placementFingerprint, heuristicPlacement, parsePlacementReply, scorePlacementCorners } from "../src/lib/widget-placement";
+import { sanitizePlacementLayout, placementFingerprint, heuristicPlacement, parsePlacementReply, scorePlacementCorners, collectPlacementCandidates, parsePlacementValue } from "../src/lib/widget-placement";
 import { signWidgetPlacementToken, verifyWidgetPlacementToken } from "../src/lib/crypto";
 import { readCookie, widgetVisitorCookie, WIDGET_VISITOR_COOKIE } from "../src/lib/widget-cookie";
 import fs from "node:fs";
@@ -447,8 +448,9 @@ test("speech transcript utilities merge overlaps, sessions and markdown-free spe
 
 test("widget loader mirrors the page-assistant protocol and snippet uses the new hashed file", () => {
   const loader = fs.readFileSync("public/widget.js", "utf8");
-  assert.ok(fs.readFileSync(`public/${WIDGET_FILE}`, "utf8") === loader, "hashed loader must match public/widget.js");
-  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "smartPlacementEnabled", "b-place-wait", "corner-top", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill"]) {
+  const hashed = fs.readFileSync(`public/${WIDGET_FILE}`, "utf8");
+  assert.equal(crypto.createHash("sha256").update(hashed).digest("hex").slice(0, 10), WIDGET_CONTENT_HASH, "hashed loader must be the minified build of public/widget.js");
+  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "smartPlacementEnabled", "b-place-wait", "corner-top", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch", "point:"]) {
     assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
   }
   assert.ok(!/new Function|eval\s*\(/.test(loader), "loader must not use eval/new Function (host CSP safe)");
@@ -612,6 +614,34 @@ test("smart placement AI reply parsing is strict and tolerant of wrappers", () =
   assert.equal(parsePlacementReply('{"placement":"middle","reason":"nope"}', allowed), null);
   assert.equal(parsePlacementReply("no idea", allowed), null);
   assert.equal(parsePlacementReply('{"placement":"top-right"}', ["bottom-left"])?.placement, undefined);
+});
+
+test("smart placement supports free points anywhere and control-adjacent candidates", () => {
+  const layout = sanitizePlacementLayout({
+    viewport: { w: 1200, h: 800 },
+    fabSize: 116,
+    regions: [{ tag: "div", pos: "fixed", role: "dialog", label: "ride options sheet", x: 0, y: 430, w: 1200, h: 370 }],
+    controls: [{ kind: "button", label: "current location", x: 1116, y: 360, w: 48, h: 48 }],
+  });
+  const candidates = collectPlacementCandidates(layout, "bottom-left");
+  const above = candidates.find((c) => c.kind === "control" && c.label.includes("above button") && c.label.includes("current location"));
+  assert.ok(above, "control-adjacent position above the map button must be offered");
+  assert.equal(above!.risk, 0);
+  assert.ok(above!.placement.startsWith("point:"));
+  // The map button's above-candidate may be clamped to the right safe margin,
+  // but must still sit fully above the button.
+  assert.ok(above!.box.y + above!.box.h <= 360);
+  const allowed = [...AVATAR_CORNER_IDS];
+  assert.equal(parsePlacementReply(JSON.stringify({ candidate: above!.id, reason: "clear of map button" }), allowed, { candidates, layout })?.placement, above!.placement);
+  assert.deepEqual(parsePlacementValue("point:930:320", layout), { kind: "point", placement: "point:930:320", x: 930, y: 320 });
+  assert.equal(parsePlacementValue("point:99999:-50", layout)?.placement, "point:1068:16", "out-of-bounds points clamp into the viewport safe margin");
+  assert.equal(parsePlacementReply('{"x":99999,"y":-50,"reason":"clamped"}', [], { candidates, layout })?.placement, "point:1068:16");
+  assert.equal(parsePlacementReply('{"placement":{"x":500,"y":300}}', [], { candidates, layout })?.placement, "point:500:300");
+  assert.equal(parsePlacementValue("point:abc:def", layout), null);
+  // Deterministic fallback keeps the safe corner behavior.
+  const fallback = heuristicPlacement(layout, "bottom-left");
+  assert.ok(AVATAR_CORNER_IDS.includes(fallback.placement as any));
+  assert.equal(fallback.placement, "top-left");
 });
 
 test("placement tickets and visitor cookies are signed and validated", () => {

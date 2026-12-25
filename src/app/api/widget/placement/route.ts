@@ -10,7 +10,7 @@ import {
   choosePlacementWithAi,
   defaultCornerForSide,
   heuristicPlacement,
-  isValidCorner,
+  parsePlacementValue,
   placementCacheMaxAge,
   placementFingerprint,
   sanitizePlacementLayout,
@@ -47,10 +47,10 @@ function rememberMemory(key: string, entry: MemoryEntry) {
   }
 }
 
-// POST /api/widget/placement — resolves the best FAB corner for a compact,
-// sanitized page layout outline. Results are cached by tenant + layout
-// fingerprint (DB, with small in-memory fallback) so identical HTML never asks
-// the AI again. The returned placement is always one of the four safe corners.
+// POST /api/widget/placement — resolves the best FAB position (corner or free
+// viewport point) for a compact, sanitized page layout outline. Results are
+// cached by tenant + layout fingerprint (DB, with small in-memory fallback) so
+// identical HTML never asks the AI again.
 export async function POST(req: Request) {
   try {
     const ip = clientIp(req);
@@ -104,8 +104,9 @@ export async function POST(req: Request) {
 
     const cacheKey = `${tenantId}:${fingerprint}`;
     const mem = memoryCache.get(cacheKey);
-    if (mem && isValidCorner(mem.placement) && (mem.source === "ai" || Date.now() - mem.ts < 15 * 60_000)) {
-      return withCors(NextResponse.json({ placement: mem.placement, source: mem.source, reason: mem.reason, cached: true, fingerprint }));
+    const memPlacement = mem ? parsePlacementValue(mem.placement, layout) : null;
+    if (mem && memPlacement && (mem.source === "ai" || Date.now() - mem.ts < 15 * 60_000)) {
+      return withCors(NextResponse.json({ placement: memPlacement.placement, source: mem.source, reason: mem.reason, cached: true, fingerprint }));
     }
 
     let cachedRow: { placement: string; source: string; reason: string; updatedAt: Date } | null = null;
@@ -117,10 +118,11 @@ export async function POST(req: Request) {
     } catch (e: any) {
       logger.warn("widget placement cache lookup failed", { tenantId, error: e?.message || String(e) });
     }
-    if (cachedRow && isValidCorner(cachedRow.placement) && placementCacheMaxAge(cachedRow.source, cachedRow.updatedAt) > 0) {
-      rememberMemory(cacheKey, { placement: cachedRow.placement, source: cachedRow.source, reason: cachedRow.reason, ts: cachedRow.updatedAt.getTime() });
+    const cachedPlacement = cachedRow ? parsePlacementValue(cachedRow.placement, layout) : null;
+    if (cachedRow && cachedPlacement && placementCacheMaxAge(cachedRow.source, cachedRow.updatedAt) > 0) {
+      rememberMemory(cacheKey, { placement: cachedPlacement.placement, source: cachedRow.source, reason: cachedRow.reason, ts: cachedRow.updatedAt.getTime() });
       return withCors(NextResponse.json({
-        placement: cachedRow.placement,
+        placement: cachedPlacement.placement,
         source: cachedRow.source,
         reason: cachedRow.reason,
         cached: true,
@@ -137,8 +139,10 @@ export async function POST(req: Request) {
       path,
       title,
     });
-    const placement = ai?.placement || heuristic.placement;
-    const source = ai ? "ai" : "heuristic";
+    const parsedAi = ai ? parsePlacementValue(ai.placement, layout) : null;
+    const parsedHeuristic = parsePlacementValue(heuristic.placement, layout);
+    const placement = parsedAi?.placement || parsedHeuristic?.placement || heuristic.placement;
+    const source = parsedAi ? "ai" : "heuristic";
     const reason = ai?.reason || heuristic.reason;
     rememberMemory(cacheKey, { placement, source, reason, ts: Date.now() });
 
@@ -161,7 +165,7 @@ export async function POST(req: Request) {
       reason,
       cached: false,
       fingerprint,
-      candidates: heuristic.scores.map((c) => ({ corner: c.corner, risk: c.risk })),
+      candidates: ai?.scores.slice(0, 12).map((c) => ({ id: c.id, placement: c.placement, kind: c.kind, label: c.label, x: c.box.x, y: c.box.y, risk: c.risk })) || [],
     }));
   } catch (e) {
     return withCors(handleRouteError(e, "widget/placement"));
