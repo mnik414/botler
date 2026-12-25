@@ -1,24 +1,34 @@
-/*! Botler Widget Loader v3.0.0 — styles + animated mascot launcher, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.0.1 — styles + animated mascot launcher, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.0.0";
+  var VERSION = "3.0.1";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
+  var teardownFns = [];
+  var placementHistoryCleanup = null;
   var state = {
     tenantId: null, accentColor: "#10b981", position: "left", launcherStyle: "classic", bubbleText: "", logoUrl: "",
-    loaded: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
+    loaded: false, destroyed: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
     base: "", waitingForBody: false, pendingOpen: false, pageContext: false,
     policy: null, widgetReady: false, pendingPtt: null, pendingPttTimer: null, pttPointer: null,
     holdTimer: null, holdStart: 0, suppressClick: false, assistantState: null, hud: null,
     undos: [], undoSeq: 0, activeAction: false, dragThreshold: 90, holdMs: 350,
-    avatar: null, avatarConfig: null, avatarAsset: "", avatarLoading: false, avatarSize: 0, mascotEntered: false,
+    avatar: null, avatarConfig: null, avatarAsset: "", avatarLoading: false, avatarScriptEl: null, avatarSize: 0, mascotEntered: false,
     language: "fa", configRequested: false, voiceAllowed: null,
     smartEnabled: false, smartMode: "smooth", placementToken: "", corner: "",
     placementResolved: false, placementHiding: false, placementSeq: 0, placementAbort: null,
     placementTimer: null, placementLoadTimer: null, placementLastPath: "", placementHistoryHooked: false,
     placementCacheMem: {}
   };
+  function addWindowEventListener(type, fn, opts) {
+    try { w.addEventListener(type, fn, opts); } catch (e) { return; }
+    teardownFns.push(function () { try { w.removeEventListener(type, fn, opts); } catch (e) {} });
+  }
+  function addDocumentEventListener(type, fn, opts) {
+    try { d.addEventListener(type, fn, opts); } catch (e) { return; }
+    teardownFns.push(function () { try { d.removeEventListener(type, fn, opts); } catch (e) {} });
+  }
   var LAUNCHER_STYLES = { classic: 1, round: 1, logo: 1, mascot: 1 };
   var AVATAR_ACTIONS = { dance: 1, jump: 1, spin: 1, wave: 1, sing: 1, walk: 1, hide: 1, cookie: 1, nap: 1 };
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
@@ -125,7 +135,7 @@
     }
   }
   function remountLauncher() {
-    if (!state.shadow) return;
+    if (!state.shadow || state.destroyed) return;
     if (state.avatar) {
       try { state.avatar.destroy(); } catch (e) {}
       state.avatar = null;
@@ -135,7 +145,7 @@
     mountLauncher();
   }
   function mountLauncher() {
-    if (!state.shadow) return;
+    if (!state.shadow || state.destroyed) return;
     var styleName = LAUNCHER_STYLES[state.launcherStyle] ? state.launcherStyle : "classic";
     var launcher = d.createElement("button");
     launcher.type = "button";
@@ -184,7 +194,7 @@
     }
   }
   function loadAvatarRuntime() {
-    if (!state.avatarAsset || state.avatarLoading || state.launcherStyle !== "mascot") return;
+    if (state.destroyed || !state.avatarAsset || state.avatarLoading || state.launcherStyle !== "mascot") return;
     if (w.BotlerAvatar && w.BotlerAvatar.mount) { mountMascot(); return; }
     state.avatarLoading = true;
     var s = d.createElement("script");
@@ -192,19 +202,22 @@
     s.async = true;
     s.onload = function () {
       state.avatarLoading = false;
-      if (state.launcherStyle === "mascot") mountMascot();
+      if (!state.destroyed && state.launcherStyle === "mascot") mountMascot();
     };
     s.onerror = function () {
       state.avatarLoading = false;
+      if (state.destroyed) return;
       if (state.launcherStyle === "mascot") {
         state.launcherStyle = "round";
         remountLauncher();
         localNotice("کاراکتر بارگذاری نشد؛ دکمه ساده نمایش داده می‌شود.", "error");
       }
     };
+    state.avatarScriptEl = s;
     (d.head || d.documentElement).appendChild(s);
   }
   function mountMascot() {
+    if (state.destroyed) return;
     if (!state.launcher || state.launcherStyle !== "mascot" || !state.launcher.classList.contains("mascot")) return;
     if (state.avatar) return;
     if (!w.BotlerAvatar || !w.BotlerAvatar.mount) { loadAvatarRuntime(); return; }
@@ -434,7 +447,7 @@
     applyPlacementVisibility();
   }
   function scheduleSmartPlacement(kind) {
-    if (!state.smartEnabled) return;
+    if (state.destroyed || !state.smartEnabled) return;
     if (state.placementAbort) { try { state.placementAbort.abort(); } catch (e) {} state.placementAbort = null; }
     if (state.placementTimer) { clearTimeout(state.placementTimer); state.placementTimer = null; }
     if (state.placementLoadTimer) { clearTimeout(state.placementLoadTimer); state.placementLoadTimer = null; }
@@ -448,14 +461,14 @@
         if (seq !== state.placementSeq) return;
         state.placementTimer = setTimeout(run, 160);
       };
-      w.addEventListener("load", go, { once: true });
+      addWindowEventListener("load", go, { once: true });
       state.placementLoadTimer = setTimeout(go, 700);
     } else {
       state.placementTimer = setTimeout(run, kind === "initial" ? 140 : 230);
     }
   }
   function runSmartPlacement(kind, seq) {
-    if (seq !== state.placementSeq || !state.smartEnabled) return;
+    if (state.destroyed || seq !== state.placementSeq || !state.smartEnabled) return;
     var captured = capturePlacementLayout();
     var layout = captured.layout;
     var sig = placementSignature(captured);
@@ -514,6 +527,7 @@
     return path;
   }
   function handleRouteChange() {
+    if (state.destroyed) return;
     var path = placementPathKey();
     if (path === state.placementLastPath) return;
     state.placementLastPath = path;
@@ -525,29 +539,43 @@
     scheduleSmartPlacement("route");
   }
   function hookPlacementHistory() {
-    if (state.placementHistoryHooked) return;
+    if (state.destroyed || state.placementHistoryHooked) return;
     state.placementHistoryHooked = true;
     state.placementLastPath = placementPathKey();
+    var restores = [];
     try {
       var wrap = function (name) {
         var orig = w.history && w.history[name];
         if (typeof orig !== "function") return;
-        w.history[name] = function () {
+        var wrapped = function () {
           var ret = orig.apply(this, arguments);
           setTimeout(handleRouteChange, 0);
           return ret;
         };
+        w.history[name] = wrapped;
+        restores.push(function () {
+          try { if (w.history && w.history[name] === wrapped) w.history[name] = orig; } catch (e) {}
+        });
       };
       wrap("pushState");
       wrap("replaceState");
     } catch (e) {}
+    var onHistoryPop = function () { setTimeout(handleRouteChange, 0); };
+    var onHistoryHash = function () { setTimeout(handleRouteChange, 0); };
     try {
-      w.addEventListener("popstate", function () { setTimeout(handleRouteChange, 0); });
-      w.addEventListener("hashchange", function () { setTimeout(handleRouteChange, 0); });
+      w.addEventListener("popstate", onHistoryPop);
+      w.addEventListener("hashchange", onHistoryHash);
     } catch (e) {}
+    placementHistoryCleanup = function () {
+      for (var i = 0; i < restores.length; i++) restores[i]();
+      try { w.removeEventListener("popstate", onHistoryPop); } catch (e) {}
+      try { w.removeEventListener("hashchange", onHistoryHash); } catch (e) {}
+      state.placementHistoryHooked = false;
+    };
   }
 
   function applyRemoteConfig(cfg) {
+    if (state.destroyed) return;
     if (!cfg || typeof cfg !== "object") return;
     var changed = false;
     if (LAUNCHER_STYLES[cfg.launcherStyle] && cfg.launcherStyle !== state.launcherStyle) { state.launcherStyle = cfg.launcherStyle; changed = true; }
@@ -590,9 +618,10 @@
     if (state.smartEnabled) scheduleSmartPlacement("initial");
   }
   function fetchWidgetConfig() {
-    if (state.configRequested || !state.tenantId) return;
+    if (state.destroyed || state.configRequested || !state.tenantId) return;
     state.configRequested = true;
     var fallback = function () {
+      if (state.destroyed) return;
       if (state.launcherStyle === "mascot" && !state.avatarAsset) {
         state.launcherStyle = "round";
         remountLauncher();
@@ -610,11 +639,13 @@
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit",
         body: JSON.stringify({ tenantId: state.tenantId })
       }).then(function (res) { return res && res.ok ? res.json() : null; }).then(function (cfg) {
+        if (state.destroyed) return;
         if (cfg) applyRemoteConfig(cfg); else fallback();
       }).catch(fallback);
     } catch (e) { fallback(); }
   }
   function onLoaderResize() {
+    if (state.destroyed) return;
     if (state.launcherStyle !== "mascot") { syncLauncherLayout(); return; }
     var sz = mascotSize();
     if (sz !== state.avatarSize) remountLauncher();
@@ -625,11 +656,11 @@
   }
 
   function build() {
-    if (!state.tenantId || state.loaded) return;
+    if (state.destroyed || !state.tenantId || state.loaded) return;
     if (!d.body) {
       if (!state.waitingForBody) {
         state.waitingForBody = true;
-        var retry = function () { state.waitingForBody = false; build(); };
+        var retry = function () { state.waitingForBody = false; if (!state.destroyed) build(); };
         if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", retry, { once: true });
         else setTimeout(retry, 0);
       }
@@ -721,9 +752,10 @@
     renderHud();
 
     d.body.appendChild(host);
-    w.addEventListener("resize", onLoaderResize);
-    w.addEventListener("blur", cancelActiveHold);
-    d.addEventListener("visibilitychange", function () { if (d.hidden) cancelActiveHold(); });
+    var onVisibilityChange = function () { if (d.hidden) cancelActiveHold(); };
+    addWindowEventListener("resize", onLoaderResize);
+    addWindowEventListener("blur", cancelActiveHold);
+    addDocumentEventListener("visibilitychange", onVisibilityChange);
     hookPlacementHistory();
     if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
     fetchWidgetConfig();
@@ -939,6 +971,7 @@
   }
 
   function setOpen(open) {
+    if (state.destroyed) return;
     if (!state.host) { state.pendingOpen = open; return; }
     if (open) ensurePanel();
     state.open = open;
@@ -950,11 +983,13 @@
   }
   function toggle() { setOpen(!state.open); }
 
-  w.addEventListener("message", function (ev) {
+  function onCloseMessage(ev) {
+    if (state.destroyed) return;
     if (!ev || !ev.data || ev.data.type !== "ai-receptionist:close") return;
     if (ev.origin && state.base && ev.origin !== state.base) return;
     setOpen(false);
-  });
+  }
+  addWindowEventListener("message", onCloseMessage);
 
   function baseOrigin() {
     try {
@@ -1698,7 +1733,8 @@
   }
 
   // Bridge page-context + page-assistant requests from the widget iframe.
-  w.addEventListener("message", function (ev) {
+  function onWidgetMessage(ev) {
+    if (state.destroyed) return;
     if (!ev || !ev.data || !state.iframe || ev.source !== state.iframe.contentWindow) return;
     var origin = baseOrigin();
     if (ev.origin && ev.origin !== origin) return;
@@ -1803,9 +1839,11 @@
       });
       return;
     }
-  });
+  }
+  addWindowEventListener("message", onWidgetMessage);
 
   function applyConfig(opts) {
+    if (state.destroyed) return;
     if (!opts || typeof opts !== "object") return;
     if (opts.__open) { if (state.loaded) setOpen(true); else state.pendingOpen = true; return; }
     if (opts.__close) { state.pendingOpen = false; if (state.loaded) setOpen(false); return; }
@@ -1822,6 +1860,7 @@
   }
 
   function init(opts) {
+    if (state.destroyed) return;
     if (state.loaded) {
       if (opts && opts.tenantId && opts.tenantId !== state.tenantId) return;
       if (opts && opts.bubbleText && state.launcher) {
@@ -1836,6 +1875,58 @@
     applyConfig(opts);
   }
 
+  function destroy() {
+    if (state.destroyed) return;
+    state.destroyed = true;
+    state.smartEnabled = false;
+    state.placementSeq++;
+    if (state.placementTimer) { clearTimeout(state.placementTimer); state.placementTimer = null; }
+    if (state.placementLoadTimer) { clearTimeout(state.placementLoadTimer); state.placementLoadTimer = null; }
+    if (state.placementAbort) {
+      try { state.placementAbort.abort(); } catch (e) {}
+      state.placementAbort = null;
+    }
+    if (state.holdTimer) { clearTimeout(state.holdTimer); state.holdTimer = null; }
+    if (state.pendingPttTimer) { clearTimeout(state.pendingPttTimer); state.pendingPttTimer = null; }
+    state.pttPointer = null;
+    state.pendingPtt = null;
+    if (placementHistoryCleanup) {
+      try { placementHistoryCleanup(); } catch (e) {}
+      placementHistoryCleanup = null;
+    }
+    var fns = teardownFns;
+    teardownFns = [];
+    for (var i = 0; i < fns.length; i++) {
+      try { fns[i](); } catch (e) {}
+    }
+    if (state.avatar) {
+      try { state.avatar.destroy(); } catch (e) {}
+      state.avatar = null;
+    }
+    if (state.avatarScriptEl) {
+      try { if (state.avatarScriptEl.parentNode) state.avatarScriptEl.parentNode.removeChild(state.avatarScriptEl); } catch (e) {}
+      state.avatarScriptEl = null;
+    }
+    if (state.iframe) {
+      try { state.iframe.src = "about:blank"; } catch (e) {}
+    }
+    if (state.host && state.host.parentNode) {
+      try { state.host.parentNode.removeChild(state.host); } catch (e) {}
+    }
+    state.open = false;
+    state.panel = null;
+    state.iframe = null;
+    state.launcher = null;
+    state.hud = null;
+    state.host = null;
+    state.shadow = null;
+    state.loaded = false;
+    state.placementHistoryHooked = false;
+    state.widgetReady = false;
+    state.pendingOpen = false;
+    state.assistantState = null;
+  }
+
   var api = {
     __loaded: true,
     __version: VERSION,
@@ -1847,6 +1938,7 @@
     init: init,
     open: function () { setOpen(true); },
     close: function () { setOpen(false); },
+    destroy: destroy,
     version: VERSION,
   };
   w.AIReceptionist = api;
