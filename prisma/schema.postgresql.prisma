@@ -86,6 +86,7 @@ model Tenant {
   supportTickets      SupportTicket[]
   knowledgeEmbeddings KnowledgeEmbedding[]
   widgetInstalls      WidgetInstall[]
+  placementCaches     WidgetPlacementCache[]
 
   @@index([businessType])
   @@index([category])
@@ -709,4 +710,21 @@ model WidgetInstall {
 
   @@unique([tenantId, origin])
   @@index([tenantId])
+}
+
+model WidgetPlacementCache {
+  id          String   @id @default(cuid())
+  tenantId    String
+  fingerprint String
+  path        String   @default("")
+  placement   String
+  source      String   @default("ai")
+  reason      String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, fingerprint])
+  @@index([tenantId, updatedAt])
 }

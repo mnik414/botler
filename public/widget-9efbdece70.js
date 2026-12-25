@@ -13,7 +13,11 @@
     holdTimer: null, holdStart: 0, suppressClick: false, assistantState: null, hud: null,
     undos: [], undoSeq: 0, activeAction: false, dragThreshold: 90, holdMs: 350,
     avatar: null, avatarConfig: null, avatarAsset: "", avatarLoading: false, avatarSize: 0, mascotEntered: false,
-    language: "fa", configRequested: false, voiceAllowed: null
+    language: "fa", configRequested: false, voiceAllowed: null,
+    smartEnabled: false, smartMode: "smooth", placementToken: "", corner: "",
+    placementResolved: false, placementHiding: false, placementSeq: 0, placementAbort: null,
+    placementTimer: null, placementLoadTimer: null, placementLastPath: "", placementHistoryHooked: false,
+    placementCacheMem: {}
   };
   var LAUNCHER_STYLES = { classic: 1, round: 1, logo: 1, mascot: 1 };
   var AVATAR_ACTIONS = { dance: 1, jump: 1, spin: 1, wave: 1, sing: 1, walk: 1, hide: 1, cookie: 1, nap: 1 };
@@ -73,22 +77,51 @@
     if (state.launcherStyle !== "mascot") return base;
     return base + (state.voiceAllowed === false ? " — برای باز کردن بزنید" : " — برای باز کردن بزنید، برای صحبت نگه دارید");
   }
+  var CORNERS = { "bottom-left": 1, "bottom-right": 1, "top-left": 1, "top-right": 1 };
+  function isValidCorner(c) { return typeof c === "string" && CORNERS[c] === 1; }
+  function baseCorner() { return state.position === "right" ? "bottom-right" : "bottom-left"; }
+  function activeCorner() { return isValidCorner(state.corner) ? state.corner : baseCorner(); }
+  function cornerIsTop(c) { return c.indexOf("top-") === 0; }
+  function cornerIsRight(c) { return c.slice(-5) === "right"; }
+  function applyCornerClasses(el, c) {
+    if (!el) return;
+    el.classList.toggle("right", cornerIsRight(c));
+    el.classList.toggle("corner-top", cornerIsTop(c));
+  }
+  function applyPlacementVisibility() {
+    if (!state.launcher) return;
+    var hide = (state.smartEnabled && !state.placementResolved) || state.placementHiding;
+    state.launcher.classList.toggle("b-place-wait", !!hide);
+  }
   function syncLauncherLayout() {
+    var corner = activeCorner();
+    var top = cornerIsTop(corner);
+    var right = cornerIsRight(corner);
     var isMascot = state.launcherStyle === "mascot";
-    var bottom = isMascot ? mascotSize() + 26 : 78;
+    var gap = isMascot ? mascotSize() + 26 : 78;
     if (state.panel) {
-      if (isMascot) {
-        state.panel.style.bottom = "calc(" + bottom + "px + env(safe-area-inset-bottom,0px))";
-        state.panel.style.height = "min(620px, calc(100dvh - " + (bottom + 12) + "px))";
-        state.panel.style.maxHeight = "calc(100vh - " + (bottom + 12) + "px)";
+      state.panel.classList.toggle("right", right);
+      if (top) {
+        state.panel.style.top = "calc(" + gap + "px + env(safe-area-inset-top,0px))";
+        state.panel.style.bottom = "auto";
+        state.panel.style.height = "min(620px, calc(100dvh - " + (gap + 12) + "px))";
+        state.panel.style.maxHeight = "calc(100vh - " + (gap + 12) + "px)";
       } else {
-        state.panel.style.bottom = "";
-        state.panel.style.height = "";
-        state.panel.style.maxHeight = "";
+        state.panel.style.top = "";
+        state.panel.style.bottom = isMascot ? "calc(" + gap + "px + env(safe-area-inset-bottom,0px))" : "";
+        state.panel.style.height = isMascot ? "min(620px, calc(100dvh - " + (gap + 12) + "px))" : "";
+        state.panel.style.maxHeight = isMascot ? "calc(100vh - " + (gap + 12) + "px)" : "";
       }
     }
     if (state.hud) {
-      state.hud.style.bottom = isMascot ? "calc(" + (bottom + 2) + "px + env(safe-area-inset-bottom,0px))" : "";
+      state.hud.classList.toggle("right", right);
+      if (top) {
+        state.hud.style.bottom = "auto";
+        state.hud.style.top = "calc(" + (gap + 2) + "px + env(safe-area-inset-top,0px))";
+      } else {
+        state.hud.style.top = "";
+        state.hud.style.bottom = isMascot ? "calc(" + (gap + 2) + "px + env(safe-area-inset-bottom,0px))" : "";
+      }
     }
   }
   function remountLauncher() {
@@ -106,7 +139,8 @@
     var styleName = LAUNCHER_STYLES[state.launcherStyle] ? state.launcherStyle : "classic";
     var launcher = d.createElement("button");
     launcher.type = "button";
-    launcher.className = "launcher" + (styleName === "classic" ? "" : " style-" + styleName) + (state.position === "right" ? " right" : "");
+    launcher.className = "launcher" + (styleName === "classic" ? "" : " style-" + styleName);
+    applyCornerClasses(launcher, activeCorner());
     launcher.setAttribute("data-style", styleName);
     launcher.setAttribute("aria-label", launcherLabel());
     launcher.setAttribute("aria-expanded", state.open ? "true" : "false");
@@ -141,6 +175,7 @@
     state.avatarSize = styleName === "mascot" ? mascotSize() : 0;
     if (state.hud && state.hud.parentNode === state.shadow) state.shadow.insertBefore(launcher, state.hud);
     else state.shadow.appendChild(launcher);
+    applyPlacementVisibility();
     syncLauncherLayout();
     updateLauncherVisual();
     if (styleName === "mascot") {
@@ -188,16 +223,18 @@
         customColor: typeof av.customColor === "string" ? av.customColor : "",
         size: size,
         position: state.position === "right" ? "right" : "left",
+        corner: activeCorner(),
         language: state.language || "fa",
         interactions: inter,
         actions: Array.isArray(inter.actions) ? inter.actions.slice(0, 12) : undefined,
-        entrance: !state.mascotEntered
+        entrance: !state.mascotEntered && !(state.smartEnabled && !state.placementResolved)
       });
       state.avatarSize = size;
       state.mascotEntered = true;
       var phase = state.assistantState ? state.assistantState.phase : "idle";
       if (phase && phase !== "idle") state.avatar.setPhase(phase);
       if (state.open) state.avatar.setOpen(true);
+      applyPlacementVisibility();
     } catch (e) {
       state.avatar = null;
       state.launcherStyle = "round";
@@ -210,6 +247,306 @@
     if (typeof cue.mood === "string" && AVATAR_MOODS[cue.mood]) state.avatar.setMood(cue.mood, 6500);
     if (typeof cue.action === "string" && AVATAR_ACTIONS[cue.action]) state.avatar.playAction(cue.action);
   }
+  // ── Smart FAB placement (AI chooses the clearest corner) ────────────────
+  function currentFabSize() { return state.launcherStyle === "mascot" ? mascotSize() : 56; }
+  function placementLabel(el) {
+    var l = el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") || el.getAttribute("name") || "";
+    var tag = el.tagName ? el.tagName.toUpperCase() : "";
+    var role = (el.getAttribute("role") || "").toLowerCase();
+    if (!l && (tag === "BUTTON" || tag === "A" || role === "button" || role === "link")) {
+      l = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+    }
+    return String(l || "").replace(/[<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 48);
+  }
+  function placementRect(el) {
+    var r = el.getBoundingClientRect();
+    return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+  }
+  function capturePlacementLayout() {
+    var vw = w.innerWidth || d.documentElement.clientWidth || 1280;
+    var vh = w.innerHeight || d.documentElement.clientHeight || 800;
+    var regions = [], controls = [], regSeen = {}, ctlSeen = {};
+    var body = d.body;
+    var all = body ? body.getElementsByTagName("*") : [];
+    var total = all.length || 0;
+    var limit = Math.min(total, 3200);
+    function collect(el) {
+      if (!el) return;
+      if (el.id === "ai-receptionist-host" || el.hasAttribute("data-botler-widget") || el.hasAttribute("data-assistant-ignore") || el.getAttribute("aria-hidden") === "true") return;
+      var tag = el.tagName ? el.tagName.toUpperCase() : "";
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEMPLATE" || tag === "SVG" || tag === "IFRAME" || tag === "CANVAS" || tag === "OBJECT") return;
+      if (el.closest && el.closest("#ai-receptionist-host,[data-botler-widget],[aria-hidden='true']")) return;
+      var r;
+      try { r = el.getBoundingClientRect(); } catch (e) { return; }
+      if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) return;
+      var cs;
+      try { cs = w.getComputedStyle(el); } catch (e) { return; }
+      if (!cs || cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse" || cs.opacity === "0") return;
+      var pos = cs.position || "static";
+      var role = (el.getAttribute("role") || "").toLowerCase();
+      var rect = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+      var isRegion = pos === "fixed" || pos === "sticky" || tag === "HEADER" || tag === "FOOTER" || tag === "NAV" || tag === "ASIDE" || tag === "DIALOG" || role === "dialog" || role === "alertdialog" || role === "banner" || role === "navigation" || role === "contentinfo" || role === "complementary";
+      if (isRegion && regions.length < 28) {
+        var full = rect.w >= vw * 0.97 && rect.h >= vh * 0.97;
+        if (!full) {
+          var key = tag + "|" + pos + "|" + role + "|" + rect.x + "|" + rect.y + "|" + rect.w + "|" + rect.h;
+          if (!regSeen[key]) {
+            regSeen[key] = 1;
+            regions.push({ tag: tag.toLowerCase(), pos: pos, role: role, label: placementLabel(el), x: rect.x, y: rect.y, w: rect.w, h: rect.h });
+          }
+        }
+      }
+      var isControl = tag === "BUTTON" || tag === "A" || tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || role === "button" || role === "link";
+      if (isControl && controls.length < 40) {
+        if (tag === "INPUT") {
+          var type = String(el.getAttribute("type") || "text").toLowerCase();
+          if (type === "hidden" || type === "password" || type === "file" || SENSITIVE_TYPES[type] === 1) return;
+        }
+        var ckey = tag + "|" + rect.x + "|" + rect.y + "|" + rect.w + "|" + rect.h + "|" + (el.getAttribute("href") || "");
+        if (!ctlSeen[ckey]) {
+          ctlSeen[ckey] = 1;
+          controls.push({ kind: tag === "A" ? "link" : tag.toLowerCase(), label: placementLabel(el), x: rect.x, y: rect.y, w: rect.w, h: rect.h });
+        }
+      }
+    }
+    if (total <= 3200) {
+      for (var i = 0; i < limit; i++) collect(all[i]);
+    } else {
+      for (var j = 0; j < 2500; j++) collect(all[j]);
+      for (var k = Math.max(2500, total - 700); k < total; k++) collect(all[k]);
+    }
+    return {
+      path: String(w.location.pathname || "/").slice(0, 200),
+      title: String(d.title || "").slice(0, 120),
+      layout: { viewport: { w: vw, h: vh }, fabSize: currentFabSize(), regions: regions, controls: controls }
+    };
+  }
+  function fnv1a(str) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+    }
+    return h.toString(16);
+  }
+  function placementSignature(captured) {
+    var l = captured.layout;
+    var json = JSON.stringify([l.viewport, l.fabSize, l.regions, l.controls]);
+    return fnv1a(json) + "-" + json.length.toString(16);
+  }
+  function placementCacheKey(sig) { return "butler:place:" + state.tenantId + ":" + sig; }
+  function readPlacementCache(sig) {
+    if (state.placementCacheMem[sig] && isValidCorner(state.placementCacheMem[sig])) return state.placementCacheMem[sig];
+    try {
+      var raw = w.localStorage.getItem(placementCacheKey(sig));
+      if (!raw) return "";
+      var obj = JSON.parse(raw);
+      if (obj && isValidCorner(obj.p)) { state.placementCacheMem[sig] = obj.p; return obj.p; }
+    } catch (e) {}
+    return "";
+  }
+  function writePlacementCache(sig, placement) {
+    if (!isValidCorner(placement)) return;
+    state.placementCacheMem[sig] = placement;
+    try { w.localStorage.setItem(placementCacheKey(sig), JSON.stringify({ p: placement, t: Date.now() })); } catch (e) {}
+  }
+  function cornerOrder(preferred) {
+    var right = cornerIsRight(preferred);
+    var bottom = !cornerIsTop(preferred);
+    var order = [];
+    function push(c) { if (order.indexOf(c) < 0) order.push(c); }
+    push(preferred);
+    push((bottom ? "bottom-" : "top-") + (right ? "left" : "right"));
+    push((bottom ? "top-" : "bottom-") + (right ? "right" : "left"));
+    push((bottom ? "top-" : "bottom-") + (right ? "left" : "right"));
+    return order;
+  }
+  function cornerBox(corner, layout) {
+    var s = layout.fabSize, vw = layout.viewport.w, vh = layout.viewport.h;
+    return {
+      x: cornerIsRight(corner) ? Math.max(0, vw - s - 16) : 16,
+      y: cornerIsTop(corner) ? 16 : Math.max(0, vh - s - 16),
+      w: s, h: s
+    };
+  }
+  function overlapArea(a, b) {
+    var x = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    var y = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    return x * y;
+  }
+  function regionWeight(r) {
+    if (r.pos === "fixed" || r.pos === "sticky") return 4;
+    if (r.role === "dialog" || r.role === "alertdialog") return 3;
+    if (r.tag === "dialog") return 3;
+    if (r.tag === "header" || r.tag === "footer" || r.tag === "nav" || r.tag === "aside" || r.role === "banner" || r.role === "navigation" || r.role === "contentinfo" || r.role === "complementary") return 2.2;
+    return 1.6;
+  }
+  function heuristicPlacement(layout) {
+    var order = cornerOrder(baseCorner());
+    var fabArea = Math.max(1, layout.fabSize * layout.fabSize);
+    var best = order[0], bestRisk = Infinity;
+    for (var i = 0; i < order.length; i++) {
+      var corner = order[i], box = cornerBox(corner, layout), risk = 0;
+      for (var r = 0; r < layout.regions.length; r++) {
+        var reg = layout.regions[r];
+        var rr = overlapArea(box, reg) / fabArea;
+        if (rr > 0.01) risk += rr * regionWeight(reg);
+      }
+      for (var c = 0; c < layout.controls.length; c++) {
+        var cr = overlapArea(box, layout.controls[c]) / fabArea;
+        if (cr > 0.01) risk += cr * 2.4;
+      }
+      if (risk < bestRisk - 1e-9) { bestRisk = risk; best = corner; }
+    }
+    return best;
+  }
+  function applyPlacementToLauncher(corner, animate) {
+    var el = state.launcher;
+    if (!el) return;
+    if (state.avatar) {
+      try { state.avatar.setCorner(corner, { instant: !animate }); } catch (e) {}
+      applyCornerClasses(el, corner);
+      return;
+    }
+    if (!animate || typeof el.animate !== "function") { applyCornerClasses(el, corner); return; }
+    var first = el.getBoundingClientRect();
+    applyCornerClasses(el, corner);
+    var last = el.getBoundingClientRect();
+    var dx = first.left - last.left, dy = first.top - last.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    try {
+      el.animate(
+        [{ transform: "translate(" + dx + "px," + dy + "px)" }, { transform: "translate(0px,0px)" }],
+        { duration: 420, easing: "cubic-bezier(.22,.8,.25,1)" }
+      );
+    } catch (e) {}
+  }
+  function finishPlacement(corner, kind, seq) {
+    if (seq !== state.placementSeq || !state.smartEnabled) return;
+    if (!isValidCorner(corner)) corner = heuristicPlacement(capturePlacementLayout().layout);
+    var old = activeCorner();
+    var animate = kind !== "initial" && state.smartMode !== "hide" && old !== corner;
+    state.placementResolved = true;
+    state.corner = corner;
+    applyPlacementToLauncher(corner, animate);
+    state.placementHiding = false;
+    syncLauncherLayout();
+    applyPlacementVisibility();
+  }
+  function scheduleSmartPlacement(kind) {
+    if (!state.smartEnabled) return;
+    if (state.placementAbort) { try { state.placementAbort.abort(); } catch (e) {} state.placementAbort = null; }
+    if (state.placementTimer) { clearTimeout(state.placementTimer); state.placementTimer = null; }
+    if (state.placementLoadTimer) { clearTimeout(state.placementLoadTimer); state.placementLoadTimer = null; }
+    var seq = ++state.placementSeq;
+    var run = function () { if (seq === state.placementSeq) runSmartPlacement(kind, seq); };
+    if (kind === "initial" && d.readyState !== "complete") {
+      var fired = false;
+      var go = function () {
+        if (fired) return;
+        fired = true;
+        if (seq !== state.placementSeq) return;
+        state.placementTimer = setTimeout(run, 160);
+      };
+      w.addEventListener("load", go, { once: true });
+      state.placementLoadTimer = setTimeout(go, 700);
+    } else {
+      state.placementTimer = setTimeout(run, kind === "initial" ? 140 : 230);
+    }
+  }
+  function runSmartPlacement(kind, seq) {
+    if (seq !== state.placementSeq || !state.smartEnabled) return;
+    var captured = capturePlacementLayout();
+    var layout = captured.layout;
+    var sig = placementSignature(captured);
+    var cached = readPlacementCache(sig);
+    if (isValidCorner(cached)) { finishPlacement(cached, kind, seq); return; }
+    var fallback = heuristicPlacement(layout);
+    if (!state.placementToken) { finishPlacement(fallback, kind, seq); return; }
+    var ctrl = null;
+    try { ctrl = new w.AbortController(); } catch (e) {}
+    state.placementAbort = ctrl;
+    var done = false;
+    var to = setTimeout(function () {
+      if (done) return;
+      done = true;
+      if (state.placementAbort === ctrl) state.placementAbort = null;
+      if (seq === state.placementSeq && state.smartEnabled) finishPlacement(fallback, kind, seq);
+    }, 3200);
+    function complete(placement, ok) {
+      if (done) return;
+      done = true;
+      clearTimeout(to);
+      if (state.placementAbort === ctrl) state.placementAbort = null;
+      if (seq !== state.placementSeq || !state.smartEnabled) return;
+      var chosen = isValidCorner(placement) ? placement : fallback;
+      if (ok) writePlacementCache(sig, chosen);
+      finishPlacement(chosen, kind, seq);
+    }
+    var requestBody = { tenantId: state.tenantId, token: state.placementToken, path: captured.path, title: captured.title, layout: layout };
+    try {
+      fetch(state.base + "/api/widget/placement", {
+        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit",
+        body: JSON.stringify(requestBody), signal: ctrl ? ctrl.signal : undefined
+      }).then(function (res) {
+        if (!res || !res.ok) throw new Error("placement request failed");
+        return res.json();
+      }).then(function (data) {
+        if (data && isValidCorner(data.placement)) complete(data.placement, true);
+        else complete(fallback, false);
+      }).catch(function () {
+        if (done) return;
+        done = true;
+        clearTimeout(to);
+        if (state.placementAbort === ctrl) state.placementAbort = null;
+        if (seq === state.placementSeq && state.smartEnabled) finishPlacement(fallback, kind, seq);
+      });
+    } catch (e) {
+      done = true;
+      clearTimeout(to);
+      finishPlacement(fallback, kind, seq);
+    }
+  }
+  function placementPathKey() {
+    var path = (w.location.pathname || "/") + (w.location.search || "");
+    var hash = w.location.hash || "";
+    if (hash.indexOf("#/") === 0 || hash.indexOf("#!") === 0) path += hash;
+    return path;
+  }
+  function handleRouteChange() {
+    var path = placementPathKey();
+    if (path === state.placementLastPath) return;
+    state.placementLastPath = path;
+    if (!state.smartEnabled) return;
+    if (state.smartMode === "hide") {
+      state.placementHiding = true;
+      applyPlacementVisibility();
+    }
+    scheduleSmartPlacement("route");
+  }
+  function hookPlacementHistory() {
+    if (state.placementHistoryHooked) return;
+    state.placementHistoryHooked = true;
+    state.placementLastPath = placementPathKey();
+    try {
+      var wrap = function (name) {
+        var orig = w.history && w.history[name];
+        if (typeof orig !== "function") return;
+        w.history[name] = function () {
+          var ret = orig.apply(this, arguments);
+          setTimeout(handleRouteChange, 0);
+          return ret;
+        };
+      };
+      wrap("pushState");
+      wrap("replaceState");
+    } catch (e) {}
+    try {
+      w.addEventListener("popstate", function () { setTimeout(handleRouteChange, 0); });
+      w.addEventListener("hashchange", function () { setTimeout(handleRouteChange, 0); });
+    } catch (e) {}
+  }
+
   function applyRemoteConfig(cfg) {
     if (!cfg || typeof cfg !== "object") return;
     var changed = false;
@@ -223,11 +560,20 @@
     if (cfg.avatar && typeof cfg.avatar === "object" && !Array.isArray(cfg.avatar)) state.avatarConfig = cfg.avatar;
     if (typeof cfg.avatarAsset === "string" && /^\/widget-avatar-[a-f0-9]{10}\.js$/.test(cfg.avatarAsset)) state.avatarAsset = cfg.avatarAsset;
     else if (state.launcherStyle === "mascot" && !state.avatar) state.avatarAsset = "";
-    if (state.panel) state.panel.className = "panel" + (state.position === "right" ? " right" : "") + (state.open ? " open" : "");
+    state.smartEnabled = cfg.smartPlacementEnabled === true;
+    state.smartMode = cfg.smartPlacementMode === "hide" ? "hide" : "smooth";
+    state.placementToken = typeof cfg.placementToken === "string" && cfg.placementToken.length < 1400 ? cfg.placementToken : "";
+    if (!state.smartEnabled || !state.placementResolved) state.corner = baseCorner();
+    if (!state.smartEnabled) {
+      state.placementHiding = false;
+      if (state.placementAbort) { try { state.placementAbort.abort(); } catch (e) {} state.placementAbort = null; }
+      state.placementSeq++;
+    }
     if (state.launcherStyle === "mascot" && !state.avatarAsset) {
       state.launcherStyle = "round";
       changed = true;
     }
+    if (state.panel) state.panel.className = "panel" + (cornerIsRight(activeCorner()) ? " right" : "") + (state.open ? " open" : "");
     if (changed) {
       remountLauncher();
     } else {
@@ -240,6 +586,8 @@
         else loadAvatarRuntime();
       }
     }
+    applyPlacementVisibility();
+    if (state.smartEnabled) scheduleSmartPlacement("initial");
   }
   function fetchWidgetConfig() {
     if (state.configRequested || !state.tenantId) return;
@@ -248,6 +596,13 @@
       if (state.launcherStyle === "mascot" && !state.avatarAsset) {
         state.launcherStyle = "round";
         remountLauncher();
+      }
+      if (state.smartEnabled) {
+        state.placementToken = "";
+        applyPlacementVisibility();
+        scheduleSmartPlacement("initial");
+      } else {
+        applyPlacementVisibility();
       }
     };
     try {
@@ -303,6 +658,8 @@
       ":host{all:initial}*{box-sizing:border-box;font-family:Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif}" +
       ".launcher{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));z-index:2147483000;display:flex;align-items:center;gap:8px;border:0;cursor:pointer;border-radius:9999px;padding:10px 16px 10px 12px;min-height:48px;color:#fff;font-weight:600;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.25);pointer-events:auto;transition:transform .18s ease;background:var(--b-accent);touch-action:none;user-select:none;-webkit-user-select:none}" +
       ".launcher.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
+      ".launcher.corner-top{bottom:auto;top:calc(18px + env(safe-area-inset-top,0px))}" +
+      ".launcher.b-place-wait{visibility:hidden!important;opacity:0!important;pointer-events:none!important}" +
       ".launcher .icon{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:9999px;background:rgba(255,255,255,.18)}" +
       ".launcher .logo{width:26px;height:26px;border-radius:9999px;object-fit:cover}" +
       ".launcher:hover{transform:scale(1.04)}" +
@@ -350,7 +707,7 @@
       ".dot{display:inline-block;width:8px;height:8px;border-radius:9999px;background:#2563eb}" +
       ".dot.rec{background:#dc2626;animation:hudpulse 1s infinite}" +
       "@keyframes hudpulse{0%,100%{opacity:1}50%{opacity:.35}}" +
-      "@media (max-width:480px){.panel{left:8px;right:8px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));height:calc(100dvh - 92px);max-height:none}.panel.right{left:8px;right:8px}.launcher.left{left:calc(12px + env(safe-area-inset-left,0px))}.launcher.right{right:calc(12px + env(safe-area-inset-right,0px))}.hud{left:8px;right:8px;width:auto}.hud.right{left:8px;right:8px}}" +
+      "@media (max-width:480px){.panel{left:8px;right:8px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));height:calc(100dvh - 92px);max-height:none}.panel.right{left:8px;right:8px}.launcher.left{left:calc(12px + env(safe-area-inset-left,0px))}.launcher.right{right:calc(12px + env(safe-area-inset-right,0px))}.launcher.corner-top{top:calc(12px + env(safe-area-inset-top,0px))}.hud{left:8px;right:8px;width:auto}.hud.right{left:8px;right:8px}}" +
       "@supports not (height:100dvh){.panel{max-height:calc(100vh - 104px)}}";
     shadow.appendChild(style);
 
@@ -365,6 +722,9 @@
 
     d.body.appendChild(host);
     w.addEventListener("resize", onLoaderResize);
+    w.addEventListener("blur", cancelActiveHold);
+    d.addEventListener("visibilitychange", function () { if (d.hidden) cancelActiveHold(); });
+    hookPlacementHistory();
     if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
     fetchWidgetConfig();
 
@@ -509,6 +869,21 @@
   function clearHoldTimer() {
     if (state.holdTimer) { clearTimeout(state.holdTimer); state.holdTimer = null; }
   }
+  function cancelActiveHold() {
+    var p = state.pttPointer;
+    if (!p) { clearHoldTimer(); return; }
+    state.pttPointer = null;
+    clearHoldTimer();
+    if (p.dragging) { if (state.avatar) state.avatar.cancelDrag(); return; }
+    if (p.holding) {
+      p.holding = false;
+      if (state.pendingPtt === "start" && !state.widgetReady) {
+        state.pendingPtt = null;
+        if (state.pendingPttTimer) { clearTimeout(state.pendingPttTimer); state.pendingPttTimer = null; }
+      } else sendToIframe({ type: "assistant:ptt-cancel" });
+    }
+    syncAvatarPhase();
+  }
 
   function beginPtt() {
     ensurePanel();
@@ -549,7 +924,7 @@
   function ensurePanel() {
     if (state.panel) return;
     var panel = d.createElement("div");
-    panel.className = "panel" + (state.position === "right" ? " right" : "");
+    panel.className = "panel" + (cornerIsRight(activeCorner()) ? " right" : "");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "گفتگوی منشی هوشمند");
     var iframe = d.createElement("iframe");
@@ -1438,6 +1813,8 @@
     if (opts.accentColor) state.accentColor = safeColor(opts.accentColor);
     if (opts.position === "left" || opts.position === "right") state.position = opts.position;
     if (LAUNCHER_STYLES[opts.launcherStyle]) state.launcherStyle = opts.launcherStyle;
+    if (typeof opts.smartPlacementEnabled === "boolean") state.smartEnabled = opts.smartPlacementEnabled;
+    if (opts.smartPlacementMode === "smooth" || opts.smartPlacementMode === "hide") state.smartMode = opts.smartPlacementMode;
     if (typeof opts.bubbleText === "string") state.bubbleText = opts.bubbleText.slice(0, 80);
     if (typeof opts.logoUrl === "string") state.logoUrl = opts.logoUrl;
     if (typeof opts.autoOpen === "boolean" && opts.autoOpen) setTimeout(function () { setOpen(true); }, 300);

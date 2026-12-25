@@ -6,6 +6,7 @@ import { originHostFromRequest, platformHost, parseAllowedDomains, parseWidgetSe
 import { getPlatformSettings } from "@/lib/config";
 import { getEffectiveAssistantPolicy, resolveAssistantPolicy } from "@/lib/assistant-policy";
 import { AVATAR_FILE } from "@/lib/avatar/asset";
+import { signWidgetPlacementToken } from "@/lib/crypto";
 
 // The appearance bootstrap runs on the customer's page origin before the chat
 // iframe is opened, so it needs CORS and must never return private settings.
@@ -53,8 +54,9 @@ export async function POST(req: Request) {
     }
 
     const domains = parseAllowedDomains(tenant.allowedDomainsJson);
+    const requestOriginHost = originHostFromRequest(req) || "";
     if (domains.length > 0) {
-      const effectiveHost = originHostFromRequest(req) || "";
+      const effectiveHost = requestOriginHost;
       if (!effectiveHost) {
         return withCors(NextResponse.json({ error: "مبدأ درخواست مشخص نیست", code: "ORIGIN_REQUIRED" }, { status: 403 }));
       }
@@ -74,10 +76,23 @@ export async function POST(req: Request) {
     const safeLogo = /^(https:\/\/|data:image\/)/.test(settings.logoUrl || tenant.logoUrl || "") ? (settings.logoUrl || tenant.logoUrl) : "";
     const accent = settings.accentColor || tenant.accentColor || "#10b981";
 
+    const smartPlacementEnabled = settings.smartPlacementEnabled === true;
+    const placementToken = smartPlacementEnabled
+      ? signWidgetPlacementToken({
+          v: 1,
+          tenantId: tenant.id,
+          origin: requestOriginHost,
+          exp: Math.floor(Date.now() / 1000) + 1800,
+        })
+      : "";
+
     return withCors(NextResponse.json({
       tenantId: tenant.id,
       launcherStyle: settings.launcherStyle,
       accentColor: /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : "#10b981",
+      smartPlacementEnabled,
+      smartPlacementMode: settings.smartPlacementMode === "hide" ? "hide" : "smooth",
+      placementToken,
       bubbleText: settings.bubbleText || "گفتگو با منشی",
       logoUrl: safeLogo.slice(0, 2000),
       position: settings.position === "right" ? "right" : "left",

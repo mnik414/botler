@@ -899,3 +899,24 @@ ALTER TABLE "SupportTicket" ADD CONSTRAINT "SupportTicket_tenantId_fkey" FOREIGN
 -- AddForeignKey
 ALTER TABLE "WidgetInstall" ADD CONSTRAINT "WidgetInstall_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
+
+-- CreateTable (0011 smart placement)
+CREATE TABLE "WidgetPlacementCache" (
+    "id" TEXT NOT NULL,
+    "tenantId" TEXT NOT NULL,
+    "fingerprint" TEXT NOT NULL,
+    "path" TEXT NOT NULL DEFAULT '',
+    "placement" TEXT NOT NULL,
+    "source" TEXT NOT NULL DEFAULT 'ai',
+    "reason" TEXT NOT NULL DEFAULT '',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+    CONSTRAINT "WidgetPlacementCache_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "WidgetPlacementCache_tenantId_fingerprint_key" ON "WidgetPlacementCache"("tenantId", "fingerprint");
+CREATE INDEX "WidgetPlacementCache_tenantId_updatedAt_idx" ON "WidgetPlacementCache"("tenantId", "updatedAt");
+
+-- AddForeignKey
+ALTER TABLE "WidgetPlacementCache" ADD CONSTRAINT "WidgetPlacementCache_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;

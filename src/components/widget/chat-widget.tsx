@@ -306,6 +306,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const pttHeldRef = useRef(false);
   const pttFinalRef = useRef<(text: string) => void>(() => {});
   const pttErrorRef = useRef<(message: string) => void>(() => {});
+  const pttStopWatchdogRef = useRef<number | null>(null);
   const parentHandlersRef = useRef<{ message: (ev: MessageEvent) => void }>({ message: () => {} });
   const fabRef = useRef<HTMLButtonElement>(null);
   const directAvatarRef = useRef<AvatarController | null>(null);
@@ -526,10 +527,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     return pending;
   }, [tenantId, applyAssistantPolicy]);
 
-  const loadHistory = useCallback(async (cid: string, tok: string, opts?: { initial?: boolean }) => {
+  const loadHistory = useCallback(async (cid: string, tok: string, opts?: { initial?: boolean }): Promise<boolean> => {
     try {
       const res = await fetch(`/api/chat/history?tenantId=${encodeURIComponent(tenantId)}&conversationId=${encodeURIComponent(cid)}&trackToken=${encodeURIComponent(tok)}`, { credentials: "include", headers: csrfHeader() });
-      if (conversationRef.current.id !== cid) return; // stale poll after "new chat"
+      if (conversationRef.current.id !== cid) return false; // stale poll after "new chat"
       if (!res.ok) {
         if (res.status === 404) {
           try { localStorage.removeItem(storageKey(tenantId)); } catch {}
@@ -537,10 +538,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           conversationRef.current = { id: null, token: null };
           lastSigRef.current = "";
         }
-        return;
+        return false;
       }
       const data = await res.json();
-      if (conversationRef.current.id !== cid) return;
+      if (conversationRef.current.id !== cid) return false;
       setHandoff(data.status === "handoff");
       if (Array.isArray(data.messages)) {
         const mapped: WidgetMsg[] = data.messages.map((m: any) => ({
@@ -559,12 +560,13 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           if (mapped.some((m) => m.role === "user") && !ratedRef.current) setShowFeedback(true);
         }
       }
-    } catch {}
+      return true;
+    } catch { return false; }
   }, [tenantId]);
 
-  const loadConversations = useCallback(async () => {
-    setHistoryLoading(true);
-    setHistoryError(null);
+  const loadConversations = useCallback(async (opts: { silent?: boolean } = {}): Promise<WidgetConversation[]> => {
+    if (!opts.silent) setHistoryLoading(true);
+    if (!opts.silent) setHistoryError(null);
     try {
       const active = conversationRef.current;
       const buildUrl = () => {
@@ -594,34 +596,42 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
         throw new Error(data?.error || "دریافت گفتگوها ناموفق بود");
       }
       const data = await res.json();
+      let list: WidgetConversation[] = [];
       if (Array.isArray(data.conversations)) {
-        setConversations(
-          data.conversations
-            .map((c: any) => ({
-              id: String(c?.id || ""),
-              trackToken: String(c?.trackToken || ""),
-              title: String(c?.title || "گفتگو"),
-              status: String(c?.status || "ai"),
-              messageCount: Number(c?.messageCount || 0),
-              createdAt: typeof c?.createdAt === "string" ? c.createdAt : undefined,
-              updatedAt: typeof c?.updatedAt === "string" ? c.updatedAt : undefined,
-            }))
-            .filter((c: WidgetConversation) => !!c.id && !!c.trackToken)
-        );
+        list = data.conversations
+          .map((c: any) => ({
+            id: String(c?.id || ""),
+            trackToken: String(c?.trackToken || ""),
+            title: String(c?.title || "گفتگو"),
+            status: String(c?.status || "ai"),
+            messageCount: Number(c?.messageCount || 0),
+            createdAt: typeof c?.createdAt === "string" ? c.createdAt : undefined,
+            updatedAt: typeof c?.updatedAt === "string" ? c.updatedAt : undefined,
+          }))
+          .filter((c: WidgetConversation) => !!c.id && !!c.trackToken);
+        setConversations(list);
       }
+      return list;
     } catch (e: any) {
-      setHistoryError(e?.message || "دریافت گفتگوها ناموفق بود");
+      if (!opts.silent) setHistoryError(e?.message || "دریافت گفتگوها ناموفق بود");
+      return [];
     } finally {
-      setHistoryLoading(false);
+      if (!opts.silent) setHistoryLoading(false);
     }
   }, [tenantId, initSession]);
+
+  const persistConversation = useCallback((cid: string, tok: string) => {
+    try { localStorage.setItem(storageKey(tenantId), JSON.stringify({ conversationId: cid, trackToken: tok })); } catch {}
+  }, [tenantId]);
 
   useEffect(() => {
     if (!historyOpen) return;
     void loadConversations();
   }, [historyOpen, loadConversations]);
 
-  // Initial boot + restore persisted conversation (runs once per tenant).
+  // Initial boot + restore: localStorage is only a fast hint. The HttpOnly
+  // visitor cookie + server conversation list let the widget restore the
+  // latest chat even when local data is gone, and keep the chat list synced.
   useEffect(() => {
     let mounted = true;
     setConversationId(null); setTrackToken(null); setMessages([]); setHandoff(false); setRated(false); setShowFeedback(false);
@@ -637,8 +647,9 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     visitorTokenRef.current = "";
     try { visitorTokenRef.current = localStorage.getItem(visitorStorageKey(tenantId)) || ""; } catch {}
     (async () => {
-      await initSession();
-      if (!mounted) return;
+      const sess = await initSession();
+      if (!mounted || !sess) return;
+      let restored = false;
       try {
         const saved = localStorage.getItem(storageKey(tenantId));
         if (saved) {
@@ -649,16 +660,36 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             conversationRef.current = { id: parsed.conversationId, token: parsed.trackToken };
             setConversationLoading(true);
             try {
-              await loadHistory(parsed.conversationId, parsed.trackToken, { initial: true });
+              restored = await loadHistory(parsed.conversationId, parsed.trackToken, { initial: true });
             } finally {
               if (mounted) setConversationLoading(false);
             }
           }
         }
       } catch {}
+      const list = await loadConversations({ silent: true });
+      if (!mounted || restored || !list.length) return;
+      // Local storage was empty/stale (or its conversation vanished): fall back
+      // to the newest conversation owned by this visitor on the server.
+      const latest = list[0];
+      setConversationId(latest.id);
+      setTrackToken(latest.trackToken);
+      conversationRef.current = { id: latest.id, token: latest.trackToken };
+      persistConversation(latest.id, latest.trackToken);
+      setConversationLoading(true);
+      try { await loadHistory(latest.id, latest.trackToken, { initial: true }); } finally { if (mounted) setConversationLoading(false); }
     })();
     return () => { mounted = false; };
-  }, [tenantId, initSession, loadHistory]);
+  }, [tenantId, initSession, loadHistory, loadConversations, persistConversation]);
+
+  // Keep the chat list fresh from the server while the widget is open.
+  useEffect(() => {
+    if (!open || !session) return;
+    const timer = setInterval(() => {
+      if (!loadingRef.current) void loadConversations({ silent: true });
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [open, session, loadConversations]);
 
   // Smart auto-scroll: initial/restored history jumps instantly; sending a
   // message scrolls smoothly; streaming pins only when already at bottom.
@@ -703,10 +734,6 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     const timer = setInterval(() => { loadHistory(conversationId, trackToken); }, 4000);
     return () => clearInterval(timer);
   }, [open, conversationId, trackToken, loadHistory]);
-
-  const persistConversation = (cid: string, tok: string) => {
-    try { localStorage.setItem(storageKey(tenantId), JSON.stringify({ conversationId: cid, trackToken: tok })); } catch {}
-  };
 
   // ── Page assistant: TTS, notices, host bridge, action loop ──────────────
   const assistantNoticeRef = useRef<AssistantNoticeState | null>(null);
@@ -1472,7 +1499,15 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     sendTextAutoRef.current = (text, opts) => { void sendText(text, opts); };
   }, [sendText]);
 
+  const clearPttStopWatchdog = useCallback(() => {
+    if (pttStopWatchdogRef.current !== null) {
+      window.clearTimeout(pttStopWatchdogRef.current);
+      pttStopWatchdogRef.current = null;
+    }
+  }, []);
+
   const handlePttFinal = useCallback((text: string) => {
+    clearPttStopWatchdog();
     pttHeldRef.current = false;
     const clean = text.trim();
     setPhase("idle");
@@ -1488,15 +1523,16 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     }
     setHfTranscript(clean);
     sendTextAutoRef.current(clean, { voice: true });
-  }, [setPhase, showNotice]);
+  }, [setPhase, showNotice, clearPttStopWatchdog]);
 
   const handlePttError = useCallback((message: string) => {
+    clearPttStopWatchdog();
     pttHeldRef.current = false;
     pttModeRef.current = "idle";
     setPhase("idle");
     setHfTranscript("");
     showNotice({ message, tone: "error" });
-  }, [setPhase, showNotice]);
+  }, [setPhase, showNotice, clearPttStopWatchdog]);
 
   useEffect(() => {
     pttFinalRef.current = handlePttFinal;
@@ -1515,7 +1551,13 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
         fd.append("widgetToken", sessionTokenRef.current);
         if (visitorTokenRef.current) fd.append("visitorToken", visitorTokenRef.current);
         fd.append("durationSec", String(Math.max(1, Math.round(durationSec))));
-        return fetch("/api/widget/transcribe", { method: "POST", credentials: "include", body: fd });
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 20000);
+        try {
+          return await fetch("/api/widget/transcribe", { method: "POST", credentials: "include", body: fd, signal: controller.signal });
+        } finally {
+          window.clearTimeout(timer);
+        }
       };
       let res = await doPost();
       if (res.status === 401) {
@@ -1542,6 +1584,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const pttDictationSupported = pttDictation.supported;
 
   const startPtt = useCallback(() => {
+    clearPttStopWatchdog();
     if (hfPhaseRef.current === "recording" || hfPhaseRef.current === "transcribing") return;
     if (activeRunRef.current || confirmResolverRef.current) {
       showNotice({ message: "لطفاً تا پایان پاسخ فعلی صبر کنید.", tone: "info" });
@@ -1623,7 +1666,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     pttModeRef.current = "idle";
     setPhase("idle");
     showNotice({ message: "ورودی صوتی در دسترس نیست: ارائه‌دهنده تبدیل گفتار به متن پیکربندی نشده و این مرورگر دیکته ندارد.", tone: "error" });
-  }, [dismissNotice, handlePttError, pttDictationSupported, setPhase, showNotice, startPttDictation, stopSpeaking, transcribeRecording]);
+  }, [dismissNotice, handlePttError, pttDictationSupported, setPhase, showNotice, startPttDictation, stopSpeaking, transcribeRecording, clearPttStopWatchdog]);
 
   const stopPtt = useCallback(() => {
     const mode = pttModeRef.current;
@@ -1632,6 +1675,15 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     if (mode === "dictation") {
       setPhase("transcribing");
       stopPttDictation();
+      clearPttStopWatchdog();
+      pttStopWatchdogRef.current = window.setTimeout(() => {
+        pttStopWatchdogRef.current = null;
+        if (hfPhaseRef.current === "transcribing") {
+          setPhase("idle");
+          setHfTranscript("");
+          showNotice({ message: "تبدیل گفتار طول کشید؛ دوباره نگه دارید و صحبت کنید.", tone: "info" });
+        }
+      }, 5000);
       return;
     }
     if (mode === "server") {
@@ -1643,9 +1695,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       }
       return;
     }
-  }, [setPhase, stopPttDictation]);
+  }, [setPhase, stopPttDictation, clearPttStopWatchdog, showNotice]);
 
   const cancelPtt = useCallback(() => {
+    clearPttStopWatchdog();
     const mode = pttModeRef.current;
     pttModeRef.current = "idle";
     pttHeldRef.current = false;
@@ -1667,10 +1720,25 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       return;
     }
     setPhase("idle");
-  }, [cancelPttDictation, setPhase]);
+  }, [cancelPttDictation, setPhase, clearPttStopWatchdog]);
+
+  // Turning voice input/read-aloud off (admin refresh, plan change, etc.) must
+  // never leave a hold session or speaking state hanging.
+  useEffect(() => {
+    if (!assistantPolicy.voiceInputEnabled) {
+      if (hfPhaseRef.current === "recording" || hfPhaseRef.current === "transcribing") cancelPtt();
+      if (hfPhaseRef.current === "speaking" || !assistantPolicy.voiceReadAloudEnabled) {
+        if (hfPhaseRef.current === "speaking") stopSpeaking();
+      }
+      if (!loadingRef.current && hfPhaseRef.current === "thinking") setPhase("idle");
+    } else if (!assistantPolicy.voiceReadAloudEnabled && hfPhaseRef.current === "speaking") {
+      stopSpeaking();
+    }
+  }, [assistantPolicy.voiceInputEnabled, assistantPolicy.voiceReadAloudEnabled, cancelPtt, stopSpeaking, setPhase]);
 
   useEffect(() => {
     return () => {
+      clearPttStopWatchdog();
       try { window.speechSynthesis?.cancel(); } catch {}
       const rec = pttRecorderRef.current;
       if (rec && rec.state !== "inactive") { try { rec.stop(); } catch {} }
@@ -1681,7 +1749,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       confirmResolverRef.current = null;
       resolver?.(false);
     };
-  }, []);
+  }, [clearPttStopWatchdog]);
 
   // Keep the parent-message handler pointing at the latest closures.
   useEffect(() => {

@@ -7,6 +7,7 @@ import { getPlatformSettings } from "@/lib/config";
 import { getEffectiveAssistantPolicy, resolveAssistantPolicy } from "@/lib/assistant-policy";
 import { signWidgetToken, signWidgetVisitorToken, verifyWidgetVisitorToken, newWidgetVisitorId, WIDGET_VISITOR_TTL_SEC } from "@/lib/crypto";
 import { getStartChatPayload } from "@/lib/chat-flows";
+import { WIDGET_VISITOR_COOKIE, readCookie, widgetVisitorCookie } from "@/lib/widget-cookie";
 
 async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY;
@@ -114,10 +115,15 @@ export async function POST(req: Request) {
       exp,
       mode: restrictionEnabled ? "restricted" : "unrestricted",
     });
-    // Reuse the browser's signed visitor identity when valid; otherwise mint a
-    // new one. Re-signing renews its long-lived expiry without changing the id.
-    const existingVisitor = typeof body.visitorToken === "string" ? verifyWidgetVisitorToken(body.visitorToken) : null;
-    const visitorId = existingVisitor && existingVisitor.tenantId === tenantId ? existingVisitor.visitorId : newWidgetVisitorId();
+    // Reuse the browser's signed visitor identity when valid; otherwise fall
+    // back to the HttpOnly visitor cookie (survives localStorage loss) and only
+    // then mint a new identity. Re-signing renews expiry without changing the id.
+    const bodyVisitor = typeof body.visitorToken === "string" ? verifyWidgetVisitorToken(body.visitorToken) : null;
+    const cookieVisitor = verifyWidgetVisitorToken(readCookie(req, WIDGET_VISITOR_COOKIE));
+    const existingVisitor = bodyVisitor && bodyVisitor.tenantId === tenantId
+      ? bodyVisitor
+      : cookieVisitor && cookieVisitor.tenantId === tenantId ? cookieVisitor : null;
+    const visitorId = existingVisitor ? existingVisitor.visitorId : newWidgetVisitorId();
     const visitorToken = signWidgetVisitorToken({
       v: 1,
       tenantId,
@@ -125,7 +131,7 @@ export async function POST(req: Request) {
       exp: Math.floor(Date.now() / 1000) + WIDGET_VISITOR_TTL_SEC,
     });
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       token,
       visitorToken,
       expiresAt: new Date(exp * 1000).toISOString(),
@@ -138,6 +144,9 @@ export async function POST(req: Request) {
       startFlow,
       faqButtons,
     });
+    response.headers.set("Cache-Control", "no-store");
+    response.headers.append("Set-Cookie", widgetVisitorCookie(req, visitorToken, WIDGET_VISITOR_TTL_SEC));
+    return response;
   } catch (e) {
     return handleRouteError(e, "widget/session");
   }

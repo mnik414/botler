@@ -31,10 +31,13 @@ import { resolveAssistantPolicy } from "../src/lib/assistant-policy";
 import { buildSpeechSessionTranscript, mergeSpeechBoundary, toSpeechText, normalizeSpeechLang } from "../src/lib/speech-transcript";
 import { buildWidgetSnippet, WIDGET_FILE } from "../src/lib/widget-snippet";
 import { parseWidgetSettings, mergeWidgetSettings } from "../src/lib/tenant-settings";
-import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings } from "../src/lib/avatar/config";
+import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings } from "../src/lib/avatar/config";
 import { detectAvatarPlayIntent } from "../src/lib/avatar-intent";
 import { buildCharacterSvg } from "../src/lib/avatar/characters";
 import { AVATAR_FILE } from "../src/lib/avatar/asset";
+import { sanitizePlacementLayout, placementFingerprint, heuristicPlacement, parsePlacementReply, scorePlacementCorners } from "../src/lib/widget-placement";
+import { signWidgetPlacementToken, verifyWidgetPlacementToken } from "../src/lib/crypto";
+import { readCookie, widgetVisitorCookie, WIDGET_VISITOR_COOKIE } from "../src/lib/widget-cookie";
 import fs from "node:fs";
 
 test("toEn converts Persian and Arabic-Indic digits", () => {
@@ -445,7 +448,7 @@ test("speech transcript utilities merge overlaps, sessions and markdown-free spe
 test("widget loader mirrors the page-assistant protocol and snippet uses the new hashed file", () => {
   const loader = fs.readFileSync("public/widget.js", "utf8");
   assert.ok(fs.readFileSync(`public/${WIDGET_FILE}`, "utf8") === loader, "hashed loader must match public/widget.js");
-  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "BotlerAvatar", "launcherStyle", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill"]) {
+  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "smartPlacementEnabled", "b-place-wait", "corner-top", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill"]) {
     assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
   }
   assert.ok(!/new Function|eval\s*\(/.test(loader), "loader must not use eval/new Function (host CSP safe)");
@@ -453,11 +456,16 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
   assert.ok(snippet.includes(WIDGET_FILE));
   const mascotSnippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t", launcherStyle: "mascot" });
   assert.ok(mascotSnippet.includes("\"launcherStyle\":\"mascot\""));
+  const smartSnippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t", smartPlacementEnabled: true, smartPlacementMode: "hide" });
+  assert.ok(smartSnippet.includes("\"smartPlacementEnabled\":true"));
+  assert.ok(smartSnippet.includes("\"smartPlacementMode\":\"hide\""));
 });
 
 test("launcher style and avatar settings are normalized, merged and backward compatible", () => {
   const legacy = parseWidgetSettings("{}");
   assert.equal(legacy.launcherStyle, "classic");
+  assert.equal(legacy.smartPlacementEnabled, false);
+  assert.equal(legacy.smartPlacementMode, "smooth");
   assert.equal(legacy.avatar.character, "pip");
   assert.equal(legacy.avatar.preset, "playful");
   assert.equal(legacy.avatar.interactions.actions.length, AVATAR_ACTION_IDS.length);
@@ -466,13 +474,15 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(parseWidgetSettings("{}").avatar.interactions.actions.filter((a) => a === "dance").length, 1);
 
   const parsed = parseWidgetSettings(JSON.stringify({
-    launcherStyle: "mascot",
+    launcherStyle: "mascot", smartPlacementEnabled: true, smartPlacementMode: "hide",
     avatar: {
       character: "bolt", palette: "aqua", preset: "freedom", size: "lg", customColor: "#aBcDeF",
       interactions: { drag: false, roam: "near", volume: 999, napAfterSec: 2, actions: ["dance", "dance", "nope", "jump"] },
     },
   }));
   assert.equal(parsed.launcherStyle, "mascot");
+  assert.equal(parsed.smartPlacementEnabled, true);
+  assert.equal(parsed.smartPlacementMode, "hide");
   assert.equal(parsed.avatar.character, "bolt");
   assert.equal(parsed.avatar.palette, "aqua");
   assert.equal(parsed.avatar.preset, "freedom");
@@ -489,6 +499,8 @@ test("launcher style and avatar settings are normalized, merged and backward com
     avatar: { character: "alien", palette: "neon", size: "giant", preset: "chaos", customColor: "red", interactions: { roam: "moon", idle: "wild", volume: "loud", actions: "dance" } },
   }));
   assert.equal(invalid.launcherStyle, "classic");
+  assert.equal(invalid.smartPlacementEnabled, false);
+  assert.equal(invalid.smartPlacementMode, "smooth");
   assert.equal(invalid.avatar.character, "pip");
   assert.equal(invalid.avatar.palette, "lavender");
   assert.equal(invalid.avatar.size, "md");
@@ -556,4 +568,67 @@ test("avatar runtime asset and all four character rigs are generated", () => {
     assert.ok(svg.includes(`t-${id}Body`));
     assert.ok(!svg.includes("undefined") && !svg.includes("NaN"));
   }
+});
+
+test("smart placement sanitizes layouts, scores corners and caches by HTML fingerprint", () => {
+  const layout = sanitizePlacementLayout({
+    viewport: { w: 1200, h: 800 },
+    fabSize: 116,
+    regions: [
+      { tag: "DIV", pos: "fixed", role: "dialog", label: "  Cookie   banner <script> ", x: 0, y: 714, w: 1200, h: 86 },
+      { tag: "DIV", pos: "fixed", role: "", label: "Promo", x: 16, y: 16, w: 300, h: 140 },
+      { tag: "DIV", pos: "fixed", role: "", label: "Promo 2", x: 884, y: 16, w: 300, h: 140 },
+    ],
+    controls: [{ kind: "button", label: "Accept", x: 1000, y: 730, w: 120, h: 40 }, { kind: "button", label: "Ignore me", x: "NaN", y: 0, w: 0, h: 0 }],
+  });
+  assert.equal(layout.regions.length, 3);
+  assert.equal(layout.regions[0].label, "Cookie banner script");
+  assert.equal(layout.controls.length, 1);
+  const heuristic = heuristicPlacement(layout, "bottom-left");
+  assert.equal(heuristic.placement, "bottom-left", "clearest free bottom corner wins over blocked top corners");
+  assert.ok(heuristic.scores.every((c) => AVATAR_CORNER_IDS.includes(c.corner)));
+  assert.ok(heuristic.scores.find((c) => c.corner === "top-left")!.risk > heuristic.scores.find((c) => c.corner === "bottom-left")!.risk);
+  const empty = heuristicPlacement(sanitizePlacementLayout({ viewport: { w: 1280, h: 800 }, fabSize: 64 }), "bottom-right");
+  assert.equal(empty.placement, "bottom-right");
+  const bannerOnly = heuristicPlacement(sanitizePlacementLayout({
+    viewport: { w: 1200, h: 800 }, fabSize: 116,
+    regions: [{ tag: "div", pos: "fixed", role: "", label: "cookie", x: 0, y: 700, w: 1200, h: 100 }],
+  }), "bottom-left");
+  assert.equal(bannerOnly.placement, "top-left", "when both bottom corners are blocked, preferred top corner wins the tie");
+  assert.equal(placementFingerprint(layout).length, 32);
+  assert.notEqual(placementFingerprint(layout), placementFingerprint({ ...layout, fabSize: 120 }));
+  assert.equal(sanitizePlacementLayout({ viewport: { w: 99999, h: -5 }, fabSize: 9999, regions: new Array(60).fill({ x: 0, y: 0, w: 10, h: 10 }) }).viewport.w, 6000);
+  assert.equal(sanitizePlacementLayout({ regions: new Array(60).fill({ x: 0, y: 0, w: 10, h: 10 }) }).regions.length, 28);
+  const scores = scorePlacementCorners(layout, "bottom-left");
+  assert.equal(scores.length, 4);
+});
+
+test("smart placement AI reply parsing is strict and tolerant of wrappers", () => {
+  const allowed = [...AVATAR_CORNER_IDS];
+  assert.deepEqual(parsePlacementReply('{"placement":"top-right","reason":"Free corner"}', allowed), { placement: "top-right", reason: "Free corner" });
+  assert.equal(parsePlacementReply('```json\n{"placement":"bottom-left","reason":"ok"}\n```', allowed)?.placement, "bottom-left");
+  assert.equal(parsePlacementReply('I choose "placement": "top-left" because it is clear.', allowed)?.placement, "top-left");
+  assert.equal(parsePlacementReply("bottom-right", allowed)?.placement, "bottom-right");
+  assert.equal(parsePlacementReply('{"placement":"middle","reason":"nope"}', allowed), null);
+  assert.equal(parsePlacementReply("no idea", allowed), null);
+  assert.equal(parsePlacementReply('{"placement":"top-right"}', ["bottom-left"])?.placement, undefined);
+});
+
+test("placement tickets and visitor cookies are signed and validated", () => {
+  process.env.WIDGET_SIGNING_KEY = "placement-test-secret";
+  const exp = Math.floor(Date.now() / 1000) + 60;
+  const token = signWidgetPlacementToken({ v: 1, tenantId: "t1", origin: "shop.test", exp });
+  const parsed = verifyWidgetPlacementToken(token);
+  assert.equal(parsed?.tenantId, "t1");
+  assert.equal(parsed?.origin, "shop.test");
+  assert.equal(verifyWidgetPlacementToken(token.replace(/.$/, (c) => (c === "a" ? "b" : "a"))), null);
+  assert.equal(verifyWidgetPlacementToken(signWidgetPlacementToken({ v: 1, tenantId: "t1", origin: "", exp: exp - 120 })), null);
+  const plainReq = new Request("http://localhost:3000/api/widget/session", { headers: { cookie: `${WIDGET_VISITOR_COOKIE}=abc%2Edef; other=1` } });
+  assert.equal(readCookie(plainReq, WIDGET_VISITOR_COOKIE), "abc.def");
+  const httpCookie = widgetVisitorCookie(plainReq, "signed.token", 3600);
+  assert.ok(httpCookie.includes("HttpOnly") && httpCookie.includes("Path=/api") && httpCookie.includes("SameSite=Lax"));
+  assert.ok(!httpCookie.includes("Secure"));
+  const httpsReq = new Request("https://botler.help/api/widget/session", { headers: { "x-forwarded-proto": "https" } });
+  const secureCookie = widgetVisitorCookie(httpsReq, "signed.token", 3600);
+  assert.ok(secureCookie.includes("SameSite=None") && secureCookie.includes("Secure") && secureCookie.includes("HttpOnly"));
 });

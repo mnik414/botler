@@ -12,6 +12,9 @@ import {
 export interface WidgetSettings {
   position: "left" | "right";
   launcherStyle: LauncherStyle;
+  // AI-selected per-page FAB placement (opt-in; falls back to `position` when off).
+  smartPlacementEnabled: boolean;
+  smartPlacementMode: "smooth" | "hide";
   bubbleText: string;
   logoUrl: string;
   avatar: AvatarSettings;
@@ -34,6 +37,8 @@ export interface WidgetSettings {
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   position: "left",
   launcherStyle: "classic",
+  smartPlacementEnabled: false,
+  smartPlacementMode: "smooth",
   bubbleText: "گفتگو با منشی",
   logoUrl: "",
   avatar: defaultAvatarSettings(),
@@ -65,6 +70,8 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
   if (obj && typeof obj === "object") {
     if (obj.position === "left" || obj.position === "right") out.position = obj.position;
     if ((LAUNCHER_STYLES as readonly string[]).includes(obj.launcherStyle)) out.launcherStyle = obj.launcherStyle as LauncherStyle;
+    if (typeof obj.smartPlacementEnabled === "boolean") out.smartPlacementEnabled = obj.smartPlacementEnabled;
+    if (obj.smartPlacementMode === "smooth" || obj.smartPlacementMode === "hide") out.smartPlacementMode = obj.smartPlacementMode;
     if (typeof obj.bubbleText === "string") out.bubbleText = obj.bubbleText.slice(0, 80);
     if (typeof obj.logoUrl === "string") out.logoUrl = obj.logoUrl.slice(0, 2000);
     if (typeof obj.showSources === "boolean") out.showSources = obj.showSources;
@@ -93,6 +100,8 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
   const next: any = { ...cur, avatar: cloneAvatarSettings(cur.avatar) };
   if (patch.position === "left" || patch.position === "right") next.position = patch.position;
   if ((LAUNCHER_STYLES as readonly string[]).includes(patch.launcherStyle)) next.launcherStyle = patch.launcherStyle;
+  if (typeof patch.smartPlacementEnabled === "boolean") next.smartPlacementEnabled = patch.smartPlacementEnabled;
+  if (patch.smartPlacementMode === "smooth" || patch.smartPlacementMode === "hide") next.smartPlacementMode = patch.smartPlacementMode;
   if (typeof patch.bubbleText === "string") next.bubbleText = patch.bubbleText.slice(0, 80);
   if (typeof patch.logoUrl === "string") next.logoUrl = patch.logoUrl.slice(0, 2000);
   if (typeof patch.showSources === "boolean") next.showSources = patch.showSources;

@@ -3,7 +3,7 @@
 import { LAUNCHER_STYLES, type LauncherStyle } from "@/lib/avatar/config";
 
 export const WIDGET_VERSION = "3.0.0";
-export const WIDGET_CONTENT_HASH = "931f0ca577";
+export const WIDGET_CONTENT_HASH = "9efbdece70";
 export const WIDGET_FILE = `widget-${WIDGET_CONTENT_HASH}.js`;
 // Legacy content-hashed loader URLs that customers may already have installed.
 export const LEGACY_WIDGET_FILES = ["widget-7984c7e6a1.js", "widget-2a110963f9.js", "widget-eec81eaaf4.js", "widget-517d840926.js", "widget-1d46821a73.js", "widget-cb02be1ab3.js"];
@@ -14,6 +14,8 @@ export interface WidgetSnippetOptions {
   accentColor?: string;
   position?: "left" | "right";
   launcherStyle?: LauncherStyle;
+  smartPlacementEnabled?: boolean;
+  smartPlacementMode?: "smooth" | "hide";
   bubbleText?: string;
   logoUrl?: string;
   name?: string;
@@ -32,6 +34,10 @@ export function buildWidgetSnippet(opts: WidgetSnippetOptions): string {
     position: opts.position === "right" ? "right" : "left",
   };
   if ((LAUNCHER_STYLES as readonly string[]).includes(opts.launcherStyle || "")) config.launcherStyle = opts.launcherStyle;
+  if (opts.smartPlacementEnabled === true) {
+    config.smartPlacementEnabled = true;
+    config.smartPlacementMode = opts.smartPlacementMode === "hide" ? "hide" : "smooth";
+  }
   if (opts.bubbleText) config.bubbleText = String(opts.bubbleText).slice(0, 80);
   if (opts.logoUrl && /^(https:\/\/|data:image\/)/.test(opts.logoUrl)) config.logoUrl = opts.logoUrl;
   return `<!-- Botler widget${opts.name ? ` for ${sanitizeComment(opts.name)}` : ""} (v${WIDGET_VERSION}) -->

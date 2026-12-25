@@ -213,3 +213,44 @@ export function verifyTotp(secret: string, code: string, window = 1): boolean {
 export function otpauthUrl(issuer: string, account: string, secret: string): string {
   return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }
+
+// Short-lived, domain-separated ticket for public smart-placement requests.
+// Issued by /api/widget/config after origin/domain checks so /api/widget/placement
+// cannot be spammed by arbitrary callers.
+export interface WidgetPlacementPayload {
+  v: 1;
+  tenantId: string;
+  origin: string;
+  exp: number;
+}
+
+function placementKey(): Buffer {
+  const raw = process.env.WIDGET_SIGNING_KEY || process.env.SECRETS_ENCRYPTION_KEY || process.env.JWT_SECRET || "";
+  const base = raw
+    ? createHash("sha256").update(`${raw}:widget-session`).digest()
+    : createHash("sha256").update("insecure-dev-widget-key").digest();
+  return createHash("sha256").update(base).update("placement").digest();
+}
+
+export function signWidgetPlacementToken(payload: WidgetPlacementPayload): string {
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = createHmac("sha256", placementKey()).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+export function verifyWidgetPlacementToken(token: string): WidgetPlacementPayload | null {
+  if (!token || typeof token !== "string" || token.length > 2000) return null;
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  const expected = createHmac("sha256", placementKey()).update(body).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as WidgetPlacementPayload;
+    if (payload.v !== 1 || !payload.tenantId || !payload.exp || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}

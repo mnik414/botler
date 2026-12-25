@@ -30,6 +30,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [domainsText, setDomainsText] = React.useState("");
   const [position, setPosition] = React.useState<"left" | "right">("left");
   const [launcherStyle, setLauncherStyle] = React.useState<LauncherStyle>("classic");
+  const [smartPlacementEnabled, setSmartPlacementEnabled] = React.useState(false);
+  const [smartPlacementMode, setSmartPlacementMode] = React.useState<"smooth" | "hide">("smooth");
   const [avatar, setAvatar] = React.useState<AvatarSettings>(() => defaultAvatarSettings());
   const [bubbleText, setBubbleText] = React.useState("گفتگو با منشی");
   const [logoUrl, setLogoUrl] = React.useState("");
@@ -51,6 +53,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setDomainsText((tenant.allowedDomains || []).join("\n"));
     setPosition(tenant.widgetSettings?.position === "right" ? "right" : "left");
     setLauncherStyle((tenant.widgetSettings?.launcherStyle as LauncherStyle) || "classic");
+    setSmartPlacementEnabled(!!tenant.widgetSettings?.smartPlacementEnabled);
+    setSmartPlacementMode(tenant.widgetSettings?.smartPlacementMode === "hide" ? "hide" : "smooth");
     setAvatar(tenant.widgetSettings?.avatar ? cloneAvatarSettings(tenant.widgetSettings.avatar) : defaultAvatarSettings());
     setBubbleText(tenant.widgetSettings?.bubbleText || "گفتگو با منشی");
     setLogoUrl(tenant.widgetSettings?.logoUrl || "");
@@ -77,6 +81,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     accentColor: safeAccent,
     position,
     launcherStyle,
+    smartPlacementEnabled,
+    smartPlacementMode,
     bubbleText,
     logoUrl,
     name: tenant.name,
@@ -102,7 +108,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           accentColor: safeAccent,
           allowedDomains: domainsText,
           widgetSettings: {
-            position, launcherStyle, avatar, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
+            position, launcherStyle, smartPlacementEnabled, smartPlacementMode, avatar, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
             assistantActionsEnabled, assistantAllowHtmlEdits, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
           },
         }),
@@ -202,6 +208,46 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
       >
         <div className="space-y-5">
           <LauncherStylePicker value={launcherStyle} onChange={setLauncherStyle} />
+          <div className="rounded-2xl border p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-medium flex items-center gap-1.5"><Sparkles className="size-4 text-primary" /> جای هوشمند دکمه با هوش مصنوعی</div>
+                <div className="text-[11px] leading-5 text-muted-foreground mt-1">
+                  پیش از نمایش دکمه در شروع هر صفحه و هر تغییر مسیر، چیدمان قابل‌مشاهده صفحه (نوارها، بنرها، دکمه‌ها و ویجت‌های شناور — بدون مقدار ورودی‌ها) برای هوش مصنوعی فرستاده می‌شود تا بهترین گوشه را انتخاب کند. نتیجه بر اساس ساختار HTML ذخیره می‌شود و برای همان صفحه دوباره هزینه هوش مصنوعی نمی‌شود. اگر ارائه‌دهنده هوش مصنوعی در دسترس نباشد، یک انتخاب هوشمند جایگزین بدون توقف ویجت انجام می‌شود.
+                </div>
+              </div>
+              <Switch checked={smartPlacementEnabled} onCheckedChange={setSmartPlacementEnabled} aria-label="فعال‌سازی جای هوشمند دکمه" />
+            </div>
+            {smartPlacementEnabled && (
+              <div className="space-y-2 pt-2 border-t">
+                <div className="text-xs font-medium">وقتی صفحه عوض می‌شود و دکمه باید جابه‌جا شود:</div>
+                <div className="grid sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label="نحوه جابه‌جایی دکمه">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={smartPlacementMode === "smooth"}
+                    data-smart-placement-mode="smooth"
+                    onClick={() => setSmartPlacementMode("smooth")}
+                    className={`text-right rounded-xl border p-3 transition ${smartPlacementMode === "smooth" ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "hover:border-primary/40 hover:bg-muted/30"}`}
+                  >
+                    <span className="block text-xs font-semibold">انتقال نرم</span>
+                    <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">دکمه در گوشه قبلی می‌ماند تا جای جدید مشخص شود، سپس نرم به گوشه تازه می‌رود.</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={smartPlacementMode === "hide"}
+                    data-smart-placement-mode="hide"
+                    onClick={() => setSmartPlacementMode("hide")}
+                    className={`text-right rounded-xl border p-3 transition ${smartPlacementMode === "hide" ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "hover:border-primary/40 hover:bg-muted/30"}`}
+                  >
+                    <span className="block text-xs font-semibold">پنهان شدن و نمایش دوباره</span>
+                    <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">دکمه در شروع تغییر مسیر فوراً پنهان می‌شود و بعد از تعیین جای جدید، در گوشه تازه ظاهر می‌شود.</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           {launcherStyle === "mascot" ? (
             <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5">
               <AvatarSettingsPanel avatar={avatar} onChange={setAvatar} />

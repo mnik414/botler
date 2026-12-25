@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { handleRouteError } from "@/lib/http";
 import { verifyWidgetToken, verifyWidgetVisitorToken } from "@/lib/crypto";
+import { WIDGET_VISITOR_COOKIE, readCookie } from "@/lib/widget-cookie";
 
 const MAX_CONVERSATIONS = 30;
 
@@ -38,8 +39,14 @@ export async function GET(req: Request) {
       );
     }
 
-    const visitor = verifyWidgetVisitorToken(visitorToken);
-    if (!visitor || visitor.tenantId !== tenantId) {
+    // Prefer the explicit visitor token, but accept the HttpOnly visitor cookie
+    // so the list still loads after localStorage is cleared or unavailable.
+    const queryVisitor = verifyWidgetVisitorToken(visitorToken);
+    const cookieVisitor = verifyWidgetVisitorToken(readCookie(req, WIDGET_VISITOR_COOKIE));
+    const visitor = queryVisitor && queryVisitor.tenantId === tenantId
+      ? queryVisitor
+      : cookieVisitor && cookieVisitor.tenantId === tenantId ? cookieVisitor : null;
+    if (!visitor) {
       return NextResponse.json(
         { error: "شناسه بازدیدکننده نامعتبر است", code: "VISITOR_TOKEN_INVALID" },
         { status: 401 }

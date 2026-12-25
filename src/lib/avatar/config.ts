@@ -22,6 +22,9 @@ export type AvatarRoam = (typeof AVATAR_ROAM_IDS)[number];
 export const AVATAR_IDLE_IDS = ["off", "subtle", "lively"] as const;
 export type AvatarIdle = (typeof AVATAR_IDLE_IDS)[number];
 
+export const AVATAR_CORNER_IDS = ["bottom-left", "bottom-right", "top-left", "top-right"] as const;
+export type AvatarCorner = (typeof AVATAR_CORNER_IDS)[number];
+
 export const AVATAR_SIZE_IDS = ["sm", "md", "lg"] as const;
 export type AvatarSize = (typeof AVATAR_SIZE_IDS)[number];
 
