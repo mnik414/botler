@@ -449,6 +449,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   let raf = 0;
   let resizeObs: ResizeObserver | null = null;
   let cleanupFns: Array<() => void> = [];
+  let bottomAnchor = false;
 
   const floor = () => Math.max(bottomInset, bounds.h - size - bottomInset);
   function clampDock(p: { x: number; y: number }) {
@@ -474,6 +475,55 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (dockPoint) return clampDock(dockPoint);
     return cornerHome();
   };
+  function isBottomDockTarget() {
+    if (!isFixed || isPortrait) return false;
+    if (perchPoint) return true;
+    if (dockPoint) return false;
+    return !dockTop;
+  }
+  function computeBottomOffset() {
+    if (!perchPoint && !dockPoint) return bottomInset;
+    const hsp = homeSpot();
+    return Math.max(0, Math.round(bounds.h - (hsp.y + size)));
+  }
+  function syncPhysicalPos() {
+    if (!bottomAnchor || !anchor) return;
+    try {
+      const r = anchor.getBoundingClientRect();
+      const p = toLocal(r.left, r.top);
+      pos.x = p.x;
+      pos.y = p.y;
+    } catch { /* ignore */ }
+  }
+  // Bottom-docked FABs use native `position: fixed; bottom` so mobile browser
+  // toolbars (URL bar / bottom nav hiding on scroll) move the FAB with the
+  // visible page border instead of leaving a gap or chasing resize events.
+  function activateBottomAnchor() {
+    if (!isFixed || isPortrait || !anchor || bottomAnchor) return;
+    const off = computeBottomOffset();
+    bottomAnchor = true;
+    anchor.style.top = "auto";
+    anchor.style.bottom = `calc(${off}px + env(safe-area-inset-bottom,0px))`;
+    if (ground) {
+      ground.style.top = "auto";
+      ground.style.bottom = `calc(${Math.max(0, off - 3)}px + env(safe-area-inset-bottom,0px))`;
+    }
+    syncPhysicalPos();
+  }
+  function releaseBottomAnchor() {
+    if (!bottomAnchor) return;
+    syncPhysicalPos();
+    bottomAnchor = false;
+    if (anchor) {
+      anchor.style.bottom = "auto";
+      anchor.style.top = "0";
+      anchor.style.transform = `translate3d(${pos.x.toFixed(2)}px,${pos.y.toFixed(2)}px,0)`;
+    }
+    if (ground) {
+      ground.style.bottom = "auto";
+      ground.style.top = "0";
+    }
+  }
   const ease = (dt: number, k: number) => 1 - Math.exp(-dt * k);
   const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -519,11 +569,6 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   }
 
   // ── geometry / layout ──────────────────────────────────────────────────
-  // Android/iOS URL bars grow and shrink the visual viewport while scrolling.
-  // Fixed FABs must not chase that transient height, or they flicker between
-  // two positions. Freeze the bottom anchor on height-only mobile deltas;
-  // real resizes/orientation changes still update it.
-  let stableViewport = { w: 0, h: 0 };
   function readBounds(): boolean {
     if (isPortrait) return false;
     const oldW = bounds.w;
@@ -531,15 +576,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (isFixed) {
       const rawW = window.innerWidth || doc.documentElement.clientWidth || 0;
       const rawH = window.innerHeight || doc.documentElement.clientHeight || 0;
-      const mobileLike = typeof navigator !== "undefined" && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") || (navigator.maxTouchPoints || 0) > 0);
-      if (!stableViewport.w || !stableViewport.h) stableViewport = { w: rawW, h: rawH };
-      else {
-        const widthChanged = rawW !== stableViewport.w;
-        const heightDelta = Math.abs(rawH - stableViewport.h);
-        const toolbarOnly = mobileLike && !widthChanged && heightDelta > 0 && heightDelta <= 180;
-        if (!toolbarOnly) stableViewport = { w: rawW, h: rawH };
-      }
-      bounds = { w: stableViewport.w, h: stableViewport.h };
+      bounds = { w: rawW, h: rawH };
     } else {
       const el = host as HTMLElement;
       bounds = { w: el.clientWidth || 0, h: el.clientHeight || 0 };
@@ -672,6 +709,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   }
   function hopTo(x: number, y: number, h = 70, dur = 0.5, sp = 0): Promise<boolean> {
     if (isPortrait || destroyed) return Promise.resolve(false);
+    releaseBottomAnchor();
     if (hop) cancelHop();
     return new Promise((resolve) => {
       mode2 = "hop";
@@ -733,9 +771,11 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     stopIdleActions();
     focusTarget = null;
     busyAction = false;
+    releaseBottomAnchor();
     if (anchor) anchor.classList.remove("bav-busy");
   }
   function homeNow() {
+    releaseBottomAnchor();
     const hsp = homeSpot();
     pos.x = hsp.x;
     pos.y = hsp.y;
@@ -750,6 +790,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (!canDrag || isPortrait || destroyed || (isOpen && !!perchPoint)) return;
     wake(true);
     interrupt();
+    releaseBottomAnchor();
     clearTimer(homeTimer);
     const p = toLocal(clientX, clientY);
     dragOffset = { x: p.x - pos.x, y: p.y - pos.y };
@@ -1363,7 +1404,11 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     const s = clamp(sq + breath, -0.35, 0.4);
 
     if (!isPortrait) {
-      anchor.style.transform = `translate3d(${pos.x.toFixed(2)}px,${pos.y.toFixed(2)}px,0)`;
+      const shouldAnchor = isFixed && mode2 === "rest" && spot === "home" && !drag && !busyAction && !hop;
+      if (shouldAnchor && !bottomAnchor && isBottomDockTarget()) activateBottomAnchor();
+      else if (bottomAnchor && !shouldAnchor) releaseBottomAnchor();
+      if (bottomAnchor) anchor.style.transform = `translate3d(${pos.x.toFixed(2)}px,0,0)`;
+      else anchor.style.transform = `translate3d(${pos.x.toFixed(2)}px,${pos.y.toFixed(2)}px,0)`;
     }
     const rig = anchor.querySelector(".bav-rig") as HTMLElement | null;
     if (rig) rig.style.transform = `translateY(${off.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg) scale(${(1 + s * 0.75).toFixed(3)},${(1 - s).toFixed(3)})`;
@@ -1380,7 +1425,9 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
 
     if (!isPortrait && ground) {
       const h = clamp((floor() - pos.y - off) / 260, 0, 1);
-      ground.style.transform = `translate3d(${pos.x.toFixed(2)}px,${bounds.h - 13}px,0) scale(${(1 - h * 0.5).toFixed(3)})`;
+      ground.style.transform = bottomAnchor
+        ? `translate3d(${pos.x.toFixed(2)}px,0,0) scale(${(1 - h * 0.5).toFixed(3)})`
+        : `translate3d(${pos.x.toFixed(2)}px,${bounds.h - 13}px,0) scale(${(1 - h * 0.5).toFixed(3)})`;
       const hovering = !!(dockPoint && !perchPoint && homeSpot().y < floor() - 48);
       ground.style.opacity = perchPoint || dockTop || hovering || (isFixed && hidden) || pos.y > floor() + 8 ? "0" : String(clamp(1 - h * 0.8, 0, 1));
     }
@@ -1415,7 +1462,15 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       return;
     }
     if (old.w === 0 || old.h === 0) { syncSide(); homeNow(); return; }
-    if (!changed) return;
+    if (!changed) {
+      if (bottomAnchor) syncPhysicalPos();
+      return;
+    }
+    const deltaH = bounds.h - old.h;
+    if (bottomAnchor) {
+      if (perchPoint && deltaH) perchPoint = clampDock({ x: perchPoint.x, y: perchPoint.y + deltaH });
+      releaseBottomAnchor();
+    }
     syncSide();
     if (mode2 === "rest" && spot === "home") homeNow();
     else {
@@ -1448,6 +1503,15 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (isFixed) {
       window.addEventListener("resize", onResize);
       cleanupFns.push(() => window.removeEventListener("resize", onResize));
+      const vv = (window as any).visualViewport;
+      if (vv && typeof vv.addEventListener === "function") {
+        const onVisualResize = () => {
+          if (destroyed) return;
+          if (bottomAnchor) syncPhysicalPos();
+        };
+        vv.addEventListener("resize", onVisualResize);
+        cleanupFns.push(() => vv.removeEventListener("resize", onVisualResize));
+      }
     } else if (typeof ResizeObserver !== "undefined") {
       const hostEl = host as HTMLElement;
       resizeObs = new ResizeObserver(() => updateBounds(false));

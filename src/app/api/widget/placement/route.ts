@@ -11,6 +11,7 @@ import {
   defaultCornerForSide,
   heuristicPlacement,
   parsePlacementValue,
+  preferredPlacementSide,
   placementCacheMaxAge,
   placementFingerprint,
   sanitizePlacementLayout,
@@ -92,7 +93,8 @@ export async function POST(req: Request) {
     const settings = parseWidgetSettings(tenant.widgetSettingsJson);
     const layout = sanitizePlacementLayout(body.layout);
     const fingerprint = placementFingerprint(layout);
-    const preferred = defaultCornerForSide(settings.position);
+    const preferredSide = preferredPlacementSide(settings.position, settings.positionExplicit === true, layout.viewport.w);
+    const preferred = defaultCornerForSide(preferredSide);
     const path = typeof body.path === "string" ? body.path.slice(0, 200) : "";
     const title = typeof body.title === "string" ? body.title.slice(0, 120) : "";
 
@@ -136,6 +138,7 @@ export async function POST(req: Request) {
       agent: tenant.agent,
       layout,
       preferred,
+      preferredSide,
       path,
       title,
     });

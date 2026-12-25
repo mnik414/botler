@@ -27,7 +27,6 @@ import {
 import { captureDomSnapshot, executeDomActionPlan } from "@/lib/widget-dom";
 import { toSpeechText, normalizeSpeechLang } from "@/lib/speech-transcript";
 import { useBrowserDictation } from "@/components/widget/use-widget-dictation";
-import { AvatarPortrait } from "@/components/widget/avatar-portrait";
 import type { AvatarActionId, AvatarMood, AvatarSettings, LauncherStyle } from "@/lib/avatar/config";
 import { mountAvatar, type AvatarController } from "@/lib/avatar/engine";
 
@@ -273,7 +272,6 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const [assistantNotice, setAssistantNotice] = useState<AssistantNoticeState | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmationState | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [avatarMood, setAvatarMood] = useState<AvatarMood | undefined>(undefined);
   const [busyLabel, setBusyLabel] = useState("");
   const [inIframe, setInIframe] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -346,7 +344,6 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   // avatar FAB on the same page (Botler's own site / previews).
   const emitAvatarCue = useCallback((cue: AvatarCue) => {
     if (typeof window === "undefined") return;
-    if (cue.mood) setAvatarMood(cue.mood);
     try {
       if (window.parent !== window) window.parent.postMessage({ type: "assistant:avatar-cue", cue }, "*");
     } catch {}
@@ -2011,27 +2008,27 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       {/* Header */}
       <div className="px-4 py-3 flex items-center justify-between text-white shrink-0" style={{ background: `linear-gradient(135deg, ${solidAccent}, ${accent})` }}>
         <div className="flex items-center gap-3 min-w-0">
-          <div className="relative shrink-0">
-            {settings?.launcherStyle === "mascot" && settings?.avatar ? (
-              <div className="size-10 rounded-full border-2 border-white/30 bg-white/20 flex items-center justify-center overflow-hidden">
-                <AvatarPortrait
-                  avatar={settings.avatar}
-                  size={36}
-                  mood={avatarMood}
-                  phase={hfPhase === "transcribing" ? "thinking" : hfPhase}
-                />
+          {settings?.launcherStyle === "mascot" ? (
+            logoSrc ? (
+              <div className="relative shrink-0">
+                <Avatar className="size-10 border-2 border-white/30">
+                  <img src={logoSrc} alt="" className="size-full object-cover" />
+                </Avatar>
+                <span className="absolute -bottom-0.5 -left-0.5 size-3.5 rounded-full bg-emerald-400 border-2 border-white" />
               </div>
-            ) : (
+            ) : null
+          ) : (
+            <div className="relative shrink-0">
               <Avatar className="size-10 border-2 border-white/30">
-                {settings?.logoUrl || session?.tenant?.logoUrl ? (
-                  <img src={settings?.logoUrl || session?.tenant?.logoUrl} alt="" className="size-full object-cover" />
+                {logoSrc ? (
+                  <img src={logoSrc} alt="" className="size-full object-cover" />
                 ) : (
                   <AvatarFallback className="bg-white/20 text-white"><Sparkles className="size-5" /></AvatarFallback>
                 )}
               </Avatar>
-            )}
-            <span className="absolute -bottom-0.5 -left-0.5 size-3.5 rounded-full bg-emerald-400 border-2 border-white" />
-          </div>
+              <span className="absolute -bottom-0.5 -left-0.5 size-3.5 rounded-full bg-emerald-400 border-2 border-white" />
+            </div>
+          )}
           <div className="min-w-0">
             <div className="font-bold text-sm leading-tight truncate">{headerTitle}</div>
             <div className="text-[11px] text-white/85 flex items-center gap-1"><Wifi className="size-3" /> آنلاین · پاسخ خودکار</div>
@@ -2408,7 +2405,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           data-botler-widget="1"
           className="fixed bottom-5 left-5 z-50 w-[calc(100vw-2.5rem)] max-w-sm h-[min(600px,80dvh)] shadow-2xl"
           style={isMascotLauncher
-            ? { bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", height: `min(600px, calc(100dvh - ${Math.ceil(mascotPx * 0.89) + 28}px))` }
+            ? { bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", height: `min(600px, calc(100svh - ${Math.ceil(mascotPx * 0.89) + 28}px))` }
             : { paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         >
           {panel}

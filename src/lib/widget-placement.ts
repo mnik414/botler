@@ -33,6 +33,7 @@ export interface PlacementCandidateInfo {
   kind: "corner" | "edge" | "control" | "grid";
   placement: string;
   label: string;
+  side: "left" | "right";
   corner?: AvatarCorner;
   risk: number;
   clearance: number;
@@ -106,6 +107,14 @@ export function isValidCorner(v: unknown): v is AvatarCorner {
 
 export function defaultCornerForSide(position: "left" | "right"): AvatarCorner {
   return position === "right" ? "bottom-right" : "bottom-left";
+}
+
+// When no position is configured, prefer the right side on mobile (easier
+// right-handed reach). An explicit left/right setting always wins; this is a
+// preference for smart placement, not a hard constraint.
+export function preferredPlacementSide(position: "left" | "right", explicit: boolean, viewportWidth: number): "left" | "right" {
+  if (explicit) return position === "right" ? "right" : "left";
+  return viewportWidth <= 768 ? "right" : position === "right" ? "right" : "left";
 }
 
 export function placementPointString(x: number, y: number): string {
@@ -216,6 +225,7 @@ export function scorePlacementCorners(layout: PlacementLayout, preferred: Avatar
       kind: "corner" as const,
       placement: corner,
       label: `corner ${corner}`,
+      side: corner.endsWith("right") ? "right" as const : "left" as const,
       corner,
       risk: scored.risk,
       clearance: scored.clearance,
@@ -257,6 +267,7 @@ export function collectPlacementCandidates(layout: PlacementLayout, preferred: A
       kind,
       placement: corner || placementPointString(rx, ry),
       label,
+      side: rx + s / 2 >= vw / 2 ? "right" : "left",
       corner,
       risk: scored.risk,
       clearance: scored.clearance,
@@ -354,8 +365,9 @@ export interface PlacementAiResult {
 }
 
 const PLACEMENT_SYSTEM_PROMPT = `You choose the best position for a floating assistant button (FAB) on a webpage so it does not cover important UI.
-You receive a compact, sanitized layout outline: viewport size, FAB size, notable regions (fixed/sticky bars, bottom sheets, headers, nav, footers, cookie banners, floating widgets, dialogs) and interactive controls, with bounding boxes in viewport pixels. Candidate positions across the entire page are provided, each with an id, placement, label, x/y top-left, and overlap risk/clearance (lower risk = less overlap).
-You are NOT limited to screen corners. Prefer ANY position with the least overlap — for example mid-right just above a map/location button, beside a bottom sheet, etc. Avoid covering fixed/sticky UI, cookie banners, floating widgets, navigation bars, and primary action buttons. If the page is empty, keep the preferred corner.
+You receive a compact, sanitized layout outline: viewport size, FAB size, notable regions (fixed/sticky bars, bottom sheets, headers, nav, footers, cookie banners, floating widgets, dialogs) and interactive controls, with bounding boxes in viewport pixels. Candidate positions across the entire page are provided, each with an id, placement, label, side, x/y top-left, and overlap risk/clearance (lower risk = less overlap).
+You are NOT limited to screen corners. Prefer ANY position with the least overlap — for example mid-right just above a map/location button, beside a bottom sheet, etc. Avoid covering fixed/sticky UI, cookie banners, floating widgets, navigation bars, and primary action buttons.
+Horizontal preference: respect the requested preferredSide when overlap/clearance is comparable — use the configured left/right position if set, otherwise prefer the right side on mobile (easier right-handed reach). This is a preference, never a hard constraint: if the preferred side is blocked or clearly worse, choose the better side instead. If the page is empty, keep the preferred corner.
 Reply with ONLY a valid JSON object, no markdown:
 - choose a candidate: {"candidate":"c12","reason":"one short sentence"}
 - or choose raw coordinates (top-left of FAB): {"x":1130,"y":320,"reason":"one short sentence"}
@@ -426,10 +438,12 @@ export async function choosePlacementWithAi(input: {
   agent?: PlacementAiAgent | null;
   layout: PlacementLayout;
   preferred: AvatarCorner;
+  preferredSide?: "left" | "right";
   path?: string;
   title?: string;
 }): Promise<PlacementAiResult | null> {
   const { tenantId, agent, layout, preferred } = input;
+  const preferredSide = input.preferredSide || (preferred.endsWith("right") ? "right" : "left");
   const chain = await resolveProviderChain(tenantId, agent?.aiProviderId, agent?.modelOverride).catch(() => []);
   if (!chain.length) return null;
 
@@ -438,12 +452,13 @@ export async function choosePlacementWithAi(input: {
   const compactControls = layout.controls.slice(0, 32).map((c) => `${c.kind}${c.label ? ` "${c.label}"` : ""} @${c.x},${c.y} ${c.w}x${c.h}`);
   const payload = {
     preferredCorner: preferred,
+    preferredSide,
     path: cleanText(input.path, 180),
     title: cleanText(input.title, 100),
     viewport: layout.viewport,
     fabSize: layout.fabSize,
     candidates: candidates.map((c) => ({
-      id: c.id, placement: c.placement, kind: c.kind, label: c.label,
+      id: c.id, placement: c.placement, kind: c.kind, label: c.label, side: c.side,
       x: c.box.x, y: c.box.y, risk: c.risk, clearance: c.clearance, overlaps: c.overlaps,
     })),
     regions: compactRegions,

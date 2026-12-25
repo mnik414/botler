@@ -11,6 +11,7 @@ import {
 
 export interface WidgetSettings {
   position: "left" | "right";
+  positionExplicit: boolean;
   launcherStyle: LauncherStyle;
   // AI-selected per-page FAB placement (opt-in; falls back to `position` when off).
   smartPlacementEnabled: boolean;
@@ -36,6 +37,7 @@ export interface WidgetSettings {
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   position: "left",
+  positionExplicit: false,
   launcherStyle: "classic",
   smartPlacementEnabled: false,
   smartPlacementMode: "smooth",
@@ -68,7 +70,7 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
   const obj = safeJson<any>(raw, {});
   const out: WidgetSettings = { ...DEFAULT_WIDGET_SETTINGS, avatar: cloneAvatarSettings(DEFAULT_WIDGET_SETTINGS.avatar) };
   if (obj && typeof obj === "object") {
-    if (obj.position === "left" || obj.position === "right") out.position = obj.position;
+    if (obj.position === "left" || obj.position === "right") { out.position = obj.position; out.positionExplicit = true; }
     if ((LAUNCHER_STYLES as readonly string[]).includes(obj.launcherStyle)) out.launcherStyle = obj.launcherStyle as LauncherStyle;
     if (typeof obj.smartPlacementEnabled === "boolean") out.smartPlacementEnabled = obj.smartPlacementEnabled;
     if (obj.smartPlacementMode === "smooth" || obj.smartPlacementMode === "hide") out.smartPlacementMode = obj.smartPlacementMode;
@@ -98,7 +100,7 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
   const cur = parseWidgetSettings(raw);
   if (!patch || typeof patch !== "object") return cur;
   const next: any = { ...cur, avatar: cloneAvatarSettings(cur.avatar) };
-  if (patch.position === "left" || patch.position === "right") next.position = patch.position;
+  if (patch.position === "left" || patch.position === "right") { next.position = patch.position; next.positionExplicit = true; }
   if ((LAUNCHER_STYLES as readonly string[]).includes(patch.launcherStyle)) next.launcherStyle = patch.launcherStyle;
   if (typeof patch.smartPlacementEnabled === "boolean") next.smartPlacementEnabled = patch.smartPlacementEnabled;
   if (patch.smartPlacementMode === "smooth" || patch.smartPlacementMode === "hide") next.smartPlacementMode = patch.smartPlacementMode;

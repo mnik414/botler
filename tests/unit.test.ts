@@ -36,7 +36,7 @@ import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarPrese
 import { detectAvatarPlayIntent } from "../src/lib/avatar-intent";
 import { buildCharacterSvg } from "../src/lib/avatar/characters";
 import { AVATAR_FILE } from "../src/lib/avatar/asset";
-import { sanitizePlacementLayout, placementFingerprint, heuristicPlacement, parsePlacementReply, scorePlacementCorners, collectPlacementCandidates, parsePlacementValue } from "../src/lib/widget-placement";
+import { sanitizePlacementLayout, placementFingerprint, heuristicPlacement, parsePlacementReply, scorePlacementCorners, collectPlacementCandidates, parsePlacementValue, preferredPlacementSide } from "../src/lib/widget-placement";
 import { signWidgetPlacementToken, verifyWidgetPlacementToken } from "../src/lib/crypto";
 import { readCookie, widgetVisitorCookie, WIDGET_VISITOR_COOKIE } from "../src/lib/widget-cookie";
 import fs from "node:fs";
@@ -465,6 +465,7 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
 
 test("launcher style and avatar settings are normalized, merged and backward compatible", () => {
   const legacy = parseWidgetSettings("{}");
+  assert.equal(legacy.positionExplicit, false);
   assert.equal(legacy.launcherStyle, "classic");
   assert.equal(legacy.smartPlacementEnabled, false);
   assert.equal(legacy.smartPlacementMode, "smooth");
@@ -483,6 +484,11 @@ test("launcher style and avatar settings are normalized, merged and backward com
     },
   }));
   assert.equal(parsed.launcherStyle, "mascot");
+  assert.equal(parsed.positionExplicit, false);
+  assert.equal(parseWidgetSettings(JSON.stringify({ position: "right" })).positionExplicit, true);
+  assert.equal(parseWidgetSettings(JSON.stringify({ position: "right" })).position, "right");
+  assert.equal(mergeWidgetSettings("{}", { position: "left" }).positionExplicit, true);
+  assert.equal(mergeWidgetSettings("{}", { bubbleText: "hi" }).positionExplicit, false);
   assert.equal(parsed.smartPlacementEnabled, true);
   assert.equal(parsed.smartPlacementMode, "hide");
   assert.equal(parsed.avatar.character, "bolt");
@@ -642,6 +648,21 @@ test("smart placement supports free points anywhere and control-adjacent candida
   const fallback = heuristicPlacement(layout, "bottom-left");
   assert.ok(AVATAR_CORNER_IDS.includes(fallback.placement as any));
   assert.equal(fallback.placement, "top-left");
+});
+
+test("smart placement prefers configured side, or right on mobile when unset", () => {
+  assert.equal(preferredPlacementSide("left", true, 390), "left");
+  assert.equal(preferredPlacementSide("right", true, 390), "right");
+  assert.equal(preferredPlacementSide("left", true, 1280), "left");
+  assert.equal(preferredPlacementSide("left", false, 390), "right", "unset mobile position prefers right for reach");
+  assert.equal(preferredPlacementSide("right", false, 390), "right");
+  assert.equal(preferredPlacementSide("left", false, 1280), "left");
+  const layout = sanitizePlacementLayout({ viewport: { w: 390, h: 800 }, fabSize: 92 });
+  const rightCorner = heuristicPlacement(layout, "bottom-right");
+  assert.equal(rightCorner.placement, "bottom-right");
+  const mobileCandidates = collectPlacementCandidates(layout, "bottom-right");
+  assert.ok(mobileCandidates.every((c) => c.side === "left" || c.side === "right"));
+  assert.ok(mobileCandidates.some((c) => c.side === "right"));
 });
 
 test("placement tickets and visitor cookies are signed and validated", () => {

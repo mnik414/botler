@@ -8,7 +8,7 @@
   var teardownFns = [];
   var placementHistoryCleanup = null;
   var state = {
-    tenantId: null, accentColor: "#10b981", position: "left", launcherStyle: "classic", bubbleText: "", logoUrl: "",
+    tenantId: null, accentColor: "#10b981", position: "left", positionExplicit: false, launcherStyle: "classic", bubbleText: "", logoUrl: "",
     loaded: false, destroyed: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
     base: "", waitingForBody: false, pendingOpen: false, pageContext: false,
     policy: null, widgetReady: false, pendingPtt: null, pendingPttTimer: null, pttPointer: null,
@@ -33,7 +33,7 @@
   var AVATAR_ACTIONS = { dance: 1, jump: 1, spin: 1, wave: 1, sing: 1, walk: 1, hide: 1, cookie: 1, nap: 1 };
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-bcb7bf6b64.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-85c85a8b8b.js";
   function defaultAvatarConfig() {
     return { character: "pip", palette: "lavender", customColor: "#b7a4ff", size: "md", preset: "playful", interactions: { drag: true, poke: true, roam: "near", idle: "lively", idleChatter: true, nap: true, napAfterSec: 30, sound: true, volume: 45, aiActions: true, actions: ["dance", "jump", "spin", "wave", "sing", "walk", "hide", "cookie", "nap"] } };
   }
@@ -95,6 +95,13 @@
   var CORNERS = { "bottom-left": 1, "bottom-right": 1, "top-left": 1, "top-right": 1 };
   function isValidCorner(c) { return typeof c === "string" && CORNERS[c] === 1; }
   function baseCorner() { return state.position === "right" ? "bottom-right" : "bottom-left"; }
+  function smartPreferredSide() {
+    if (state.positionExplicit) return state.position === "right" ? "right" : "left";
+    var vp = detectStableViewport();
+    if (vp.w <= 768) return "right";
+    return state.position === "right" ? "right" : "left";
+  }
+  function smartBaseCorner() { return smartPreferredSide() === "right" ? "bottom-right" : "bottom-left"; }
   function detectStableViewport() {
     var vw = w.innerWidth || d.documentElement.clientWidth || 1024;
     var rawH = w.innerHeight || d.documentElement.clientHeight || 800;
@@ -188,9 +195,11 @@
     if (!state.panel || !state.open) return null;
     var pr = state.panel.getBoundingClientRect();
     if (!pr || pr.width < 10 || pr.height < 10) return null;
-    var vp = detectStableViewport(), ms = mascotSize();
-    var x = Math.max(4, Math.min(pr.left + 20, vp.w - ms - 4));
-    var y = Math.max(4, Math.min(pr.top - ms * 0.89, vp.h - ms - 4));
+    var vw = w.innerWidth || d.documentElement.clientWidth || 1024;
+    var vh = w.innerHeight || d.documentElement.clientHeight || 800;
+    var ms = mascotSize();
+    var x = Math.max(4, Math.min(pr.left + 20, vw - ms - 4));
+    var y = Math.max(4, Math.min(pr.top - ms * 0.89, vh - ms - 4));
     return { x: Math.round(x), y: Math.round(y) };
   }
   function greetOnce() {
@@ -487,7 +496,7 @@
     return { x: Math.max(m, Math.min(maxX, p.x)), y: Math.max(m, Math.min(maxY, p.y)), w: s, h: s };
   }
   function heuristicPlacement(layout) {
-    var order = cornerOrder(baseCorner());
+    var order = cornerOrder(smartBaseCorner());
     var best = order[0], bestRisk = Infinity;
     for (var i = 0; i < order.length; i++) {
       var box = cornerBox(order[i], layout);
@@ -682,6 +691,7 @@
     if (LAUNCHER_STYLES[cfg.launcherStyle] && cfg.launcherStyle !== state.launcherStyle) { state.launcherStyle = cfg.launcherStyle; changed = true; }
     if (typeof cfg.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(cfg.accentColor) && cfg.accentColor !== state.accentColor) { state.accentColor = cfg.accentColor; changed = true; }
     if ((cfg.position === "left" || cfg.position === "right") && cfg.position !== state.position) { state.position = cfg.position; changed = true; }
+    if (typeof cfg.positionExplicit === "boolean") state.positionExplicit = cfg.positionExplicit;
     if (typeof cfg.logoUrl === "string") { var lu = /^(https:\/\/|data:image\/)/.test(cfg.logoUrl) ? cfg.logoUrl.slice(0, 2000) : ""; if (lu !== state.logoUrl) { state.logoUrl = lu; changed = true; } }
     if (typeof cfg.bubbleText === "string") { var bt = cfg.bubbleText.slice(0, 80); if (bt !== state.bubbleText) { state.bubbleText = bt; changed = true; } }
     if (typeof cfg.language === "string") state.language = cfg.language.slice(0, 16) || "fa";
@@ -767,7 +777,7 @@
     else {
       syncLauncherLayout();
       if (state.avatar) state.avatar.resize();
-      if (state.open && state.avatar) {
+      if (significant && state.open && state.avatar) {
         var perch = computePerch();
         if (perch) state.avatar.setPerch(perch);
       }

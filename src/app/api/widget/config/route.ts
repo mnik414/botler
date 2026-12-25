@@ -96,6 +96,7 @@ export async function POST(req: Request) {
       bubbleText: settings.bubbleText || "گفتگو با منشی",
       logoUrl: safeLogo.slice(0, 2000),
       position: settings.position === "right" ? "right" : "left",
+      positionExplicit: settings.positionExplicit === true,
       language: tenant.language || "fa",
       avatar: settings.avatar,
       avatarAsset: AVATAR_FILE,
