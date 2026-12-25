@@ -1,7 +1,7 @@
-/*! Botler Widget Loader v3.1.0 — styles + animated mascot launcher + perch + anywhere placement, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.1.1 — styles + animated mascot launcher + perch + anywhere placement, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.1.0";
+  var VERSION = "3.1.1";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
@@ -33,7 +33,7 @@
   var AVATAR_ACTIONS = { dance: 1, jump: 1, spin: 1, wave: 1, sing: 1, walk: 1, hide: 1, cookie: 1, nap: 1 };
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-85c85a8b8b.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-4e5dcc095b.js";
   function defaultAvatarConfig() {
     return { character: "pip", palette: "lavender", customColor: "#b7a4ff", size: "md", preset: "playful", interactions: { drag: true, poke: true, roam: "near", idle: "lively", idleChatter: true, nap: true, napAfterSec: 30, sound: true, volume: 45, aiActions: true, actions: ["dance", "jump", "spin", "wave", "sing", "walk", "hide", "cookie", "nap"] } };
   }
@@ -971,9 +971,11 @@
         state.avatar.startDrag(p.x, p.y);
         state.avatar.moveDrag(ev.clientX, ev.clientY);
       }
+      p.lx = ev.clientX; p.ly = ev.clientY;
       return;
     }
     if (p.dragging) {
+      p.lx = ev.clientX; p.ly = ev.clientY;
       if (state.avatar) state.avatar.moveDrag(ev.clientX, ev.clientY);
       return;
     }
@@ -997,7 +999,10 @@
     if (!p || p.id !== ev.pointerId) return;
     setTimeout(function () { if (!state.pttPointer) state.suppressClick = false; }, 400);
     if (p.dragging) {
-      if (state.avatar) state.avatar.endDrag();
+      if (state.avatar) {
+        if (p.lx !== ev.clientX || p.ly !== ev.clientY) state.avatar.moveDrag(ev.clientX, ev.clientY);
+        state.avatar.endDrag();
+      }
       return;
     }
     if (p.holding) {

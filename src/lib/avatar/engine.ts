@@ -398,7 +398,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   let mode2: "rest" | "hop" | "drag" | "fly" = "rest";
   let spot: "home" | "free" = "home";
   let hop: { x0: number; y0: number; x: number; y: number; h: number; dur: number; p: number; sp: number; done: (ok: boolean) => void } | null = null;
-  let drag: { targetX: number; targetY: number; lx: number; ly: number; lt: number; vx: number; vy: number } | null = null;
+  let drag: { targetX: number; targetY: number; lx: number; ly: number; lt: number; vx: number; vy: number; dir: number; flips: number[] } | null = null;
   let act = 0;
   let busyAction = false;
   let isOpen = false;
@@ -794,7 +794,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     clearTimer(homeTimer);
     const p = toLocal(clientX, clientY);
     dragOffset = { x: p.x - pos.x, y: p.y - pos.y };
-    drag = { targetX: pos.x, targetY: pos.y, lx: p.x, ly: p.y, lt: nowMs(), vx: 0, vy: 0 };
+    drag = { targetX: pos.x, targetY: pos.y, lx: p.x, ly: p.y, lt: nowMs(), vx: 0, vy: 0, dir: 0, flips: [] };
     mode2 = "drag";
     spot = "free";
     spin = 0;
@@ -805,9 +805,25 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (!drag || !dragOffset) return;
     const p = toLocal(clientX, clientY);
     const now = nowMs();
+    const dx = p.x - drag.lx;
+    const dy = p.y - drag.ly;
     const dt = Math.max(0.004, (now - drag.lt) / 1000);
-    drag.vx += ((p.x - drag.lx) / dt - drag.vx) * 0.45;
-    drag.vy += ((p.y - drag.ly) / dt - drag.vy) * 0.45;
+    drag.vx += (dx / dt - drag.vx) * 0.45;
+    drag.vy += (dy / dt - drag.vy) * 0.45;
+    // Fast side-to-side shaking while holding the character makes it dizzy,
+    // matching the reference gesture: 6 direction flips within 1.1 seconds.
+    if (Math.abs(dx) > 3) {
+      const dir = dx > 0 ? 1 : -1;
+      if (dir !== drag.dir) {
+        if (drag.dir !== 0) drag.flips.push(now);
+        drag.dir = dir;
+        drag.flips = drag.flips.filter((ts) => now - ts < 1100);
+        if (drag.flips.length >= 6 && mood !== "dizzy") {
+          setMood("dizzy", 7000);
+          if (!reduced) puff("star", 5);
+        }
+      }
+    }
     drag.lx = p.x;
     drag.ly = p.y;
     drag.lt = now;
@@ -822,7 +838,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     dragOffset = null;
     anchor.classList.remove("bav-held");
     if (mode2 !== "drag") return;
-    if (nowMs() - d.lt > 120) { d.vx = 0; d.vy = 0; }
+    if (nowMs() - d.lt > 150) { d.vx = 0; d.vy = 0; }
     vel = { x: clamp(d.vx, -2600, 2600), y: clamp(d.vy, -2400, 2400) };
     mode2 = "fly";
     if (Math.hypot(vel.x, vel.y) > 750) {
@@ -1259,8 +1275,6 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       pos.x += (drag.targetX - pos.x) * e(24);
       pos.y += (drag.targetY - pos.y) * e(24);
       lean = clamp(((pos.x - px) / dt) * 0.025, -38, 38);
-      drag.vx *= Math.exp(-dt * 6);
-      drag.vy *= Math.exp(-dt * 6);
     } else if (mode2 === "fly") {
       vel.y += 2700 * dt;
       pos.x += vel.x * dt;
@@ -1394,9 +1408,9 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       off -= F.o * 3;
       dTilt += Math.sin(t * 4.2) * 2.5;
     }
-    if (mood === "dizzy" && !reduced) dTilt += Math.sin(t * 5) * 8;
     if (recording && !reduced) dTilt += Math.sin(t * 3.1) * 1.6;
     if (mode2 === "drag" || mode2 === "fly") dTilt = 0;
+    if (mood === "dizzy" && !reduced) dTilt += Math.sin(t * 5) * 8;
     tiltv += ((F.tilt + lean + dTilt - tilt) * 190 - tiltv * 17) * dt;
     tilt += tiltv * dt;
 
