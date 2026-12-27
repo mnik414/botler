@@ -920,16 +920,18 @@ test("13. business APIs: profile edit/domains/widget settings, analytics accurac
   const patch = await owner.patch(`/api/tenants/${tid}`, {
     name: "کافه آزمون ویرایش‌شده", description: "توضیح جدید", hours: "۹ تا ۲۳", social: { linkedin: "https://linkedin.com/company/test" },
     allowedDomains: ["cafe-test.example"], accentColor: "#123456",
-    widgetSettings: { position: "right", bubbleText: "سوال دارید؟", showSources: true, showConfidence: true, quickQuestions: ["منو؟", "ساعت کاری؟"] },
+    widgetSettings: { position: "right", launcherSize: 50, bubbleText: "سوال دارید؟", showSources: true, showConfidence: true, quickQuestions: ["منو؟", "ساعت کاری؟"] },
   });
   assert.equal(patch.status, 200, patch.text);
   assert.deepEqual(patch.json.allowedDomains, ["cafe-test.example"]);
   assert.equal(patch.json.widgetSettings.position, "right");
+  assert.equal(patch.json.widgetSettings.launcherSize, 50);
   // showSources/showConfidence opt-in applies in chat response
   const c = new TestClient(env.base, nextIp());
   const sess = await widgetSession(c, tid, { origin: "https://cafe-test.example" });
   assert.equal(sess.status, 200, sess.text);
   assert.equal(sess.json.widgetSettings.showSources, true);
+  assert.equal(sess.json.widgetSettings.launcherSize, 50);
   const r = await chat(c, tid, sess.json.token, "ساعات کاری کافه آزمون چیست؟");
   assert.equal(r.status, 200, r.text);
   assert.ok(Array.isArray(r.json.sources) && r.json.sources.length >= 1);

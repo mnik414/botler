@@ -28,7 +28,7 @@ import {
 import { captureDomSnapshot, executeDomActionPlan } from "@/lib/widget-dom";
 import { toSpeechText, normalizeSpeechLang } from "@/lib/speech-transcript";
 import { useBrowserDictation } from "@/components/widget/use-widget-dictation";
-import type { AvatarActionId, AvatarMood, AvatarSettings, LauncherStyle } from "@/lib/avatar/config";
+import { launcherMascotPx, normalizeLauncherSize, scaledLauncherPx, type AvatarActionId, type AvatarMood, type AvatarSettings, type LauncherStyle } from "@/lib/avatar/config";
 import { mountAvatar, type AvatarController } from "@/lib/avatar/engine";
 
 interface FloatingWidgetProps {
@@ -158,7 +158,7 @@ interface WidgetSessionInfo {
   tenant: { id: string; slug: string; name: string; accentColor: string; logoUrl?: string; language?: string };
   agent: { name: string; greetingMessage: string };
   widgetSettings: {
-    position: "left" | "right"; launcherStyle?: LauncherStyle; avatar?: AvatarSettings;
+    position: "left" | "right"; launcherStyle?: LauncherStyle; launcherSize?: number; avatar?: AvatarSettings;
     bubbleText: string; logoUrl: string; showSources: boolean; showConfidence: boolean;
     quickQuestions: string[]; greeting: string; accentColor: string; pageContextEnabled?: boolean;
     assistantActionsEnabled?: boolean; assistantAllowHtmlEdits?: boolean; assistantVoiceEnabled?: boolean;
@@ -1886,6 +1886,15 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     : "classic";
   const isMascotLauncher = !inIframe && launcherStyle === "mascot" && !!settings?.avatar;
   const logoSrc = settings?.logoUrl || session?.tenant?.logoUrl || "";
+  const launcherSize = normalizeLauncherSize(settings?.launcherSize);
+  const fabScale = launcherSize / 100;
+  const mascotPx = launcherMascotPx(settings?.avatar?.size, launcherSize);
+  const roundPx = scaledLauncherPx(56, launcherSize, 24);
+  const logoPx = roundPx;
+  const roundIconPx = scaledLauncherPx(20, launcherSize, 10);
+  const roundBigIconPx = scaledLauncherPx(28, launcherSize, 12);
+  const logoInnerPx = scaledLauncherPx(48, launcherSize, 20);
+  const logoBotPx = scaledLauncherPx(40, launcherSize, 16);
 
   // Direct (non-embedded) widget: mount the same avatar runtime used by the
   // host-page loader on Botler's own pages and previews.
@@ -1901,7 +1910,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       character: av.character,
       palette: av.palette,
       customColor: av.customColor,
-      size: av.size === "sm" ? 92 : av.size === "lg" ? 140 : 116,
+      size: mascotPx,
       position: "left",
       language: session?.tenant?.language || "fa",
       interactions: inter,
@@ -1922,13 +1931,11 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       try { ctrl.destroy(); } catch {}
       if (directAvatarRef.current === ctrl) directAvatarRef.current = null;
     };
-  }, [inIframe, isMascotLauncher, settings?.avatar, session?.tenant?.language]);
+  }, [inIframe, isMascotLauncher, settings?.avatar, session?.tenant?.language, mascotPx]);
 
   useEffect(() => {
     if (directAvatarRef.current) directAvatarRef.current.setPhase(hfPhase === "transcribing" ? "thinking" : hfPhase);
   }, [hfPhase]);
-
-  const mascotPx = settings?.avatar?.size === "sm" ? 92 : settings?.avatar?.size === "lg" ? 140 : 116;
 
   useEffect(() => {
     const ctrl = directAvatarRef.current;
@@ -2478,13 +2485,13 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onContextMenu={(e) => e.preventDefault()}
               onClick={onFabClick}
               aria-label={fabAriaLabel}
-              className="fixed bottom-5 left-5 z-50 flex size-14 touch-none select-none items-center justify-center rounded-full p-0 text-white shadow-2xl hover:scale-105 transition"
-              style={{ background: hfPhase === "recording" ? "#dc2626" : accent, marginBottom: "env(safe-area-inset-bottom, 0px)" }}
+              className="fixed bottom-5 left-5 z-50 flex touch-none select-none items-center justify-center rounded-full p-0 text-white shadow-2xl hover:scale-105 transition"
+              style={{ background: hfPhase === "recording" ? "#dc2626" : accent, marginBottom: "env(safe-area-inset-bottom, 0px)", width: roundPx, height: roundPx }}
             >
-              {hfPhase === "recording" ? <Mic className="size-5 animate-pulse" /> : hfPhase === "transcribing" || hfPhase === "thinking" ? <Loader2 className="size-5 animate-spin" /> : hfPhase === "speaking" ? <Volume2 className="size-5" /> : logoSrc ? (
-                <img src={logoSrc} alt="" className="size-14 rounded-full object-cover" />
+              {hfPhase === "recording" ? <Mic className="animate-pulse" style={{ width: roundIconPx, height: roundIconPx }} /> : hfPhase === "transcribing" || hfPhase === "thinking" ? <Loader2 className="animate-spin" style={{ width: roundIconPx, height: roundIconPx }} /> : hfPhase === "speaking" ? <Volume2 style={{ width: roundIconPx, height: roundIconPx }} /> : logoSrc ? (
+                <img src={logoSrc} alt="" className="rounded-full object-cover" style={{ width: roundPx, height: roundPx }} />
               ) : (
-                <MessageSquare className="size-5" />
+                <MessageSquare style={{ width: roundIconPx, height: roundIconPx }} />
               )}
             </button>
           ) : launcherStyle === "logo" ? (
@@ -2497,19 +2504,19 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onContextMenu={(e) => e.preventDefault()}
               onClick={onFabClick}
               aria-label={fabAriaLabel}
-              className="fixed bottom-5 left-5 z-50 flex size-14 touch-none select-none items-center justify-center rounded-2xl bg-transparent p-0 shadow-none hover:scale-105 transition"
-              style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }}
+              className="fixed bottom-5 left-5 z-50 flex touch-none select-none items-center justify-center rounded-2xl bg-transparent p-0 shadow-none hover:scale-105 transition"
+              style={{ marginBottom: "env(safe-area-inset-bottom, 0px)", width: logoPx, height: logoPx }}
             >
               {hfPhase === "recording" ? (
-                <span className="flex size-11 items-center justify-center rounded-full bg-red-600 text-white shadow-lg"><Mic className="size-5 animate-pulse" /></span>
+                <span className="flex items-center justify-center rounded-full bg-red-600 text-white shadow-lg" style={{ width: logoInnerPx, height: logoInnerPx }}><Mic className="animate-pulse" style={{ width: roundIconPx, height: roundIconPx }} /></span>
               ) : hfPhase === "transcribing" || hfPhase === "thinking" ? (
-                <Loader2 className="size-7 animate-spin text-primary" />
+                <Loader2 className="animate-spin text-primary" style={{ width: roundBigIconPx, height: roundBigIconPx }} />
               ) : hfPhase === "speaking" ? (
-                <Volume2 className="size-7 text-primary drop-shadow-lg" />
+                <Volume2 className="text-primary drop-shadow-lg" style={{ width: roundBigIconPx, height: roundBigIconPx }} />
               ) : logoSrc ? (
-                <img src={logoSrc} alt="" className="size-12 rounded-2xl object-contain drop-shadow-xl" />
+                <img src={logoSrc} alt="" className="rounded-2xl object-contain drop-shadow-xl" style={{ width: logoInnerPx, height: logoInnerPx }} />
               ) : (
-                <Bot className="size-10 text-foreground drop-shadow-xl" />
+                <Bot className="text-foreground drop-shadow-xl" style={{ width: logoBotPx, height: logoBotPx }} />
               )}
             </button>
           ) : (
@@ -2522,11 +2529,17 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onContextMenu={(e) => e.preventDefault()}
               onClick={onFabClick}
               aria-label={fabAriaLabel}
-              className="fixed bottom-5 left-5 z-50 flex touch-none select-none items-center gap-2 rounded-full text-white pl-4 pr-3 py-3 shadow-2xl hover:scale-105 transition"
-              style={{ background: hfPhase === "recording" ? "#dc2626" : accent, marginBottom: "env(safe-area-inset-bottom, 0px)" }}
+              className="fixed bottom-5 left-5 z-50 flex touch-none select-none items-center rounded-full text-white shadow-2xl hover:scale-105 transition"
+              style={{
+                background: hfPhase === "recording" ? "#dc2626" : accent,
+                marginBottom: "env(safe-area-inset-bottom, 0px)",
+                gap: Math.max(4, Math.round(8 * fabScale)),
+                padding: `${Math.max(6, Math.round(12 * fabScale))}px ${Math.max(8, Math.round(12 * fabScale))}px ${Math.max(6, Math.round(12 * fabScale))}px ${Math.max(10, Math.round(16 * fabScale))}px`,
+                fontSize: `${Math.max(10, Math.round(14 * fabScale))}px`,
+              }}
             >
-              {hfPhase === "recording" ? <Mic className="size-5 animate-pulse" /> : hfPhase === "transcribing" || hfPhase === "thinking" ? <Loader2 className="size-5 animate-spin" /> : hfPhase === "speaking" ? <Volume2 className="size-5" /> : <MessageSquare className="size-5" />}
-              <span className="text-sm font-medium">{isBotler ? "گفتگو با منشی باتلر" : "گفتگو با منشی"}</span>
+              {hfPhase === "recording" ? <Mic className="animate-pulse" style={{ width: roundIconPx, height: roundIconPx }} /> : hfPhase === "transcribing" || hfPhase === "thinking" ? <Loader2 className="animate-spin" style={{ width: roundIconPx, height: roundIconPx }} /> : hfPhase === "speaking" ? <Volume2 style={{ width: roundIconPx, height: roundIconPx }} /> : <MessageSquare style={{ width: roundIconPx, height: roundIconPx }} />}
+              <span className="font-medium">{isBotler ? "گفتگو با منشی باتلر" : "گفتگو با منشی"}</span>
             </button>
           )}
         </>

@@ -30,6 +30,30 @@ export type AvatarSize = (typeof AVATAR_SIZE_IDS)[number];
 
 export const AVATAR_SIZE_PX: Record<AvatarSize, number> = { sm: 92, md: 116, lg: 140 };
 
+// Universal FAB size multiplier (percent) applied to every launcher style:
+// classic pill, round button, fixed logo and mascot.
+export const LAUNCHER_SIZE_MIN = 50;
+export const LAUNCHER_SIZE_MAX = 150;
+export const LAUNCHER_SIZE_DEFAULT = 100;
+
+export function normalizeLauncherSize(value: unknown, fallback = LAUNCHER_SIZE_DEFAULT): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(LAUNCHER_SIZE_MIN, Math.min(LAUNCHER_SIZE_MAX, Math.round(n)));
+}
+
+export function launcherScale(value: unknown): number {
+  return normalizeLauncherSize(value) / 100;
+}
+
+export function scaledLauncherPx(base: number, value: unknown, min = 1): number {
+  return Math.max(min, Math.round(base * launcherScale(value)));
+}
+
+export function launcherMascotPx(size: AvatarSize | undefined, launcherSize: unknown, mobile = false): number {
+  return Math.max(48, scaledLauncherPx(avatarSizePx(size || "md", mobile), launcherSize));
+}
+
 export interface AvatarPaletteDef {
   id: string;
   label: string;

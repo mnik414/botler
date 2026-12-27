@@ -89,6 +89,7 @@ export async function POST(req: Request) {
     return withCors(NextResponse.json({
       tenantId: tenant.id,
       launcherStyle: settings.launcherStyle,
+      launcherSize: settings.launcherSize,
       accentColor: /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : "#10b981",
       smartPlacementEnabled,
       smartPlacementMode: settings.smartPlacementMode === "hide" ? "hide" : "smooth",

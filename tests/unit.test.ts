@@ -32,7 +32,7 @@ import { resolveAssistantPolicy } from "../src/lib/assistant-policy";
 import { buildSpeechSessionTranscript, collapseRepeatedSpeech, isSamsungAndroidBrowser, mergeSpeechBoundary, toSpeechText, normalizeSpeechLang } from "../src/lib/speech-transcript";
 import { buildWidgetSnippet, WIDGET_FILE, WIDGET_CONTENT_HASH } from "../src/lib/widget-snippet";
 import { parseWidgetSettings, mergeWidgetSettings } from "../src/lib/tenant-settings";
-import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings } from "../src/lib/avatar/config";
+import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings, normalizeLauncherSize, launcherMascotPx, scaledLauncherPx } from "../src/lib/avatar/config";
 import { detectAvatarPlayIntent } from "../src/lib/avatar-intent";
 import { buildCharacterSvg } from "../src/lib/avatar/characters";
 import { AVATAR_FILE } from "../src/lib/avatar/asset";
@@ -460,7 +460,7 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
   const loader = fs.readFileSync("public/widget.js", "utf8");
   const hashed = fs.readFileSync(`public/${WIDGET_FILE}`, "utf8");
   assert.equal(crypto.createHash("sha256").update(hashed).digest("hex").slice(0, 10), WIDGET_CONTENT_HASH, "hashed loader must be the minified build of public/widget.js");
-  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "smartPlacementEnabled", "b-place-wait", "corner-top", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch"]) {
+  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "launcherSize", "--b-scale", "smartPlacementEnabled", "b-place-wait", "corner-top", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch"]) {
     assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
   }
   assert.ok(!loader.includes("point:"), "smart placement must only allow the four corners");
@@ -478,6 +478,7 @@ test("launcher style and avatar settings are normalized, merged and backward com
   const legacy = parseWidgetSettings("{}");
   assert.equal(legacy.positionExplicit, false);
   assert.equal(legacy.launcherStyle, "classic");
+  assert.equal(legacy.launcherSize, 100);
   assert.equal(legacy.smartPlacementEnabled, false);
   assert.equal(legacy.smartPlacementMode, "smooth");
   assert.equal(legacy.avatar.character, "pip");
@@ -488,13 +489,23 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(parseWidgetSettings("{}").avatar.interactions.actions.filter((a) => a === "dance").length, 1);
 
   const parsed = parseWidgetSettings(JSON.stringify({
-    launcherStyle: "mascot", smartPlacementEnabled: true, smartPlacementMode: "hide",
+    launcherStyle: "mascot", launcherSize: 50, smartPlacementEnabled: true, smartPlacementMode: "hide",
     avatar: {
       character: "bolt", palette: "aqua", preset: "freedom", size: "lg", customColor: "#aBcDeF",
       interactions: { drag: false, roam: "near", volume: 999, napAfterSec: 2, actions: ["dance", "dance", "nope", "jump"] },
     },
   }));
   assert.equal(parsed.launcherStyle, "mascot");
+  assert.equal(parsed.launcherSize, 50);
+  assert.equal(parseWidgetSettings(JSON.stringify({ launcherSize: 500 })).launcherSize, 150);
+  assert.equal(parseWidgetSettings(JSON.stringify({ launcherSize: 1 })).launcherSize, 50);
+  assert.equal(parseWidgetSettings(JSON.stringify({ launcherSize: "75" })).launcherSize, 75);
+  assert.equal(mergeWidgetSettings("{}", { launcherSize: 50 }).launcherSize, 50);
+  assert.equal(mergeWidgetSettings(JSON.stringify({ launcherSize: 50 }), {}).launcherSize, 50);
+  assert.equal(normalizeLauncherSize(undefined), 100);
+  assert.equal(scaledLauncherPx(56, 50), 28);
+  assert.equal(launcherMascotPx("md", 50), 58);
+  assert.equal(launcherMascotPx("md", 50, true), 48);
   assert.equal(parsed.positionExplicit, false);
   assert.equal(parseWidgetSettings(JSON.stringify({ position: "right" })).positionExplicit, true);
   assert.equal(parseWidgetSettings(JSON.stringify({ position: "right" })).position, "right");

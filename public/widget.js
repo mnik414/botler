@@ -1,14 +1,14 @@
-/*! Botler Widget Loader v3.1.2 — styles + animated mascot launcher + perch + four-corner smart placement, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.1.3 — styles + animated mascot launcher + perch + four-corner smart placement + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.1.2";
+  var VERSION = "3.1.3";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
   var teardownFns = [];
   var placementHistoryCleanup = null;
   var state = {
-    tenantId: null, accentColor: "#10b981", position: "left", positionExplicit: false, positionFromInit: false, launcherStyle: "classic", bubbleText: "", logoUrl: "",
+    tenantId: null, accentColor: "#10b981", position: "left", positionExplicit: false, positionFromInit: false, launcherStyle: "classic", launcherSize: 100, bubbleText: "", logoUrl: "",
     loaded: false, destroyed: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
     base: "", waitingForBody: false, pendingOpen: false, pageContext: false,
     policy: null, widgetReady: false, pendingPtt: null, pendingPttTimer: null, pttPointer: null,
@@ -33,7 +33,14 @@
   var AVATAR_ACTIONS = { dance: 1, jump: 1, spin: 1, wave: 1, sing: 1, walk: 1, hide: 1, cookie: 1, nap: 1 };
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-4e5dcc095b.js";
+  var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-89980649b6.js";
+  function normalizeLauncherSize(v) {
+    var n = typeof v === "number" ? v : Number(v);
+    if (!isFinite(n)) return 100;
+    return Math.max(LAUNCHER_SIZE_MIN, Math.min(LAUNCHER_SIZE_MAX, Math.round(n)));
+  }
+  function launcherScale() { return normalizeLauncherSize(state.launcherSize) / 100; }
   function defaultAvatarConfig() {
     return { character: "pip", palette: "lavender", customColor: "#b7a4ff", size: "md", preset: "playful", interactions: { drag: true, poke: true, roam: "near", idle: "lively", idleChatter: true, nap: true, napAfterSec: 30, sound: true, volume: 45, aiActions: true, actions: ["dance", "jump", "spin", "wave", "sing", "walk", "hide", "cookie", "nap"] } };
   }
@@ -83,9 +90,13 @@
     var av = state.avatarConfig && typeof state.avatarConfig === "object" ? state.avatarConfig : {};
     var base = AVATAR_SIZES[av.size] || AVATAR_SIZES.md;
     var vw = w.innerWidth || d.documentElement.clientWidth || 1024;
-    return vw <= 600 ? Math.round(base * 0.82) : base;
+    var normalized = vw <= 600 ? Math.round(base * 0.82) : base;
+    return Math.max(48, Math.round(normalized * launcherScale()));
   }
-  function currentFabSize() { return state.launcherStyle === "mascot" ? mascotSize() : 56; }
+  function currentFabSize() {
+    if (state.launcherStyle === "mascot") return mascotSize();
+    return Math.max(24, Math.round(56 * launcherScale()));
+  }
   function defaultBubbleText() { return state.bubbleText || "گفتگو با منشی"; }
   function launcherLabel() {
     var base = defaultBubbleText();
@@ -208,6 +219,7 @@
     launcher.setAttribute("aria-label", launcherLabel());
     launcher.setAttribute("aria-expanded", state.open ? "true" : "false");
     launcher.style.setProperty("--b-accent", state.accentColor);
+    launcher.style.setProperty("--b-scale", String(launcherScale()));
     var logoSrc = safeLogoSrc();
     var icon = '<span class="icon" aria-hidden="true">' + BOTLER_MARK + '</span>';
     if (styleName === "mascot") {
@@ -681,6 +693,10 @@
     if (!cfg || typeof cfg !== "object") return;
     var changed = false;
     if (LAUNCHER_STYLES[cfg.launcherStyle] && cfg.launcherStyle !== state.launcherStyle) { state.launcherStyle = cfg.launcherStyle; changed = true; }
+    if (cfg.launcherSize !== undefined) {
+      var nextLauncherSize = normalizeLauncherSize(cfg.launcherSize);
+      if (nextLauncherSize !== state.launcherSize) { state.launcherSize = nextLauncherSize; changed = true; }
+    }
     if (typeof cfg.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(cfg.accentColor) && cfg.accentColor !== state.accentColor) { state.accentColor = cfg.accentColor; changed = true; }
     if (!state.positionFromInit) {
       if ((cfg.position === "left" || cfg.position === "right") && cfg.position !== state.position) { state.position = cfg.position; changed = true; }
@@ -814,26 +830,27 @@
     var style = d.createElement("style");
     style.textContent =
       ":host{all:initial}*{box-sizing:border-box;font-family:Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif}" +
-      ".launcher{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));z-index:2147482995;display:flex;align-items:center;gap:8px;border:0;cursor:pointer;border-radius:9999px;padding:10px 16px 10px 12px;min-height:48px;color:#fff;font-weight:600;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.25);pointer-events:auto;transition:transform .18s ease;background:var(--b-accent);touch-action:none;user-select:none;-webkit-user-select:none}" +
+      ".launcher{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));z-index:2147482995;display:flex;align-items:center;gap:calc(8px * var(--b-scale,1));border:0;cursor:pointer;border-radius:9999px;padding:calc(10px * var(--b-scale,1)) calc(16px * var(--b-scale,1)) calc(10px * var(--b-scale,1)) calc(12px * var(--b-scale,1));min-height:calc(48px * var(--b-scale,1));color:#fff;font-weight:600;font-size:calc(13px * var(--b-scale,1));box-shadow:0 10px 30px rgba(0,0,0,.25);pointer-events:auto;transition:transform .18s ease;background:var(--b-accent);touch-action:none;user-select:none;-webkit-user-select:none}" +
       ".launcher.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
       ".launcher.corner-top{bottom:auto;top:calc(18px + env(safe-area-inset-top,0px))}" +
       ".launcher.b-place-wait,.launcher.b-open-hidden{visibility:hidden!important;opacity:0!important;pointer-events:none!important}" +
-      ".launcher .icon{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:9999px;background:rgba(255,255,255,.18)}" +
-      ".launcher .logo{width:26px;height:26px;border-radius:9999px;object-fit:cover}" +
+      ".launcher .icon{display:flex;align-items:center;justify-content:center;width:calc(26px * var(--b-scale,1));height:calc(26px * var(--b-scale,1));border-radius:9999px;background:rgba(255,255,255,.18)}" +
+      ".launcher .icon svg{width:100%;height:100%}" +
+      ".launcher .logo{width:calc(26px * var(--b-scale,1));height:calc(26px * var(--b-scale,1));border-radius:9999px;object-fit:cover}" +
       ".launcher:hover{transform:scale(1.04)}" +
       ".launcher.recording{background:#dc2626}" +
       ".launcher.speaking{box-shadow:0 0 0 4px rgba(16,185,129,.28),0 10px 30px rgba(0,0,0,.25)}" +
-      ".launcher .txt{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
-      ".launcher.style-round{width:56px;height:56px;min-height:56px;padding:0;justify-content:center;gap:0;border-radius:9999px}" +
-      ".launcher.style-round .icon{width:34px;height:34px;background:transparent}" +
-      ".launcher.style-round .icon svg{width:24px;height:24px}" +
-      ".launcher.style-round .logo{width:56px;height:56px;border-radius:9999px;object-fit:cover;background:rgba(255,255,255,.22)}" +
+      ".launcher .txt{max-width:calc(150px * var(--b-scale,1));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+      ".launcher.style-round{width:calc(56px * var(--b-scale,1));height:calc(56px * var(--b-scale,1));min-height:calc(56px * var(--b-scale,1));padding:0;justify-content:center;gap:0;border-radius:9999px}" +
+      ".launcher.style-round .icon{width:calc(34px * var(--b-scale,1));height:calc(34px * var(--b-scale,1));background:transparent}" +
+      ".launcher.style-round .icon svg{width:calc(24px * var(--b-scale,1));height:calc(24px * var(--b-scale,1))}" +
+      ".launcher.style-round .logo{width:calc(56px * var(--b-scale,1));height:calc(56px * var(--b-scale,1));border-radius:9999px;object-fit:cover;background:rgba(255,255,255,.22)}" +
       ".launcher.style-round:hover{transform:translateY(-2px) scale(1.04)}" +
-      ".launcher.style-logo{width:56px;height:56px;min-height:56px;padding:0;justify-content:center;gap:0;background:transparent!important;box-shadow:none!important;color:#1f2937}" +
+      ".launcher.style-logo{width:calc(56px * var(--b-scale,1));height:calc(56px * var(--b-scale,1));min-height:calc(56px * var(--b-scale,1));padding:0;justify-content:center;gap:0;background:transparent!important;box-shadow:none!important;color:#1f2937}" +
       ".launcher.style-logo:hover{transform:translateY(-2px) scale(1.05)}" +
-      ".launcher.style-logo .logo{width:52px;height:52px;border-radius:14px;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(15,23,42,.22))}" +
-      ".launcher.style-logo .icon{width:48px;height:48px;border-radius:16px;background:#fff;color:#2a1b4a;border:1px solid rgba(42,27,74,.08);box-shadow:0 8px 24px rgba(42,27,74,.16)}" +
-      ".launcher.style-logo .icon svg{width:28px;height:28px}" +
+      ".launcher.style-logo .logo{width:calc(52px * var(--b-scale,1));height:calc(52px * var(--b-scale,1));border-radius:calc(14px * var(--b-scale,1));object-fit:contain;filter:drop-shadow(0 8px 18px rgba(15,23,42,.22))}" +
+      ".launcher.style-logo .icon{width:calc(48px * var(--b-scale,1));height:calc(48px * var(--b-scale,1));border-radius:calc(16px * var(--b-scale,1));background:#fff;color:#2a1b4a;border:1px solid rgba(42,27,74,.08);box-shadow:0 8px 24px rgba(42,27,74,.16)}" +
+      ".launcher.style-logo .icon svg{width:calc(28px * var(--b-scale,1));height:calc(28px * var(--b-scale,1))}" +
       ".launcher.style-logo.recording .icon,.launcher.style-logo.recording .logo{filter:drop-shadow(0 0 12px rgba(220,38,38,.85))}" +
       ".launcher.style-round .txt,.launcher.style-logo .txt,.launcher.mascot .txt{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}" +
       ".launcher.mascot{display:block;width:112px;height:112px;min-height:0;padding:0;border-radius:50%;background:transparent!important;box-shadow:none!important;overflow:visible;transition:none}" +
@@ -1994,6 +2011,7 @@
     if (opts.accentColor) state.accentColor = safeColor(opts.accentColor);
     if (opts.position === "left" || opts.position === "right") { state.position = opts.position; state.positionExplicit = true; state.positionFromInit = true; }
     if (LAUNCHER_STYLES[opts.launcherStyle]) state.launcherStyle = opts.launcherStyle;
+    if (opts.launcherSize !== undefined) state.launcherSize = normalizeLauncherSize(opts.launcherSize);
     if (typeof opts.smartPlacementEnabled === "boolean") state.smartEnabled = opts.smartPlacementEnabled;
     if (opts.smartPlacementMode === "smooth" || opts.smartPlacementMode === "hide") state.smartMode = opts.smartPlacementMode;
     if (typeof opts.bubbleText === "string") state.bubbleText = opts.bubbleText.slice(0, 80);

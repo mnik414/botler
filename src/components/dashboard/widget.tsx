@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
   Copy, Check, Globe, Palette, Loader2, ExternalLink, Smartphone, AlertCircle,
-  ShieldCheck, Code2, LayoutGrid, Clock, Save, Info, Sparkles,
+  ShieldCheck, Code2, LayoutGrid, Clock, Save, Info, Sparkles, SlidersHorizontal,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useApp } from "@/store/app-store";
@@ -19,7 +19,15 @@ import { buildWidgetSnippet, WIDGET_INTEGRATION_GUIDE, WIDGET_VERSION } from "@/
 import { toFa, timeAgo } from "@/lib/format";
 import { SectionCard, LoadingBlock, ErrorBlock, useAsync } from "./shared";
 import { AvatarSettingsPanel, LauncherStylePicker } from "./avatar-settings";
-import { cloneAvatarSettings, defaultAvatarSettings, type AvatarSettings, type LauncherStyle } from "@/lib/avatar/config";
+import {
+  cloneAvatarSettings,
+  defaultAvatarSettings,
+  LAUNCHER_SIZE_MAX,
+  LAUNCHER_SIZE_MIN,
+  normalizeLauncherSize,
+  type AvatarSettings,
+  type LauncherStyle,
+} from "@/lib/avatar/config";
 
 const ACCENT_PRESETS = ["#10b981", "#06b6d4", "#8b5cf6", "#f59e0b", "#ef4444", "#ec4899", "#0ea5e9", "#84cc16"];
 
@@ -30,6 +38,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [domainsText, setDomainsText] = React.useState("");
   const [position, setPosition] = React.useState<"left" | "right">("left");
   const [launcherStyle, setLauncherStyle] = React.useState<LauncherStyle>("classic");
+  const [launcherSize, setLauncherSize] = React.useState(100);
   const [smartPlacementEnabled, setSmartPlacementEnabled] = React.useState(false);
   const [smartPlacementMode, setSmartPlacementMode] = React.useState<"smooth" | "hide">("smooth");
   const [avatar, setAvatar] = React.useState<AvatarSettings>(() => defaultAvatarSettings());
@@ -53,6 +62,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setDomainsText((tenant.allowedDomains || []).join("\n"));
     setPosition(tenant.widgetSettings?.position === "right" ? "right" : "left");
     setLauncherStyle((tenant.widgetSettings?.launcherStyle as LauncherStyle) || "classic");
+    setLauncherSize(normalizeLauncherSize(tenant.widgetSettings?.launcherSize));
     setSmartPlacementEnabled(!!tenant.widgetSettings?.smartPlacementEnabled);
     setSmartPlacementMode(tenant.widgetSettings?.smartPlacementMode === "hide" ? "hide" : "smooth");
     setAvatar(tenant.widgetSettings?.avatar ? cloneAvatarSettings(tenant.widgetSettings.avatar) : defaultAvatarSettings());
@@ -108,7 +118,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           accentColor: safeAccent,
           allowedDomains: domainsText,
           widgetSettings: {
-            position, launcherStyle, smartPlacementEnabled, smartPlacementMode, avatar, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
+            position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, avatar, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
             assistantActionsEnabled, assistantAllowHtmlEdits, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
           },
         }),
@@ -211,6 +221,40 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           <div className="rounded-2xl border p-4 space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
+                <div className="text-sm font-medium flex items-center gap-1.5"><SlidersHorizontal className="size-4 text-primary" /> اندازه دکمه شناور</div>
+                <div className="text-[11px] leading-5 text-muted-foreground mt-1">
+                  روی همه استایل‌ها (قرص کلاسیک، دکمه گرد، لوگوی ثابت و کاراکتر) اعمال می‌شود. ۱۰۰٪ اندازه پیش‌فرض و ۵۰٪ نصف اندازه است.
+                </div>
+              </div>
+              <Badge variant="secondary" className="shrink-0 tabular-nums" dir="ltr">{toFa(launcherSize)}٪</Badge>
+            </div>
+            <input
+              type="range"
+              min={LAUNCHER_SIZE_MIN}
+              max={LAUNCHER_SIZE_MAX}
+              step={5}
+              value={launcherSize}
+              onChange={(e) => setLauncherSize(normalizeLauncherSize(e.target.value))}
+              aria-label="اندازه دکمه شناور"
+              data-launcher-size={launcherSize}
+              className="w-full accent-primary cursor-pointer"
+            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[50, 75, 100, 125, 150].map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  onClick={() => setLauncherSize(size)}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums ${launcherSize === size ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted/50"}`}
+                >
+                  {toFa(size)}٪{size === 50 ? " (نصف)" : ""}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="rounded-2xl border p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
                 <div className="text-sm font-medium flex items-center gap-1.5"><Sparkles className="size-4 text-primary" /> جای هوشمند دکمه با هوش مصنوعی</div>
                 <div className="text-[11px] leading-5 text-muted-foreground mt-1">
                   پیش از نمایش دکمه در شروع هر صفحه و هر تغییر مسیر، فقط عناصر ثابت و غیرمتحرک صفحه (نوارهای چسبان، شیت پایین، بنرها، دیالوگ‌ها و دکمه‌های شناور — بدون مقدار ورودی‌ها) برای هوش مصنوعی فرستاده می‌شود تا از بین چهار گوشه صفحه (بالا/پایین چپ و راست) بهترین گوشه را انتخاب کند. محتوای اسکرول‌شونده مانعی محسوب نمی‌شود؛ دکمه هرگز روی عناصر ثابت نمی‌افتد و در حالت برابر سمت راست را برای دست راست ترجیح می‌دهد. نتیجه بر اساس ساختار HTML ذخیره می‌شود و برای همان صفحه دوباره هزینه هوش مصنوعی نمی‌شود. اگر ارائه‌دهنده هوش مصنوعی در دسترس نباشد، یک انتخاب هوشمند جایگزین بدون توقف ویجت انجام می‌شود.
@@ -250,7 +294,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           </div>
           {launcherStyle === "mascot" ? (
             <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5">
-              <AvatarSettingsPanel avatar={avatar} onChange={setAvatar} />
+              <AvatarSettingsPanel avatar={avatar} onChange={setAvatar} launcherSize={launcherSize} />
             </div>
           ) : (
             <div className="flex items-start gap-2.5 rounded-xl border bg-muted/30 p-3 text-xs leading-6 text-muted-foreground">

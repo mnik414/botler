@@ -14,23 +14,21 @@ import {
   AVATAR_PRESET_IDS,
   AVATAR_PRESET_META,
   AVATAR_ROAM_IDS,
-  AVATAR_SIZE_IDS,
   avatarPresetSettings,
   getAvatarColors,
   getPalette,
+  normalizeLauncherSize,
   type AvatarActionId,
   type AvatarIdle,
   type AvatarInteractions,
   type AvatarPreset,
   type AvatarRoam,
   type AvatarSettings,
-  type AvatarSize,
   type LauncherStyle,
 } from "@/lib/avatar/config";
 import { mountAvatar, type AvatarController } from "@/lib/avatar/engine";
 import { AvatarPortrait } from "@/components/widget/avatar-portrait";
 
-const SIZE_LABELS: Record<AvatarSize, string> = { sm: "کوچک", md: "متوسط", lg: "بزرگ" };
 const ROAM_LABELS: Record<AvatarRoam, string> = { dock: "همین گوشه", near: "حوالی گوشه", page: "کل صفحه" };
 const IDLE_LABELS: Record<AvatarIdle, string> = { off: "خاموش", subtle: "ملایم", lively: "پرانرژی" };
 
@@ -129,7 +127,7 @@ function Segmented<T extends string>({ value, options, labels, onChange, ariaLab
   );
 }
 
-export function AvatarSettingsPanel({ avatar, onChange }: { avatar: AvatarSettings; onChange: (next: AvatarSettings) => void }) {
+export function AvatarSettingsPanel({ avatar, onChange, launcherSize = 100 }: { avatar: AvatarSettings; onChange: (next: AvatarSettings) => void; launcherSize?: number }) {
   const stageRef = React.useRef<HTMLDivElement>(null);
   const fabRef = React.useRef<HTMLButtonElement>(null);
   const ctrlRef = React.useRef<AvatarController | null>(null);
@@ -174,7 +172,7 @@ export function AvatarSettingsPanel({ avatar, onChange }: { avatar: AvatarSettin
       character: avatar.character,
       palette: avatar.palette,
       customColor: avatar.customColor,
-      size: 104,
+      size: Math.max(48, Math.round(104 * normalizeLauncherSize(launcherSize) / 100)),
       position: "left",
       language: "fa",
       interactions: avatar.interactions,
@@ -187,7 +185,7 @@ export function AvatarSettingsPanel({ avatar, onChange }: { avatar: AvatarSettin
       pointerRef.current = null;
       if (holdTimerRef.current !== null) { window.clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
     };
-  }, [avatar]);
+  }, [avatar, launcherSize]);
 
   const clearHold = () => {
     if (holdTimerRef.current !== null) {
@@ -338,19 +336,6 @@ export function AvatarSettingsPanel({ avatar, onChange }: { avatar: AvatarSettin
                 />
               </button>
               <span className="text-[11px] text-muted-foreground ms-auto" dir="ltr">{avatar.palette === "custom" ? (avatar.customColor || activeColors.body) : activeColors.body}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span>اندازه دکمه:</span>
-              {AVATAR_SIZE_IDS.map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  onClick={() => onChange({ ...avatar, size: sz })}
-                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${avatar.size === sz ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted/50"}`}
-                >
-                  {SIZE_LABELS[sz]}
-                </button>
-              ))}
             </div>
           </div>
 
