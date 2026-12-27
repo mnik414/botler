@@ -1,7 +1,7 @@
-/*! Botler Widget Loader v3.1.1 — styles + animated mascot launcher + perch + anywhere placement, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.1.2 — styles + animated mascot launcher + perch + four-corner smart placement, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.1.1";
+  var VERSION = "3.1.2";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
@@ -96,12 +96,10 @@
   function isValidCorner(c) { return typeof c === "string" && CORNERS[c] === 1; }
   function baseCorner() { return state.position === "right" ? "bottom-right" : "bottom-left"; }
   function smartPreferredSide() {
-    if (state.positionExplicit) return state.position === "right" ? "right" : "left";
-    var vp = detectStableViewport();
-    if (vp.w <= 768) return "right";
-    return state.position === "right" ? "right" : "left";
+    // Smart placement always prefers the right side for right-handed reach;
+    // left corners are only used when the right side is blocked by fixed UI.
+    return "right";
   }
-  function smartBaseCorner() { return smartPreferredSide() === "right" ? "bottom-right" : "bottom-left"; }
   function detectStableViewport() {
     var vw = w.innerWidth || d.documentElement.clientWidth || 1024;
     var rawH = w.innerHeight || d.documentElement.clientHeight || 800;
@@ -117,34 +115,16 @@
   }
   function parsePlacement(v) {
     if (isValidCorner(v)) return { kind: "corner", placement: v, corner: v };
-    if (typeof v === "string") {
-      var m = /^point:(-?\d+):(-?\d+)$/.exec(v.trim());
-      if (m) {
-        var x = Number(m[1]), y = Number(m[2]);
-        if (isFinite(x) && isFinite(y)) return { kind: "point", placement: "point:" + Math.round(x) + ":" + Math.round(y), x: Math.round(x), y: Math.round(y) };
-      }
-    }
-    if (v && typeof v === "object" && !Array.isArray(v) && isFinite(Number(v.x)) && isFinite(Number(v.y))) {
-      return { kind: "point", placement: "point:" + Math.round(Number(v.x)) + ":" + Math.round(Number(v.y)), x: Math.round(Number(v.x)), y: Math.round(Number(v.y)) };
-    }
     return null;
-  }
-  function clampPoint(x, y) {
-    var vp = detectStableViewport(), s = currentFabSize();
-    return { x: Math.max(0, Math.min(vp.w - s, Math.round(x))), y: Math.max(0, Math.min(vp.h - s, Math.round(y))) };
   }
   function basePlacement() { return baseCorner(); }
   function activePlacement() {
-    var p = parsePlacement(state.placement) || parsePlacement(basePlacement());
-    if (p && p.kind === "point") { var c = clampPoint(p.x, p.y); return { kind: "point", placement: "point:" + c.x + ":" + c.y, x: c.x, y: c.y }; }
-    return p;
+    return parsePlacement(state.placement) || parsePlacement(basePlacement());
   }
   function activeCorner() { var p = activePlacement(); return p && p.corner ? p.corner : baseCorner(); }
-  function activePoint() { var p = activePlacement(); return p && p.kind === "point" ? { x: p.x, y: p.y } : null; }
   function placementIsRight(p) {
     p = p || activePlacement();
     if (p && p.kind === "corner") return cornerIsRight(p.corner);
-    if (p && p.kind === "point") { var vp = detectStableViewport(); return p.x + currentFabSize() / 2 >= vp.w / 2; }
     return state.position === "right";
   }
   function cornerIsTop(c) { return c.indexOf("top-") === 0; }
@@ -312,7 +292,6 @@
         size: size,
         position: state.position === "right" ? "right" : "left",
         corner: activeCorner(),
-        point: activePoint(),
         language: state.language || "fa",
         interactions: inter,
         actions: Array.isArray(inter.actions) ? inter.actions.slice(0, 12) : undefined,
@@ -343,7 +322,7 @@
     if (typeof cue.mood === "string" && AVATAR_MOODS[cue.mood]) state.avatar.setMood(cue.mood, 6500);
     if (typeof cue.action === "string" && AVATAR_ACTIONS[cue.action]) state.avatar.playAction(cue.action);
   }
-  // ── Smart FAB placement (icons anywhere: corners, edges, control-adjacent, grid)
+  // ── Smart FAB placement (only the four corners; fixed/sticky UI only)
   function placementLabel(el) {
     var l = el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") || el.getAttribute("name") || "";
     var tag = el.tagName ? el.tagName.toUpperCase() : "";
@@ -365,6 +344,31 @@
     var all = body ? body.getElementsByTagName("*") : [];
     var total = all.length || 0;
     var limit = Math.min(total, 3200);
+    var anchorMemo = typeof WeakMap === "function" ? new WeakMap() : null;
+    function notFullViewport(node) {
+      try {
+        var nr = node.getBoundingClientRect();
+        return nr.width < vw * 0.97 || nr.height < vh * 0.97;
+      } catch (e) { return true; }
+    }
+    function anchoredPos(el, ownPos) {
+      if ((ownPos === "fixed" || ownPos === "sticky") && notFullViewport(el)) return ownPos;
+      if (anchorMemo && anchorMemo.has(el)) return anchorMemo.get(el);
+      var path = [], cur = el, found = "static";
+      while (cur && cur !== body && cur !== d.documentElement) {
+        if (anchorMemo && anchorMemo.has(cur)) { found = anchorMemo.get(cur); break; }
+        path.push(cur);
+        var c;
+        try { c = w.getComputedStyle(cur); } catch (e) { c = null; }
+        var p = c && c.position ? c.position : "static";
+        if ((p === "fixed" || p === "sticky") && notFullViewport(cur)) { found = p; break; }
+        cur = cur.parentElement;
+      }
+      if (anchorMemo) {
+        for (var m = 0; m < path.length; m++) { try { anchorMemo.set(path[m], found); } catch (e) {} }
+      }
+      return found;
+    }
     function collect(el) {
       if (!el) return;
       if (el.id === "ai-receptionist-host" || el.hasAttribute("data-botler-widget") || el.hasAttribute("data-assistant-ignore") || el.getAttribute("aria-hidden") === "true") return;
@@ -380,7 +384,9 @@
       var pos = cs.position || "static";
       var role = (el.getAttribute("role") || "").toLowerCase();
       var rect = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
-      var isRegion = pos === "fixed" || pos === "sticky" || tag === "HEADER" || tag === "FOOTER" || tag === "NAV" || tag === "ASIDE" || tag === "DIALOG" || role === "dialog" || role === "alertdialog" || role === "banner" || role === "navigation" || role === "contentinfo" || role === "complementary";
+      // Only non-moving UI matters: fixed/sticky bars, bottom sheets, floating
+      // widgets and dialogs. Scrollable in-flow content is ignored.
+      var isRegion = pos === "fixed" || pos === "sticky" || tag === "DIALOG" || role === "dialog" || role === "alertdialog";
       if (isRegion && regions.length < 28) {
         var full = rect.w >= vw * 0.97 && rect.h >= vh * 0.97;
         if (!full) {
@@ -397,10 +403,12 @@
           var type = String(el.getAttribute("type") || "text").toLowerCase();
           if (type === "hidden" || type === "password" || type === "file" || SENSITIVE_TYPES[type] === 1) return;
         }
+        var cpos = anchoredPos(el, pos);
+        if (cpos !== "fixed" && cpos !== "sticky") return;
         var ckey = tag + "|" + rect.x + "|" + rect.y + "|" + rect.w + "|" + rect.h + "|" + (el.getAttribute("href") || "");
         if (!ctlSeen[ckey]) {
           ctlSeen[ckey] = 1;
-          controls.push({ kind: tag === "A" ? "link" : tag.toLowerCase(), label: placementLabel(el), x: rect.x, y: rect.y, w: rect.w, h: rect.h });
+          controls.push({ kind: tag === "A" ? "link" : tag.toLowerCase(), label: placementLabel(el), pos: cpos, x: rect.x, y: rect.y, w: rect.w, h: rect.h });
         }
       }
     }
@@ -426,7 +434,7 @@
   }
   function placementSignature(captured) {
     var l = captured.layout;
-    var json = JSON.stringify([l.viewport, l.fabSize, l.regions, l.controls, smartPreferredSide()]);
+    var json = JSON.stringify([2, l.viewport, l.fabSize, l.regions, l.controls, smartPreferredSide()]);
     return fnv1a(json) + "-" + json.length.toString(16);
   }
   function placementCacheKey(sig) { return "butler:place:" + state.tenantId + ":" + sig; }
@@ -446,16 +454,9 @@
     state.placementCacheMem[sig] = placement;
     try { w.localStorage.setItem(placementCacheKey(sig), JSON.stringify({ p: placement, t: Date.now() })); } catch (e) {}
   }
-  function cornerOrder(preferred) {
-    var right = cornerIsRight(preferred);
-    var bottom = !cornerIsTop(preferred);
-    var order = [];
-    function push(c) { if (order.indexOf(c) < 0) order.push(c); }
-    push(preferred);
-    push((bottom ? "bottom-" : "top-") + (right ? "left" : "right"));
-    push((bottom ? "top-" : "bottom-") + (right ? "right" : "left"));
-    push((bottom ? "top-" : "bottom-") + (right ? "left" : "right"));
-    return order;
+  function cornerOrder() {
+    // Right side always beats left side; bottom beats top on the same side.
+    return ["bottom-right", "top-right", "bottom-left", "top-left"];
   }
   function cornerBox(corner, layout) {
     var s = layout.fabSize, vw = layout.viewport.w, vh = layout.viewport.h;
@@ -471,32 +472,32 @@
     return x * y;
   }
   function regionWeight(r) {
-    if (r.pos === "fixed" || r.pos === "sticky") return 4;
-    if (r.role === "dialog" || r.role === "alertdialog") return 3;
-    if (r.tag === "dialog") return 3;
-    if (r.tag === "header" || r.tag === "footer" || r.tag === "nav" || r.tag === "aside" || r.role === "banner" || r.role === "navigation" || r.role === "contentinfo" || r.role === "complementary") return 2.2;
-    return 1.6;
+    var anchored = r.pos === "fixed" || r.pos === "sticky";
+    var dialog = r.role === "dialog" || r.role === "alertdialog" || r.tag === "dialog";
+    if (!anchored && !dialog) return 0;
+    return dialog ? 5 : 4;
+  }
+  function controlWeight(c) {
+    return c.pos === "fixed" || c.pos === "sticky" ? 5 : 0;
   }
   function boxRisk(box, layout) {
     var fabArea = Math.max(1, layout.fabSize * layout.fabSize), risk = 0;
     for (var r = 0; r < layout.regions.length; r++) {
+      var rw = regionWeight(layout.regions[r]);
+      if (rw <= 0) continue;
       var rr = overlapArea(box, layout.regions[r]) / fabArea;
-      if (rr > 0.01) risk += rr * regionWeight(layout.regions[r]);
+      if (rr > 0.01) risk += rr * rw;
     }
     for (var c = 0; c < layout.controls.length; c++) {
+      var cw = controlWeight(layout.controls[c]);
+      if (cw <= 0) continue;
       var cr = overlapArea(box, layout.controls[c]) / fabArea;
-      if (cr > 0.01) risk += cr * 2.4;
+      if (cr > 0.01) risk += cr * cw;
     }
     return risk;
   }
-  function placementBoxFor(p, layout) {
-    var s = layout.fabSize, vw = layout.viewport.w, vh = layout.viewport.h, m = 16;
-    if (p.kind === "corner") return cornerBox(p.corner, layout);
-    var maxX = Math.max(m, vw - s - m), maxY = Math.max(m, vh - s - m);
-    return { x: Math.max(m, Math.min(maxX, p.x)), y: Math.max(m, Math.min(maxY, p.y)), w: s, h: s };
-  }
   function heuristicPlacement(layout) {
-    var order = cornerOrder(smartBaseCorner());
+    var order = cornerOrder();
     var best = order[0], bestRisk = Infinity;
     for (var i = 0; i < order.length; i++) {
       var box = cornerBox(order[i], layout);
@@ -507,32 +508,23 @@
   }
   function canonicalPlacement(placement) {
     var p = parsePlacement(placement);
-    if (!p) return "";
-    if (p.kind === "corner") return p.corner;
-    var c = clampPoint(p.x, p.y);
-    return "point:" + c.x + ":" + c.y;
+    return p ? p.corner : "";
   }
   function applyPlacementToLauncher(placement, animate) {
     var el = state.launcher;
     var p = parsePlacement(placement);
     if (!el || !p) return;
-    if (p.kind === "point") { var c = clampPoint(p.x, p.y); p = { kind: "point", placement: "point:" + c.x + ":" + c.y, x: c.x, y: c.y }; }
-    state.placement = p.placement;
+    state.placement = p.corner;
     if (state.avatar) {
       try {
-        if (p.kind === "corner") { state.avatar.setCorner(p.corner, { instant: !animate }); applyCornerClasses(el, p.corner); }
-        else { state.avatar.setDock({ x: p.x, y: p.y }, { instant: !animate }); applyCornerClasses(el, placementIsRight(p) ? "bottom-right" : "bottom-left"); }
+        state.avatar.setCorner(p.corner, { instant: !animate });
+        applyCornerClasses(el, p.corner);
       } catch (e) {}
       return;
     }
     var first = animate && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-    if (p.kind === "corner") {
-      el.style.left = ""; el.style.top = ""; el.style.right = ""; el.style.bottom = "";
-      applyCornerClasses(el, p.corner);
-    } else {
-      applyCornerClasses(el, placementIsRight(p) ? "bottom-right" : "bottom-left");
-      el.style.left = p.x + "px"; el.style.top = p.y + "px"; el.style.right = "auto"; el.style.bottom = "auto";
-    }
+    el.style.left = ""; el.style.top = ""; el.style.right = ""; el.style.bottom = "";
+    applyCornerClasses(el, p.corner);
     if (first && typeof el.animate === "function") {
       var last = el.getBoundingClientRect();
       var dx = first.left - last.left, dy = first.top - last.top;

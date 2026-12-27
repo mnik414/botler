@@ -48,10 +48,10 @@ function rememberMemory(key: string, entry: MemoryEntry) {
   }
 }
 
-// POST /api/widget/placement — resolves the best FAB position (corner or free
-// viewport point) for a compact, sanitized page layout outline. Results are
-// cached by tenant + layout fingerprint (DB, with small in-memory fallback) so
-// identical HTML never asks the AI again.
+// POST /api/widget/placement — resolves the best of the four FAB corners for a
+// compact, sanitized page layout outline. Results are cached by tenant + layout
+// fingerprint (DB, with small in-memory fallback) so identical HTML never asks
+// the AI again.
 export async function POST(req: Request) {
   try {
     const ip = clientIp(req);
@@ -92,8 +92,9 @@ export async function POST(req: Request) {
 
     const settings = parseWidgetSettings(tenant.widgetSettingsJson);
     const layout = sanitizePlacementLayout(body.layout);
-    const requestedSide = body.preferredSide === "left" || body.preferredSide === "right" ? body.preferredSide : null;
-    const preferredSide = requestedSide || preferredPlacementSide(settings.position, settings.positionExplicit === true, layout.viewport.w);
+    // Smart auto-placement is always right-first for right-handed reach; the
+    // manual position setting only applies when smart placement is off.
+    const preferredSide = preferredPlacementSide(settings.position, settings.positionExplicit === true, layout.viewport.w);
     const fingerprint = placementFingerprint(layout, preferredSide);
     const preferred = defaultCornerForSide(preferredSide);
     const path = typeof body.path === "string" ? body.path.slice(0, 200) : "";

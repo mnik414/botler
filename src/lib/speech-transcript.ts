@@ -97,11 +97,57 @@ export function buildSpeechSessionTranscript(results: SpeechResultListLike): { t
   finals.sort((a, b) => a.index - b.index);
   interims.sort((a, b) => a.index - b.index);
   let finalText = "";
-  for (const item of finals) finalText = finalText ? `${finalText} ${item.text}` : item.text;
+  // Merge final segments (not plain concatenation) so browsers that re-emit a
+  // cumulative final result do not duplicate the repeated boundary.
+  for (const item of finals) finalText = mergeSpeechBoundary(finalText, item.text);
   let interimText = "";
   for (const item of interims) interimText = mergeInterimText(interimText, item.text);
   const text = interimText ? mergeSpeechBoundary(finalText, interimText) : finalText;
   return { text, interim: interimText.length > 0 };
+}
+
+// Samsung Internet on Android has a known Web Speech bug: `continuous = true`
+// repeats words/results. Detect its UA so the widget can use one-shot
+// recognition sessions (restarted safely by the loader) and de-duplicate any
+// repeated segments it still emits.
+export function isSamsungAndroidBrowser(userAgent: string | null | undefined): boolean {
+  const ua = String(userAgent || "");
+  return /SamsungBrowser/i.test(ua) || (/\bAndroid\b/i.test(ua) && /\bSamsung\b/i.test(ua));
+}
+
+// Collapse immediately repeated words or multi-word phrases, e.g.
+// "سلام سلام خوبی خوبی" -> "سلام خوبی" and "a b a b" -> "a b".
+export function collapseRepeatedSpeech(text: string): string {
+  const normalized = normalizeSpeechText(text);
+  if (!normalized) return "";
+  const words = normalized.split(" ");
+  if (words.length < 2) return normalized;
+  const out: string[] = [];
+  let i = 0;
+  while (i < words.length) {
+    let skip = 0;
+    const maxChunk = Math.min(8, out.length, words.length - i);
+    for (let size = maxChunk; size >= 1; size--) {
+      let matches = true;
+      for (let j = 0; j < size; j++) {
+        if (comparableWord(out[out.length - size + j]) !== comparableWord(words[i + j])) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) {
+        skip = size;
+        break;
+      }
+    }
+    if (skip > 0) {
+      i += skip;
+    } else {
+      out.push(words[i]);
+      i++;
+    }
+  }
+  return out.join(" ");
 }
 
 export const SPEECH_REGION_BY_LANG: Record<string, string> = {

@@ -13,6 +13,7 @@ import { api, csrfHeader, type ChatResponse } from "@/lib/api-client";
 import type { ChatAction, ChatFaqButton, ChatStartFlow } from "@/lib/flow-definition";
 import { MarkdownMessage } from "@/components/widget/markdown-message";
 import { BOTLER_TENANT_SLUG } from "@/lib/botler";
+import { getSiteUrl } from "@/lib/branding";
 import { buildWidgetTitle } from "@/lib/widget-title";
 import { toFa } from "@/lib/format";
 import { toast } from "sonner";
@@ -2364,13 +2365,13 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
         </div>
         <div className="flex items-center justify-between mt-1.5 px-1 gap-2">
           <a
-            href={(process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "https://botler.help")).replace(/\/$/, "")}
+            href={getSiteUrl()}
             target="_blank"
             rel="noopener noreferrer"
             className="text-[10px] text-muted-foreground hover:text-primary hover:underline flex items-center gap-1 shrink-0 transition-colors"
-            title="ساخت منشی هوشمند با باتلر"
+            title="ساخته شده توسط تیم باتلر"
           >
-            <Bot className="size-3" /> پاسخگوی هوشمند باتلر
+            <Bot className="size-3" /> <span dir="ltr">Created by Botler Team</span>
           </a>
           <div className="flex items-center gap-2 min-w-0 justify-end">
             {trackToken && (

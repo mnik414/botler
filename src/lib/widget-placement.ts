@@ -1,7 +1,9 @@
 // Smart FAB placement helpers: sanitize the compact page-layout outline sent
-// by the widget loader, compute a deterministic clearance heuristic over
-// corners + free points across the viewport, and ask the tenant's AI provider
-// to choose the best position (with heuristic fallback).
+// by the widget loader, score the four allowed corners against fixed/sticky
+// (non-moving) UI only, and ask the tenant's AI provider to choose one corner
+// (with heuristic fallback). Scrollable in-flow content is intentionally
+// ignored: only viewport-anchored elements such as bottom sheets, sticky
+// headers, cookie banners and floating buttons can cover the FAB.
 import { createHash } from "node:crypto";
 import { AVATAR_CORNER_IDS, type AvatarCorner } from "@/lib/avatar/config";
 import { resolveProviderChain } from "@/lib/ai-providers";
@@ -11,7 +13,7 @@ import { logger } from "@/lib/logger";
 
 export interface PlacementRect { x: number; y: number; w: number; h: number }
 export interface PlacementRegion extends PlacementRect { tag: string; pos: string; role: string; label: string }
-export interface PlacementControl extends PlacementRect { kind: string; label: string }
+export interface PlacementControl extends PlacementRect { kind: string; label: string; pos: string }
 export interface PlacementLayout {
   viewport: { w: number; h: number };
   fabSize: number;
@@ -19,22 +21,19 @@ export interface PlacementLayout {
   controls: PlacementControl[];
 }
 
-export interface PlacementPoint { x: number; y: number }
 export interface ParsedPlacement {
-  kind: "corner" | "point";
+  kind: "corner";
   placement: string;
-  corner?: AvatarCorner;
-  x?: number;
-  y?: number;
+  corner: AvatarCorner;
 }
 
 export interface PlacementCandidateInfo {
   id: string;
-  kind: "corner" | "edge" | "control" | "grid";
+  kind: "corner";
   placement: string;
   label: string;
   side: "left" | "right";
-  corner?: AvatarCorner;
+  corner: AvatarCorner;
   risk: number;
   clearance: number;
   overlaps: number;
@@ -43,8 +42,14 @@ export interface PlacementCandidateInfo {
 }
 
 export const PLACEMENT_MARGIN = 16;
+const PLACEMENT_CACHE_VERSION = 2;
 const HEURISTIC_MAX_AGE_MS = 15 * 60_000;
-const POINT_RE = /^point:(-?\d+):(-?\d+)$/;
+const ALLOWED_POSITIONS = ["fixed", "sticky", "static", "absolute", "relative"];
+
+// Smart placement only ever chooses one of these four corners. Right-hand
+// corners always come before left-hand corners (right-handed reach), and on
+// the same side the conventional bottom corner comes before the top corner.
+const CORNER_PREFERENCE_ORDER: readonly AvatarCorner[] = ["bottom-right", "top-right", "bottom-left", "top-left"];
 
 function clampInt(v: unknown, min: number, max: number, fallback: number): number {
   const n = typeof v === "number" ? v : Number(v);
@@ -65,6 +70,11 @@ function cleanRect(obj: any): PlacementRect {
   };
 }
 
+function cleanPos(v: unknown): string {
+  const s = String(v || "").toLowerCase();
+  return ALLOWED_POSITIONS.includes(s) ? s : "static";
+}
+
 export function sanitizePlacementLayout(raw: any): PlacementLayout {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const vp = src.viewport && typeof src.viewport === "object" ? src.viewport : {};
@@ -79,7 +89,7 @@ export function sanitizePlacementLayout(raw: any): PlacementLayout {
       regions.push({
         ...rect,
         tag: cleanText(r.tag, 20).toLowerCase() || "div",
-        pos: ["fixed", "sticky", "static", "absolute", "relative"].includes(String(r.pos)) ? String(r.pos) : "static",
+        pos: cleanPos(r.pos),
         role: cleanText(r.role, 24).toLowerCase(),
         label: cleanText(r.label, 60),
       });
@@ -91,14 +101,24 @@ export function sanitizePlacementLayout(raw: any): PlacementLayout {
       if (!c || typeof c !== "object") continue;
       const rect = cleanRect(c);
       if (rect.w < 4 || rect.h < 4) continue;
-      controls.push({ ...rect, kind: cleanText(c.kind, 20).toLowerCase() || "control", label: cleanText(c.label, 60) });
+      controls.push({
+        ...rect,
+        kind: cleanText(c.kind, 20).toLowerCase() || "control",
+        label: cleanText(c.label, 60),
+        pos: cleanPos(c.pos),
+      });
     }
   }
   return { viewport, fabSize, regions, controls };
 }
 
 export function placementFingerprint(layout: PlacementLayout, preference = ""): string {
-  return createHash("sha256").update(preference ? JSON.stringify([layout, preference]) : JSON.stringify(layout)).digest("hex").slice(0, 32);
+  // Versioned so stale caches from the old "anywhere" placement algorithm are
+  // never reused.
+  return createHash("sha256")
+    .update(JSON.stringify([PLACEMENT_CACHE_VERSION, layout, preference]))
+    .digest("hex")
+    .slice(0, 32);
 }
 
 export function isValidCorner(v: unknown): v is AvatarCorner {
@@ -109,49 +129,20 @@ export function defaultCornerForSide(position: "left" | "right"): AvatarCorner {
   return position === "right" ? "bottom-right" : "bottom-left";
 }
 
-// When no position is configured, prefer the right side on mobile (easier
-// right-handed reach). An explicit left/right setting always wins; this is a
-// preference for smart placement, not a hard constraint.
+// Smart placement always prefers the right side of the screen for right-handed
+// reach. A left corner is only selected when both right corners are blocked or
+// clearly worse because of fixed/sticky UI. An explicit manual left setting
+// still controls non-smart placement, but smart auto-placement stays right-first.
 export function preferredPlacementSide(position: "left" | "right", explicit: boolean, viewportWidth: number): "left" | "right" {
-  if (explicit) return position === "right" ? "right" : "left";
-  return viewportWidth <= 768 ? "right" : position === "right" ? "right" : "left";
-}
-
-export function placementPointString(x: number, y: number): string {
-  return `point:${Math.round(x)}:${Math.round(y)}`;
-}
-
-export function clampPlacementPoint(layout: PlacementLayout, x: unknown, y: unknown): PlacementPoint {
-  const maxX = Math.max(0, layout.viewport.w - layout.fabSize - PLACEMENT_MARGIN);
-  const maxY = Math.max(0, layout.viewport.h - layout.fabSize - PLACEMENT_MARGIN);
-  return {
-    x: clampInt(x, PLACEMENT_MARGIN, Math.max(PLACEMENT_MARGIN, maxX), PLACEMENT_MARGIN),
-    y: clampInt(y, PLACEMENT_MARGIN, Math.max(PLACEMENT_MARGIN, maxY), PLACEMENT_MARGIN),
-  };
+  void position;
+  void explicit;
+  void viewportWidth;
+  return "right";
 }
 
 export function parsePlacementValue(v: unknown, layout?: PlacementLayout): ParsedPlacement | null {
+  void layout;
   if (isValidCorner(v)) return { kind: "corner", placement: v, corner: v };
-  if (v && typeof v === "object" && !Array.isArray(v)) {
-    const o = v as any;
-    if (Number.isFinite(Number(o.x)) && Number.isFinite(Number(o.y))) {
-      const p = layout ? clampPlacementPoint(layout, o.x, o.y) : { x: Math.round(Number(o.x)), y: Math.round(Number(o.y)) };
-      return { kind: "point", placement: placementPointString(p.x, p.y), x: p.x, y: p.y };
-    }
-    return null;
-  }
-  if (typeof v === "string") {
-    const m = POINT_RE.exec(v.trim());
-    if (m) {
-      const rawX = Number(m[1]);
-      const rawY = Number(m[2]);
-      if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) return null;
-      const p = layout ? clampPlacementPoint(layout, rawX, rawY) : { x: Math.round(rawX), y: Math.round(rawY) };
-      const max = layout ? Math.max(layout.viewport.w, layout.viewport.h) + layout.fabSize + 2000 : 20000;
-      if (Math.abs(p.x) > max || Math.abs(p.y) > max) return null;
-      return { kind: "point", placement: placementPointString(p.x, p.y), x: p.x, y: p.y };
-    }
-  }
   return null;
 }
 
@@ -159,16 +150,9 @@ export function isValidPlacement(v: unknown, layout?: PlacementLayout): boolean 
   return !!parsePlacementValue(v, layout);
 }
 
-function cornerOrder(preferred: AvatarCorner): AvatarCorner[] {
-  const right = preferred.endsWith("right");
-  const preferredBottom = preferred.startsWith("bottom");
-  const order: AvatarCorner[] = [];
-  const push = (c: AvatarCorner) => { if (!order.includes(c)) order.push(c); };
-  push(preferred);
-  push(`${preferredBottom ? "bottom" : "top"}-${right ? "left" : "right"}`);
-  push(`${preferredBottom ? "top" : "bottom"}-${right ? "right" : "left"}`);
-  push(`${preferredBottom ? "top" : "bottom"}-${right ? "left" : "right"}`);
-  return order;
+function cornerPreferenceRank(corner: AvatarCorner): number {
+  const i = CORNER_PREFERENCE_ORDER.indexOf(corner);
+  return i < 0 ? CORNER_PREFERENCE_ORDER.length : i;
 }
 
 export function cornerBox(corner: AvatarCorner, layout: PlacementLayout): PlacementRect {
@@ -188,12 +172,24 @@ function overlapArea(a: PlacementRect, b: PlacementRect): number {
   return x * y;
 }
 
+function isAnchoredPos(pos: string): boolean {
+  return pos === "fixed" || pos === "sticky";
+}
+
+function isDialogRegion(r: PlacementRegion): boolean {
+  return r.role === "dialog" || r.role === "alertdialog" || r.tag === "dialog";
+}
+
 function regionWeight(r: PlacementRegion): number {
-  if (r.pos === "fixed" || r.pos === "sticky") return 4;
-  if (r.role === "dialog" || r.role === "alertdialog") return 3;
-  if (r.tag === "dialog") return 3;
-  if (["header", "footer", "nav", "aside"].includes(r.tag) || ["banner", "navigation", "contentinfo", "complementary"].includes(r.role)) return 2.2;
-  return 1.6;
+  // Scrollable in-flow content is not an obstacle for the FAB.
+  if (!isAnchoredPos(r.pos) && !isDialogRegion(r)) return 0;
+  return isDialogRegion(r) ? 5 : 4;
+}
+
+function controlWeight(c: PlacementControl): number {
+  // Only fixed/sticky (non-moving) controls matter; buttons that scroll with
+  // the page are ignored.
+  return isAnchoredPos(c.pos) ? 5 : 0;
 }
 
 function scoreBox(box: PlacementRect, layout: PlacementLayout): { risk: number; overlaps: number; clearance: number } {
@@ -203,21 +199,25 @@ function scoreBox(box: PlacementRect, layout: PlacementLayout): { risk: number; 
   let totalWeight = 0;
   for (const r of layout.regions) {
     const weight = regionWeight(r);
+    if (weight <= 0) continue;
     totalWeight += weight;
     const ratio = overlapArea(box, r) / fabArea;
     if (ratio > 0.01) { overlaps++; risk += ratio * weight; }
   }
   for (const c of layout.controls) {
+    const weight = controlWeight(c);
+    if (weight <= 0) continue;
+    totalWeight += weight;
     const ratio = overlapArea(box, c) / fabArea;
-    if (ratio > 0.01) { overlaps++; risk += ratio * 2.4; }
-    totalWeight += 2.4;
+    if (ratio > 0.01) { overlaps++; risk += ratio * weight; }
   }
   const clearance = totalWeight > 0 ? Math.max(0, Math.min(1, 1 - risk / Math.max(1, totalWeight * 0.55))) : 1;
   return { risk: Number(risk.toFixed(4)), overlaps, clearance: Number(clearance.toFixed(3)) };
 }
 
-export function scorePlacementCorners(layout: PlacementLayout, preferred: AvatarCorner): Array<PlacementCandidateInfo & { corner: AvatarCorner }> {
-  const raw = cornerOrder(preferred).map((corner, index) => {
+export function scorePlacementCorners(layout: PlacementLayout, preferred?: AvatarCorner): Array<PlacementCandidateInfo & { corner: AvatarCorner }> {
+  void preferred;
+  const raw = CORNER_PREFERENCE_ORDER.map((corner) => {
     const box = cornerBox(corner, layout);
     const scored = scoreBox(box, layout);
     return {
@@ -231,119 +231,24 @@ export function scorePlacementCorners(layout: PlacementLayout, preferred: Avatar
       clearance: scored.clearance,
       overlaps: scored.overlaps,
       box,
-      preference: index,
+      preference: cornerPreferenceRank(corner),
     };
   });
-  // Preserve the preferred order for ties (Array.sort is stable in Node 22).
-  raw.sort((a, b) => a.risk - b.risk);
+  // Lower overlap risk always wins; ties are resolved right-first, bottom-first.
+  raw.sort((a, b) => a.risk - b.risk || a.preference - b.preference);
   return raw;
 }
 
-function controlLabel(c: PlacementControl): string {
-  return c.label ? `${c.kind} "${c.label}"` : c.kind;
+export function collectPlacementCandidates(layout: PlacementLayout, preferred?: AvatarCorner): PlacementCandidateInfo[] {
+  return scorePlacementCorners(layout, preferred).map((c, i) => ({ ...c, id: `c${i}` }));
 }
 
-export function collectPlacementCandidates(layout: PlacementLayout, preferred: AvatarCorner): PlacementCandidateInfo[] {
-  const { w: vw, h: vh } = layout.viewport;
-  const s = layout.fabSize;
-  const minX = PLACEMENT_MARGIN;
-  const minY = PLACEMENT_MARGIN;
-  const maxX = Math.max(minX, vw - s - PLACEMENT_MARGIN);
-  const maxY = Math.max(minY, vh - s - PLACEMENT_MARGIN);
-  const seen = new Map<string, PlacementCandidateInfo>();
-  const out: PlacementCandidateInfo[] = [];
-  let seq = 0;
-
-  function add(x: number, y: number, kind: PlacementCandidateInfo["kind"], label: string, corner?: AvatarCorner, preference?: number) {
-    const rx = Math.max(minX, Math.min(maxX, Math.round(x)));
-    const ry = Math.max(minY, Math.min(maxY, Math.round(y)));
-    const key = `${rx},${ry}`;
-    if (seen.has(key)) return;
-    const box = { x: rx, y: ry, w: s, h: s };
-    const scored = scoreBox(box, layout);
-    const pref = preference ?? (kind === "corner" ? 0 : kind === "edge" ? 10 + seq : kind === "control" ? 100 + seq : 1000 + seq);
-    const item: PlacementCandidateInfo = {
-      id: `c${out.length}`,
-      kind,
-      placement: corner || placementPointString(rx, ry),
-      label,
-      side: rx + s / 2 >= vw / 2 ? "right" : "left",
-      corner,
-      risk: scored.risk,
-      clearance: scored.clearance,
-      overlaps: scored.overlaps,
-      box,
-      preference: pref,
-    };
-    seen.set(key, item);
-    out.push(item);
-    seq++;
-  }
-
-  const corners = cornerOrder(preferred);
-  corners.forEach((c, i) => {
-    const box = cornerBox(c, layout);
-    add(box.x, box.y, "corner", `corner ${c}`, c, i);
-  });
-
-  // Edge positions (mid-right / mid-left etc.) — exactly where a map control
-  // or docked panel often leaves the cleanest space.
-  for (const frac of [0.2, 0.35, 0.5, 0.65, 0.8]) {
-    const y = minY + (maxY - minY) * frac;
-    const pct = Math.round(frac * 100);
-    add(minX, y, "edge", `left edge ${pct}%`);
-    add(maxX, y, "edge", `right edge ${pct}%`);
-  }
-  for (const frac of [0.25, 0.5, 0.75]) {
-    const x = minX + (maxX - minX) * frac;
-    const pct = Math.round(frac * 100);
-    add(x, minY, "edge", `top edge ${pct}%`);
-    add(x, maxY, "edge", `bottom edge ${pct}%`);
-  }
-
-  // Control-adjacent candidates: directly above/below/beside real buttons.
-  const gap = 8;
-  for (const c of layout.controls.slice(0, 32)) {
-    const name = controlLabel(c);
-    add(c.x + (c.w - s) / 2, c.y - s - gap, "control", `above ${name}`);
-    add(c.x + (c.w - s) / 2, c.y + c.h + gap, "control", `below ${name}`);
-    add(c.x - s - gap, c.y + (c.h - s) / 2, "control", `left of ${name}`);
-    add(c.x + c.w + gap, c.y + (c.h - s) / 2, "control", `right of ${name}`);
-  }
-
-  // Coarse interior grid so genuinely free-form positions are considered.
-  for (const xf of [0.2, 0.4, 0.5, 0.6, 0.8]) {
-    for (const yf of [0.2, 0.35, 0.5, 0.65, 0.8]) {
-      add(minX + (maxX - minX) * xf, minY + (maxY - minY) * yf, "grid", `interior ${Math.round(xf * 100)}%/${Math.round(yf * 100)}%`);
-    }
-  }
-
-  // Keep the AI prompt focused: all corners, all control-adjacent and edge
-  // candidates, plus the clearest interior points.
-  const cornersOut = out.filter((c) => c.kind === "corner");
-  const controlsOut = out.filter((c) => c.kind === "control").sort((a, b) => a.risk - b.risk || a.preference - b.preference).slice(0, 24);
-  const edgesOut = out.filter((c) => c.kind === "edge");
-  const gridOut = out.filter((c) => c.kind === "grid").sort((a, b) => a.risk - b.risk || a.preference - b.preference).slice(0, 10);
-  const selected = [...cornersOut, ...edgesOut, ...controlsOut, ...gridOut];
-  selected.sort((a, b) => {
-    if (Math.abs(a.risk - b.risk) > 1e-9) return a.risk - b.risk;
-    const ac = a.kind === "corner" ? 0 : 1;
-    const bc = b.kind === "corner" ? 0 : 1;
-    if (ac !== bc) return ac - bc;
-    return a.preference - b.preference;
-  });
-  selected.forEach((c, i) => { c.id = `c${i}`; });
-  return selected;
-}
-
-export function heuristicPlacement(layout: PlacementLayout, preferred: AvatarCorner): { placement: string; reason: string; scores: Array<PlacementCandidateInfo & { corner: AvatarCorner }> } {
-  // The deterministic fallback stays corner-based (predictable and cheap);
-  // free-point / control-adjacent candidates are offered to the AI chooser.
+export function heuristicPlacement(layout: PlacementLayout, preferred?: AvatarCorner): { placement: string; reason: string; scores: Array<PlacementCandidateInfo & { corner: AvatarCorner }> } {
   const scores = scorePlacementCorners(layout, preferred);
   const best = scores[0];
   return {
     placement: best.placement,
-    reason: `heuristic: lowest overlap risk (${best.risk})`,
+    reason: `heuristic: clearest corner (risk ${best.risk})`,
     scores,
   };
 }
@@ -364,14 +269,16 @@ export interface PlacementAiResult {
   scores: PlacementCandidateInfo[];
 }
 
-const PLACEMENT_SYSTEM_PROMPT = `You choose the best position for a floating assistant button (FAB) on a webpage so it does not cover important UI.
-You receive a compact, sanitized layout outline: viewport size, FAB size, notable regions (fixed/sticky bars, bottom sheets, headers, nav, footers, cookie banners, floating widgets, dialogs) and interactive controls, with bounding boxes in viewport pixels. Candidate positions across the entire page are provided, each with an id, placement, label, side, x/y top-left, and overlap risk/clearance (lower risk = less overlap).
-You are NOT limited to screen corners. Prefer ANY position with the least overlap — for example mid-right just above a map/location button, beside a bottom sheet, etc. Avoid covering fixed/sticky UI, cookie banners, floating widgets, navigation bars, and primary action buttons.
-Horizontal preference: respect the requested preferredSide when overlap/clearance is comparable — use the configured left/right position if set, otherwise prefer the right side on mobile (easier right-handed reach). This is a preference, never a hard constraint: if the preferred side is blocked or clearly worse, choose the better side instead. If the page is empty, keep the preferred corner.
+const PLACEMENT_SYSTEM_PROMPT = `You choose the best position for a floating assistant button (FAB) on a webpage so it does not cover fixed UI.
+You may ONLY choose one of four corner positions: "top-left", "top-right", "bottom-left", or "bottom-right".
+You receive a compact, sanitized layout outline: viewport size, FAB size, and the fixed/sticky (non-moving) regions and controls currently visible in the viewport, with bounding boxes in viewport pixels. Scrollable in-flow page content is NOT included and must be ignored.
+Four corner candidates are provided, each with an id, corner placement, x/y top-left, and overlap risk (lower is better; 0 means no overlap with fixed UI).
+Rules, in order:
+1. Never overlap fixed/sticky UI such as bottom sheets, sticky headers, navigation bars, cookie banners, dialogs, or fixed floating buttons when a clear corner exists. For example, if a fixed bottom sheet blocks the bottom corners, choose a top corner.
+2. Prefer a right-side corner over a left-side corner for right-handed reach whenever the right corner is equally clear. Never choose a left corner when a right corner has the same or lower risk.
+3. On the same side prefer the bottom corner over the top corner.
 Reply with ONLY a valid JSON object, no markdown:
-- choose a candidate: {"candidate":"c12","reason":"one short sentence"}
-- or choose raw coordinates (top-left of FAB): {"x":1130,"y":320,"reason":"one short sentence"}
-- or choose a corner: {"placement":"top-right","reason":"one short sentence"}`;
+{"placement":"top-right","reason":"one short sentence"}`;
 
 export function parsePlacementReply(
   content: string,
@@ -380,8 +287,10 @@ export function parsePlacementReply(
 ): { placement: string; reason: string } | null {
   const raw = String(content || "");
   const candidates = options?.candidates || [];
-  const layout = options?.layout;
-  const defaultReason = "AI selected the clearest position";
+  const defaultReason = "AI selected the clearest corner";
+  const allowedCorners = allowed.filter(isValidCorner);
+  const acceptCorner = (corner: unknown): string | null =>
+    isValidCorner(corner) && allowedCorners.includes(corner) ? corner : null;
   let obj: any = null;
   try { obj = JSON.parse(raw.trim()); } catch {
     const m = raw.match(/\{[\s\S]*\}/);
@@ -389,46 +298,35 @@ export function parsePlacementReply(
   }
   if (obj && typeof obj === "object") {
     const reason = cleanText(obj.reason, 180) || defaultReason;
-    // Candidate id reference
+    // Candidate id reference (candidates are always the four corners).
     const candRef = obj.candidate ?? obj.id;
     if (candRef !== undefined && candRef !== null) {
       const found = candidates.find((c) => c.id === String(candRef) || c.placement === String(candRef) || c.label === String(candRef));
-      if (found) return { placement: found.placement, reason };
-    }
-    // Explicit x/y coordinates (either top-level or inside placement)
-    const objXY = obj.x !== undefined && obj.y !== undefined ? obj : obj.placement && typeof obj.placement === "object" ? obj.placement : null;
-    if (objXY && Number.isFinite(Number(objXY.x)) && Number.isFinite(Number(objXY.y))) {
-      const parsed = parsePlacementValue({ x: Number(objXY.x), y: Number(objXY.y) }, layout);
-      if (parsed) return { placement: parsed.placement, reason };
+      const corner = found ? acceptCorner(found.corner) : null;
+      if (corner) return { placement: corner, reason };
     }
     const pv = obj.placement;
-    if (isValidCorner(pv) && allowed.includes(pv)) return { placement: pv, reason };
-    if (typeof pv === "string" && POINT_RE.test(pv.trim())) {
-      const parsed = parsePlacementValue(pv, layout);
-      if (parsed) return { placement: parsed.placement, reason };
-    }
+    const direct = acceptCorner(pv);
+    if (direct) return { placement: direct, reason };
     if (typeof pv === "string") {
       const found = candidates.find((c) => c.id === pv || c.placement === pv);
-      if (found) return { placement: found.placement, reason };
+      const corner = found ? acceptCorner(found.corner) : null;
+      if (corner) return { placement: corner, reason };
     }
   }
-  // Tolerate providers that wrap the JSON or return a bare token.
+  // Tolerate providers that wrap the JSON or return a bare corner token.
   const lower = raw.toLowerCase();
-  const pointMatch = raw.match(/point:-?\d+:-?\d+/i);
-  if (pointMatch) {
-    const parsed = parsePlacementValue(pointMatch[0], layout);
-    if (parsed) return { placement: parsed.placement, reason: defaultReason };
-  }
-  for (const c of allowed) {
+  for (const c of allowedCorners) {
     if (lower.includes(`"placement"`) && lower.includes(`"${c}"`)) return { placement: c, reason: defaultReason };
   }
-  for (const c of allowed) {
+  for (const c of allowedCorners) {
     if (new RegExp(`(^|[^a-z-])${c}([^a-z-]|$)`).test(lower)) return { placement: c, reason: defaultReason };
   }
   const candMatch = raw.match(/\bc\d{1,3}\b/i);
   if (candMatch) {
     const found = candidates.find((c) => c.id.toLowerCase() === candMatch[0].toLowerCase());
-    if (found) return { placement: found.placement, reason: defaultReason };
+    const corner = found ? acceptCorner(found.corner) : null;
+    if (corner) return { placement: corner, reason: defaultReason };
   }
   return null;
 }
@@ -443,16 +341,22 @@ export async function choosePlacementWithAi(input: {
   title?: string;
 }): Promise<PlacementAiResult | null> {
   const { tenantId, agent, layout, preferred } = input;
-  const preferredSide = input.preferredSide || (preferred.endsWith("right") ? "right" : "left");
+  const preferredSide: "left" | "right" = "right";
   const chain = await resolveProviderChain(tenantId, agent?.aiProviderId, agent?.modelOverride).catch(() => []);
   if (!chain.length) return null;
 
   const candidates = collectPlacementCandidates(layout, preferred);
-  const compactRegions = layout.regions.slice(0, 24).map((r) => `${r.tag}${r.pos === "fixed" || r.pos === "sticky" ? `:${r.pos}` : ""}${r.role ? `:${r.role}` : ""}${r.label ? ` "${r.label}"` : ""} @${r.x},${r.y} ${r.w}x${r.h}`);
-  const compactControls = layout.controls.slice(0, 32).map((c) => `${c.kind}${c.label ? ` "${c.label}"` : ""} @${c.x},${c.y} ${c.w}x${c.h}`);
+  const compactRegions = layout.regions
+    .filter((r) => isAnchoredPos(r.pos) || isDialogRegion(r))
+    .slice(0, 24)
+    .map((r) => `${r.tag}${isAnchoredPos(r.pos) ? `:${r.pos}` : ""}${r.role ? `:${r.role}` : ""}${r.label ? ` "${r.label}"` : ""} @${r.x},${r.y} ${r.w}x${r.h}`);
+  const compactControls = layout.controls
+    .filter((c) => isAnchoredPos(c.pos))
+    .slice(0, 32)
+    .map((c) => `${c.kind}${c.label ? ` "${c.label}"` : ""} @${c.x},${c.y} ${c.w}x${c.h}`);
   const payload = {
-    preferredCorner: preferred,
     preferredSide,
+    allowedCorners: [...CORNER_PREFERENCE_ORDER],
     path: cleanText(input.path, 180),
     title: cleanText(input.title, 100),
     viewport: layout.viewport,
@@ -475,8 +379,19 @@ export async function choosePlacementWithAi(input: {
       maxTokens: 180,
       timeoutMs: Math.max(2000, Math.min(6000, settings.chatTimeoutMs || 5000)),
     });
-    const parsed = parsePlacementReply(res.content || "", candidates.map((c) => c.corner).filter((c): c is AvatarCorner => !!c), { candidates, layout });
+    const parsed = parsePlacementReply(res.content || "", [...CORNER_PREFERENCE_ORDER], { candidates, layout });
     if (!parsed) return null;
+    const chosen = candidates.find((c) => c.placement === parsed.placement);
+    if (!chosen) return null;
+    // Enforce the spatial guarantees even if the model disobeys the prompt:
+    // never accept a corner with more fixed-UI overlap than the clearest one,
+    // and never accept a left corner when a right corner is at least as clear.
+    const bestRisk = candidates[0]?.risk ?? 0;
+    if (chosen.risk > bestRisk + 1e-9) return null;
+    if (chosen.side === "left") {
+      const bestRightRisk = Math.min(...candidates.filter((c) => c.side === "right").map((c) => c.risk));
+      if (bestRightRisk <= chosen.risk + 1e-9) return null;
+    }
     return {
       placement: parsed.placement,
       reason: parsed.reason,

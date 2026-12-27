@@ -29,7 +29,7 @@ import {
   htmlIsSafe,
 } from "../src/lib/assistant-protocol";
 import { resolveAssistantPolicy } from "../src/lib/assistant-policy";
-import { buildSpeechSessionTranscript, mergeSpeechBoundary, toSpeechText, normalizeSpeechLang } from "../src/lib/speech-transcript";
+import { buildSpeechSessionTranscript, collapseRepeatedSpeech, isSamsungAndroidBrowser, mergeSpeechBoundary, toSpeechText, normalizeSpeechLang } from "../src/lib/speech-transcript";
 import { buildWidgetSnippet, WIDGET_FILE, WIDGET_CONTENT_HASH } from "../src/lib/widget-snippet";
 import { parseWidgetSettings, mergeWidgetSettings } from "../src/lib/tenant-settings";
 import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings } from "../src/lib/avatar/config";
@@ -441,6 +441,16 @@ test("speech transcript utilities merge overlaps, sessions and markdown-free spe
   } as any);
   assert.equal(built.text, "سلام دنیا");
   assert.equal(built.interim, true);
+  const repeatedFinals = buildSpeechSessionTranscript({
+    length: 2,
+    0: { isFinal: true, 0: { transcript: "سلام" } },
+    1: { isFinal: true, 0: { transcript: "سلام" } },
+  } as any);
+  assert.equal(repeatedFinals.text, "سلام", "repeated cumulative final segments must be merged without duplication");
+  assert.equal(isSamsungAndroidBrowser("Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36"), true);
+  assert.equal(isSamsungAndroidBrowser("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/121 Mobile Safari/537.36"), false);
+  assert.equal(collapseRepeatedSpeech("سلام سلام خوبی خوبی"), "سلام خوبی");
+  assert.equal(collapseRepeatedSpeech("سلام خوبی سلام خوبی چطوری"), "سلام خوبی چطوری");
   assert.equal(toSpeechText("**سلام** [لینک](https://x.test)\n```js\nx()\n```"), "سلام لینک");
   assert.equal(normalizeSpeechLang("fa"), "fa-IR");
   assert.equal(normalizeSpeechLang("en-us"), "en-US");
@@ -450,9 +460,10 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
   const loader = fs.readFileSync("public/widget.js", "utf8");
   const hashed = fs.readFileSync(`public/${WIDGET_FILE}`, "utf8");
   assert.equal(crypto.createHash("sha256").update(hashed).digest("hex").slice(0, 10), WIDGET_CONTENT_HASH, "hashed loader must be the minified build of public/widget.js");
-  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "smartPlacementEnabled", "b-place-wait", "corner-top", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch", "point:"]) {
+  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "smartPlacementEnabled", "b-place-wait", "corner-top", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch"]) {
     assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
   }
+  assert.ok(!loader.includes("point:"), "smart placement must only allow the four corners");
   assert.ok(!/new Function|eval\s*\(/.test(loader), "loader must not use eval/new Function (host CSP safe)");
   const snippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t" });
   assert.ok(snippet.includes(WIDGET_FILE));
@@ -587,22 +598,23 @@ test("smart placement sanitizes layouts, scores corners and caches by HTML finge
       { tag: "DIV", pos: "fixed", role: "", label: "Promo", x: 16, y: 16, w: 300, h: 140 },
       { tag: "DIV", pos: "fixed", role: "", label: "Promo 2", x: 884, y: 16, w: 300, h: 140 },
     ],
-    controls: [{ kind: "button", label: "Accept", x: 1000, y: 730, w: 120, h: 40 }, { kind: "button", label: "Ignore me", x: "NaN", y: 0, w: 0, h: 0 }],
+    controls: [{ kind: "button", label: "Accept", pos: "fixed", x: 1000, y: 730, w: 120, h: 40 }, { kind: "button", label: "Ignore me", x: "NaN", y: 0, w: 0, h: 0 }],
   });
   assert.equal(layout.regions.length, 3);
   assert.equal(layout.regions[0].label, "Cookie banner script");
   assert.equal(layout.controls.length, 1);
+  assert.equal(layout.controls[0].pos, "fixed");
   const heuristic = heuristicPlacement(layout, "bottom-left");
-  assert.equal(heuristic.placement, "bottom-left", "clearest free bottom corner wins over blocked top corners");
+  assert.equal(heuristic.placement, "bottom-left", "fixed bottom-right control makes bottom-left the clearest corner");
   assert.ok(heuristic.scores.every((c) => AVATAR_CORNER_IDS.includes(c.corner)));
   assert.ok(heuristic.scores.find((c) => c.corner === "top-left")!.risk > heuristic.scores.find((c) => c.corner === "bottom-left")!.risk);
-  const empty = heuristicPlacement(sanitizePlacementLayout({ viewport: { w: 1280, h: 800 }, fabSize: 64 }), "bottom-right");
-  assert.equal(empty.placement, "bottom-right");
+  const empty = heuristicPlacement(sanitizePlacementLayout({ viewport: { w: 1280, h: 800 }, fabSize: 64 }), "bottom-left");
+  assert.equal(empty.placement, "bottom-right", "empty layout still prefers the right side even when left was requested");
   const bannerOnly = heuristicPlacement(sanitizePlacementLayout({
     viewport: { w: 1200, h: 800 }, fabSize: 116,
     regions: [{ tag: "div", pos: "fixed", role: "", label: "cookie", x: 0, y: 700, w: 1200, h: 100 }],
   }), "bottom-left");
-  assert.equal(bannerOnly.placement, "top-left", "when both bottom corners are blocked, preferred top corner wins the tie");
+  assert.equal(bannerOnly.placement, "top-right", "when both bottom corners are blocked, the right top corner wins the tie");
   assert.equal(placementFingerprint(layout).length, 32);
   assert.notEqual(placementFingerprint(layout), placementFingerprint({ ...layout, fabSize: 120 }));
   assert.notEqual(placementFingerprint(layout, "left"), placementFingerprint(layout, "right"), "side preference is part of the placement cache key");
@@ -623,47 +635,76 @@ test("smart placement AI reply parsing is strict and tolerant of wrappers", () =
   assert.equal(parsePlacementReply('{"placement":"top-right"}', ["bottom-left"])?.placement, undefined);
 });
 
-test("smart placement supports free points anywhere and control-adjacent candidates", () => {
+test("smart placement only offers the four corners and ignores scrollable content", () => {
+  const scrollable = sanitizePlacementLayout({
+    viewport: { w: 1200, h: 800 },
+    fabSize: 116,
+    regions: [
+      { tag: "header", pos: "static", role: "banner", label: "page header", x: 0, y: 0, w: 1200, h: 120 },
+      { tag: "footer", pos: "static", role: "contentinfo", label: "page footer", x: 0, y: 700, w: 1200, h: 100 },
+    ],
+    controls: [
+      { kind: "button", label: "scrollable buy button", pos: "static", x: 1000, y: 720, w: 140, h: 48 },
+      { kind: "button", label: "legacy control without pos", x: 1000, y: 720, w: 140, h: 48 },
+    ],
+  });
+  const candidates = collectPlacementCandidates(scrollable, "bottom-left");
+  assert.deepEqual(candidates.map((c) => c.placement).sort(), [...AVATAR_CORNER_IDS].sort());
+  assert.ok(candidates.every((c) => c.kind === "corner" && c.corner === c.placement));
+  assert.equal(heuristicPlacement(scrollable, "bottom-left").placement, "bottom-right", "scrollable content must not push the FAB away from bottom-right");
+
   const layout = sanitizePlacementLayout({
     viewport: { w: 1200, h: 800 },
     fabSize: 116,
     regions: [{ tag: "div", pos: "fixed", role: "dialog", label: "ride options sheet", x: 0, y: 430, w: 1200, h: 370 }],
-    controls: [{ kind: "button", label: "current location", x: 1116, y: 360, w: 48, h: 48 }],
+    controls: [{ kind: "button", label: "current location", pos: "fixed", x: 1116, y: 360, w: 48, h: 48 }],
   });
-  const candidates = collectPlacementCandidates(layout, "bottom-left");
-  const above = candidates.find((c) => c.kind === "control" && c.label.includes("above button") && c.label.includes("current location"));
-  assert.ok(above, "control-adjacent position above the map button must be offered");
-  assert.equal(above!.risk, 0);
-  assert.ok(above!.placement.startsWith("point:"));
-  // The map button's above-candidate may be clamped to the right safe margin,
-  // but must still sit fully above the button.
-  assert.ok(above!.box.y + above!.box.h <= 360);
   const allowed = [...AVATAR_CORNER_IDS];
-  assert.equal(parsePlacementReply(JSON.stringify({ candidate: above!.id, reason: "clear of map button" }), allowed, { candidates, layout })?.placement, above!.placement);
-  assert.deepEqual(parsePlacementValue("point:930:320", layout), { kind: "point", placement: "point:930:320", x: 930, y: 320 });
-  assert.equal(parsePlacementValue("point:99999:-50", layout)?.placement, "point:1068:16", "out-of-bounds points clamp into the viewport safe margin");
-  assert.equal(parsePlacementReply('{"x":99999,"y":-50,"reason":"clamped"}', [], { candidates, layout })?.placement, "point:1068:16");
-  assert.equal(parsePlacementReply('{"placement":{"x":500,"y":300}}', [], { candidates, layout })?.placement, "point:500:300");
-  assert.equal(parsePlacementValue("point:abc:def", layout), null);
-  // Deterministic fallback keeps the safe corner behavior.
+  const cornerCandidates = collectPlacementCandidates(layout, "bottom-left");
+  assert.equal(cornerCandidates.length, 4);
   const fallback = heuristicPlacement(layout, "bottom-left");
-  assert.ok(AVATAR_CORNER_IDS.includes(fallback.placement as any));
-  assert.equal(fallback.placement, "top-left");
+  assert.equal(fallback.placement, "top-right", "a fixed bottom sheet pushes the FAB to the top, preferring the right side");
+  const topRight = cornerCandidates.find((c) => c.placement === "top-right")!;
+  assert.equal(parsePlacementReply(JSON.stringify({ candidate: topRight.id, reason: "clear of bottom sheet" }), allowed, { candidates: cornerCandidates, layout })?.placement, "top-right");
+  assert.equal(parsePlacementValue("point:930:320", layout), null, "free points are not accepted");
+  assert.equal(parsePlacementReply('{"x":930,"y":320,"reason":"free point"}', allowed, { candidates: cornerCandidates, layout }), null);
+  assert.equal(parsePlacementReply('{"placement":{"x":500,"y":300}}', allowed, { candidates: cornerCandidates, layout }), null);
+  assert.equal(parsePlacementReply("point:930:320", allowed), null);
+  assert.equal(parsePlacementValue("top-right", layout)?.placement, "top-right");
+
+  // A fixed floating button at bottom-right blocks it; top-right still wins over bottom-left.
+  const fixedButton = sanitizePlacementLayout({
+    viewport: { w: 1200, h: 800 },
+    fabSize: 116,
+    controls: [{ kind: "button", label: "support", pos: "fixed", x: 1080, y: 680, w: 80, h: 80 }],
+  });
+  assert.equal(heuristicPlacement(fixedButton, "bottom-right").placement, "top-right", "right side is preferred over left when bottom-right has a fixed button");
+  // When right corners are blocked, the left side is used.
+  const rightBlocked = sanitizePlacementLayout({
+    viewport: { w: 1200, h: 800 },
+    fabSize: 116,
+    regions: [
+      { tag: "div", pos: "fixed", role: "dialog", label: "right drawer", x: 900, y: 0, w: 300, h: 800 },
+      { tag: "div", pos: "fixed", role: "", label: "bottom sheet", x: 0, y: 650, w: 1200, h: 150 },
+    ],
+  });
+  assert.equal(heuristicPlacement(rightBlocked, "bottom-right").placement, "top-left");
 });
 
-test("smart placement prefers configured side, or right on mobile when unset", () => {
-  assert.equal(preferredPlacementSide("left", true, 390), "left");
+test("smart placement always prefers the right side for right-handed reach", () => {
+  assert.equal(preferredPlacementSide("left", true, 390), "right");
   assert.equal(preferredPlacementSide("right", true, 390), "right");
-  assert.equal(preferredPlacementSide("left", true, 1280), "left");
-  assert.equal(preferredPlacementSide("left", false, 390), "right", "unset mobile position prefers right for reach");
+  assert.equal(preferredPlacementSide("left", true, 1280), "right");
+  assert.equal(preferredPlacementSide("left", false, 390), "right");
   assert.equal(preferredPlacementSide("right", false, 390), "right");
-  assert.equal(preferredPlacementSide("left", false, 1280), "left");
+  assert.equal(preferredPlacementSide("left", false, 1280), "right");
   const layout = sanitizePlacementLayout({ viewport: { w: 390, h: 800 }, fabSize: 92 });
-  const rightCorner = heuristicPlacement(layout, "bottom-right");
+  const rightCorner = heuristicPlacement(layout, "bottom-left");
   assert.equal(rightCorner.placement, "bottom-right");
-  const mobileCandidates = collectPlacementCandidates(layout, "bottom-right");
+  const mobileCandidates = collectPlacementCandidates(layout, "bottom-left");
+  assert.equal(mobileCandidates[0].placement, "bottom-right");
   assert.ok(mobileCandidates.every((c) => c.side === "left" || c.side === "right"));
-  assert.ok(mobileCandidates.some((c) => c.side === "right"));
+  assert.equal(mobileCandidates[0].side, "right");
 });
 
 test("placement tickets and visitor cookies are signed and validated", () => {

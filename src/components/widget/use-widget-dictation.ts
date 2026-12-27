@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   buildSpeechSessionTranscript,
+  collapseRepeatedSpeech,
+  isSamsungAndroidBrowser,
   mergeSpeechBoundary,
   type SpeechResultListLike,
 } from "@/lib/speech-transcript";
@@ -115,8 +117,12 @@ export function useBrowserDictation(options: {
     const sessionId = ++sessionSeqRef.current;
     let ended = false;
     sessionTextRef.current = "";
+    // Samsung Internet's Web Speech implementation repeats words when
+    // continuous mode is enabled; use one-shot sessions there and collapse
+    // any leftover repeated segments.
+    const samsungBrowser = isSamsungAndroidBrowser(typeof navigator !== "undefined" ? navigator.userAgent : "");
     rec.lang = optionsRef.current.lang;
-    rec.continuous = true;
+    rec.continuous = !samsungBrowser;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
 
@@ -125,10 +131,12 @@ export function useBrowserDictation(options: {
     rec.onresult = (event) => {
       if (!isCurrentSession()) return;
       const built = buildSpeechSessionTranscript(event.results);
-      sessionTextRef.current = built.text;
-      const combined = mergeSpeechBoundary(committedRef.current, built.text);
-      currentTranscriptRef.current = combined;
-      emitTranscript(combined, built.interim);
+      const sessionText = samsungBrowser ? collapseRepeatedSpeech(built.text) : built.text;
+      sessionTextRef.current = sessionText;
+      const combined = mergeSpeechBoundary(committedRef.current, sessionText);
+      const cleanCombined = samsungBrowser ? collapseRepeatedSpeech(combined) : combined;
+      currentTranscriptRef.current = cleanCombined;
+      emitTranscript(cleanCombined, built.interim);
     };
 
     rec.onerror = (event) => {
