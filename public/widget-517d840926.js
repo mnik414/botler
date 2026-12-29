@@ -1,4 +1,4 @@
-/*! Botler Widget Loader legacy alias -> v3.1.6 (widget-3e426bc709.js) */
+/*! Botler Widget Loader legacy alias -> v3.1.6 (widget-7cde2e3a86.js) */
 (function (w, d) {
   "use strict";
   if (w.AIReceptionist && w.AIReceptionist.__loaded) return;
@@ -15,7 +15,7 @@
   }
   if (!w.BotlerWidget) w.BotlerWidget = w.AIReceptionist;
   var s = d.createElement("script");
-  s.src = base + "/widget-3e426bc709.js?v=3.1.6";
+  s.src = base + "/widget-7cde2e3a86.js?v=3.1.6";
   s.async = true;
   (d.head || d.documentElement).appendChild(s);
 })(window, document);

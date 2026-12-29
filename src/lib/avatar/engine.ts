@@ -171,6 +171,7 @@ const CSS = `
 .bav-fx{position:absolute;inset:0;overflow:visible}
 .bav-particle{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;will-change:transform,opacity}
 .bav-say{position:absolute;left:0;top:0;z-index:2;width:max-content;max-width:min(270px,calc(100% - 24px));background:#fff;color:#2a1b4a;border-radius:20px;padding:10px 15px;font-size:15px;line-height:1.38;font-weight:700;pointer-events:none;opacity:0;transition:opacity .18s;filter:drop-shadow(0 8px 18px rgba(30,14,60,.22));will-change:transform}
+.bav-say.bav-say-anchored{position:fixed}
 .bav-say.on{opacity:1}
 .bav-say:after{content:"";position:absolute;left:var(--tail,50%);bottom:-6px;width:16px;height:16px;margin-left:-8px;background:inherit;border-radius:4px;transform:rotate(45deg);z-index:-1}
 .bav-say.bav-say-below:after{bottom:auto;top:-6px}
@@ -1303,6 +1304,24 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     const maxX = Math.max(margin, bounds.w - bw - margin);
     const bx = clamp(cx - bw / 2, margin, maxX);
     const spaceAbove = box.y - gap - margin;
+    const tail = clamp(cx - bx, 22, Math.max(22, bw - 22));
+    // While resting on the bottom anchor, the mascot moves via CSS `bottom`
+    // (including browser toolbar hide/show during scroll). Position the bubble
+    // with the exact same CSS bottom + safe-area formula so both move in the
+    // same compositor frame instead of the bubble lagging behind a JS frame.
+    if (isFixed && bottomAnchor && !isOpen && spaceAbove >= bh) {
+      const off = computeBottomOffset();
+      sayEl.classList.add("bav-say-anchored");
+      sayEl.classList.remove("bav-say-below");
+      sayEl.style.top = "auto";
+      sayEl.style.bottom = `calc(${Math.max(0, off) + size + gap}px + env(safe-area-inset-bottom,0px))`;
+      sayEl.style.transform = `translate3d(${bx.toFixed(1)}px,0,0)`;
+      sayEl.style.setProperty("--tail", `${tail.toFixed(1)}px`);
+      return;
+    }
+    sayEl.classList.remove("bav-say-anchored");
+    sayEl.style.top = "0";
+    sayEl.style.bottom = "auto";
     const spaceBelow = bounds.h - (box.y + box.h) - gap - margin;
     const preferBelow = dockTop || !!(dockPoint && !perchPoint && homeSpot().y < size + 24);
     const below = preferBelow || (spaceAbove < bh && (spaceBelow >= bh || spaceBelow > spaceAbove));
@@ -1311,7 +1330,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     const by = clamp(rawY, margin, maxY);
     sayEl.classList.toggle("bav-say-below", below);
     sayEl.style.transform = `translate3d(${bx.toFixed(1)}px,${by.toFixed(1)}px,0)`;
-    sayEl.style.setProperty("--tail", `${clamp(cx - bx, 22, Math.max(22, bw - 22)).toFixed(1)}px`);
+    sayEl.style.setProperty("--tail", `${tail.toFixed(1)}px`);
   }
 
   // ── frame loop ─────────────────────────────────────────────────────────
