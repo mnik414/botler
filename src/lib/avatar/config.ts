@@ -169,6 +169,8 @@ export interface AvatarSettings {
   customColor: string;
   size: AvatarSize;
   preset: AvatarPreset;
+  // Whether the soft elliptical floor shadow is rendered under the mascot.
+  shadow: boolean;
   interactions: AvatarInteractions;
 }
 
@@ -288,6 +290,7 @@ export function avatarPresetSettings(preset: AvatarPreset, base?: AvatarSettings
     customColor: cur.customColor,
     size: cur.size,
     preset,
+    shadow: cur.shadow,
     interactions: inter,
   };
 }
@@ -309,6 +312,7 @@ export function normalizeAvatarSettings(raw: any, base?: AvatarSettings): Avatar
   const customColor = normalizeHexColor(obj.customColor) || fallback.customColor || charDef.palettes[0].body;
   const size: AvatarSize = (AVATAR_SIZE_IDS as readonly string[]).includes(obj.size) ? (obj.size as AvatarSize) : fallback.size;
   const preset: AvatarPreset = (AVATAR_PRESET_IDS as readonly string[]).includes(obj.preset) ? (obj.preset as AvatarPreset) : fallback.preset;
+  const shadow = typeof obj.shadow === "boolean" ? obj.shadow : fallback.shadow;
 
   const hasInteractions = obj.interactions && typeof obj.interactions === "object" && !Array.isArray(obj.interactions);
   let interBase: AvatarInteractions;
@@ -339,7 +343,7 @@ export function normalizeAvatarSettings(raw: any, base?: AvatarSettings): Avatar
     actions: patch.actions !== undefined ? normalizeActions(patch.actions, interBase.actions) : [...interBase.actions],
   };
 
-  return { character, palette, customColor, size, preset, interactions };
+  return { character, palette, customColor, size, preset, shadow, interactions };
 }
 
 function defaultAvatarSettingsRaw(): AvatarSettings {
@@ -350,6 +354,7 @@ function defaultAvatarSettingsRaw(): AvatarSettings {
     customColor: pal.body,
     size: "md",
     preset: "playful",
+    shadow: true,
     interactions: cloneInteractions(PRESET_INTERACTIONS.playful),
   };
 }

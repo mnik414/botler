@@ -502,7 +502,7 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
   const loader = fs.readFileSync("public/widget.js", "utf8");
   const hashed = fs.readFileSync(`public/${WIDGET_FILE}`, "utf8");
   assert.equal(crypto.createHash("sha256").update(hashed).digest("hex").slice(0, 10), WIDGET_CONTENT_HASH, "hashed loader must be the minified build of public/widget.js");
-  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "launcherSize", "--b-scale", "smartPlacementEnabled", "b-place-wait", "corner-top", "routeRules", "applyActiveRouteRule", "setMargins", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch"]) {
+  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "launcherSize", "--b-scale", "smartPlacementEnabled", "b-place-wait", "corner-top", "routeRules", "applyActiveRouteRule", "setMargins", "showShadow", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch"]) {
     assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
   }
   assert.ok(!/\bpoint\s*:/.test(loader), "smart placement must only allow the four corners");
@@ -525,6 +525,7 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(legacy.smartPlacementMode, "smooth");
   assert.equal(legacy.avatar.character, "pip");
   assert.equal(legacy.avatar.preset, "playful");
+  assert.equal(legacy.avatar.shadow, true);
   assert.equal(legacy.avatar.interactions.actions.length, AVATAR_ACTION_IDS.length);
   // Returned objects must not share mutable defaults.
   legacy.avatar.interactions.actions.push("dance");
@@ -565,6 +566,8 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(parsed.avatar.interactions.volume, 100);
   assert.equal(parsed.avatar.interactions.napAfterSec, 10);
   assert.deepEqual(parsed.avatar.interactions.actions, ["dance", "jump"]);
+  assert.equal(parseWidgetSettings(JSON.stringify({ avatar: { shadow: false } })).avatar.shadow, false);
+  assert.equal(parseWidgetSettings(JSON.stringify({ avatar: { shadow: "nope" } })).avatar.shadow, true);
 
   const invalid = parseWidgetSettings(JSON.stringify({
     launcherStyle: "rocket",
@@ -581,8 +584,11 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(invalid.avatar.interactions.idle, "lively");
   assert.equal(invalid.avatar.interactions.volume, 45);
 
-  const calm = mergeWidgetSettings("{}", { launcherStyle: "mascot", avatar: { preset: "calm", character: "mochi", palette: "rose" } });
+  const calm = mergeWidgetSettings("{}", { launcherStyle: "mascot", avatar: { preset: "calm", character: "mochi", palette: "rose", shadow: false } });
   assert.equal(calm.launcherStyle, "mascot");
+  assert.equal(calm.avatar.shadow, false);
+  assert.equal(avatarPresetSettings("freedom", calm.avatar).shadow, false);
+  assert.equal(mergeWidgetSettings(JSON.stringify(calm), { avatar: { palette: "sky" } }).avatar.shadow, false);
   assert.equal(calm.avatar.preset, "calm");
   assert.equal(calm.avatar.interactions.drag, false);
   assert.equal(calm.avatar.interactions.sound, false);

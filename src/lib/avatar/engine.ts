@@ -40,6 +40,7 @@ export interface AvatarMountOptions {
   volume?: number;
   interactions?: Partial<AvatarInteractions>;
   actions?: AvatarActionId[];
+  showShadow?: boolean;
   reducedMotion?: boolean;
   entrance?: boolean;
   onAction?: (action: AvatarActionId) => void;
@@ -330,6 +331,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   const allowNap = interactive && inter.nap;
   const allowChatter = interactive && inter.idleChatter;
   const allowEntrance = options.entrance !== false;
+  const showShadow = options.showShadow !== false;
   const actionAllow = makeSet(inter.actions);
 
   let reduced = options.reducedMotion;
@@ -390,6 +392,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     host.appendChild(root);
     ground.style.width = `${size}px`;
     ground.style.height = `${Math.max(10, Math.round(size * 0.14))}px`;
+    if (!showShadow) ground.style.display = "none";
   }
 
   // ── geometry / state ───────────────────────────────────────────────────
@@ -458,6 +461,17 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   let bottomAnchor = false;
 
   const floor = () => Math.max(bottomInset, bounds.h - size - bottomInset);
+  // The shadow keeps its own fixed ground plane. Unlike the mascot anchor it
+  // must not switch between CSS bottom anchoring and translated coordinates
+  // when a hop/jump releases the anchor, otherwise it drops to the viewport
+  // edge mid-air. CSS bottom also tracks the safe-area inset on mobile.
+  function syncGroundBase() {
+    if (!ground) return;
+    const bottom = Math.max(0, bottomInset - 3);
+    ground.style.top = "auto";
+    ground.style.bottom = isFixed ? `calc(${bottom}px + env(safe-area-inset-bottom,0px))` : `${bottom}px`;
+  }
+  syncGroundBase();
   function clampDock(p: { x: number; y: number }) {
     return {
       x: clamp(p.x, 0, Math.max(0, bounds.w - size)),
@@ -510,10 +524,6 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     bottomAnchor = true;
     anchor.style.top = "auto";
     anchor.style.bottom = `calc(${off}px + env(safe-area-inset-bottom,0px))`;
-    if (ground) {
-      ground.style.top = "auto";
-      ground.style.bottom = `calc(${Math.max(0, off - 3)}px + env(safe-area-inset-bottom,0px))`;
-    }
     syncPhysicalPos();
   }
   function releaseBottomAnchor() {
@@ -524,10 +534,6 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       anchor.style.bottom = "auto";
       anchor.style.top = "0";
       anchor.style.transform = `translate3d(${pos.x.toFixed(2)}px,${pos.y.toFixed(2)}px,0)`;
-    }
-    if (ground) {
-      ground.style.bottom = "auto";
-      ground.style.top = "0";
     }
   }
   const ease = (dt: number, k: number) => 1 - Math.exp(-dt * k);
@@ -648,6 +654,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (isFixed && (isOpen || hidden)) return;
     sayEl.textContent = String(text).slice(0, 160);
     sayEl.classList.add("on");
+    placeSay();
     clearTimer(sayTimer);
     sayTimer = setTimer(() => { if (sayEl) sayEl.classList.remove("on"); }, ms);
   }
@@ -1250,6 +1257,51 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     refs.tongue.style.opacity = F.o > 0.15 ? "1" : "0";
   }
 
+  // ── live overlays (shadow + speech bubble) ─────────────────────────────
+  function readAnchorBox() {
+    if (anchor && typeof anchor.getBoundingClientRect === "function") {
+      try {
+        const r = anchor.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          const p = toLocal(r.left, r.top);
+          return { x: p.x, y: p.y, w: r.width, h: r.height };
+        }
+      } catch { /* ignore */ }
+    }
+    return { x: pos.x, y: pos.y, w: size, h: size };
+  }
+  function placeShadow() {
+    if (!ground || !showShadow) return;
+    const box = readAnchorBox();
+    const h = clamp((floor() - pos.y - off) / 260, 0, 1);
+    ground.style.transform = `translate3d(${box.x.toFixed(2)}px,0,0) scale(${(1 - h * 0.5).toFixed(3)})`;
+    const hovering = !!(dockPoint && !perchPoint && homeSpot().y < floor() - 48);
+    const hiddenByState = perchPoint || dockTop || hovering || (isFixed && hidden) || pos.y > floor() + 8;
+    ground.style.opacity = hiddenByState ? "0" : String(clamp(1 - h * 0.8, 0, 1));
+  }
+  function placeSay() {
+    if (!sayEl || !sayEl.classList.contains("on")) return;
+    const bw = sayEl.offsetWidth;
+    const bh = sayEl.offsetHeight;
+    if (!bw || !bh) return;
+    const box = readAnchorBox();
+    const cx = box.x + box.w / 2;
+    const gap = 12;
+    const margin = 12;
+    const maxX = Math.max(margin, bounds.w - bw - margin);
+    const bx = clamp(cx - bw / 2, margin, maxX);
+    const spaceAbove = box.y - gap - margin;
+    const spaceBelow = bounds.h - (box.y + box.h) - gap - margin;
+    const preferBelow = dockTop || !!(dockPoint && !perchPoint && homeSpot().y < size + 24);
+    const below = preferBelow || (spaceAbove < bh && (spaceBelow >= bh || spaceBelow > spaceAbove));
+    const rawY = below ? box.y + box.h + gap : box.y - bh - gap;
+    const maxY = Math.max(margin, bounds.h - bh - margin);
+    const by = clamp(rawY, margin, maxY);
+    sayEl.classList.toggle("bav-say-below", below);
+    sayEl.style.transform = `translate3d(${bx.toFixed(1)}px,${by.toFixed(1)}px,0)`;
+    sayEl.style.setProperty("--tail", `${clamp(cx - bx, 22, Math.max(22, bw - 22)).toFixed(1)}px`);
+  }
+
   // ── frame loop ─────────────────────────────────────────────────────────
   function frame(now: number) {
     if (destroyed) return;
@@ -1443,25 +1495,8 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     refs.pR.setAttribute("transform", `translate(${(140 + pawY * 48).toFixed(2)} ${(180 - pawY * 88 - Math.max(0, pd) * 2).toFixed(2)}) rotate(${(pawY * (Math.sin(t * 15) * 32 - 40)).toFixed(2)} 0 14)`);
     refs.pL.setAttribute("transform", `translate(60 ${(180 - Math.max(0, -pd) * 2).toFixed(2)})`);
 
-    if (!isPortrait && ground) {
-      const h = clamp((floor() - pos.y - off) / 260, 0, 1);
-      ground.style.transform = bottomAnchor
-        ? `translate3d(${pos.x.toFixed(2)}px,0,0) scale(${(1 - h * 0.5).toFixed(3)})`
-        : `translate3d(${pos.x.toFixed(2)}px,${bounds.h - 13}px,0) scale(${(1 - h * 0.5).toFixed(3)})`;
-      const hovering = !!(dockPoint && !perchPoint && homeSpot().y < floor() - 48);
-      ground.style.opacity = perchPoint || dockTop || hovering || (isFixed && hidden) || pos.y > floor() + 8 ? "0" : String(clamp(1 - h * 0.8, 0, 1));
-    }
-    if (sayEl && sayEl.classList.contains("on")) {
-      const bw = sayEl.offsetWidth;
-      const bh = sayEl.offsetHeight;
-      const cx = pos.x + size / 2;
-      const bx = clamp(cx - bw * 0.6, 12, Math.max(12, bounds.w - bw - 12));
-      const below = !perchPoint && (dockTop || !!(dockPoint && homeSpot().y < size + 24));
-      sayEl.classList.toggle("bav-say-below", below);
-      const by = Math.max(12, Math.min(bounds.h - bh - 12, below ? pos.y + size + 12 : pos.y - bh - 12));
-      sayEl.style.transform = `translate3d(${bx.toFixed(1)}px,${by.toFixed(1)}px,0)`;
-      sayEl.style.setProperty("--tail", `${clamp(cx - bx, 26, Math.max(26, bw - 26))}px`);
-    }
+    if (!isPortrait) placeShadow();
+    placeSay();
 
     if (!isPortrait) {
       ambientParticles(now);
@@ -1633,6 +1668,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     sideInset = nx;
     bottomInset = nb;
     topInset = nt;
+    syncGroundBase();
     syncSide();
     if (mode2 === "drag") return;
     if (opts.instant) {

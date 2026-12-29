@@ -4,7 +4,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Sparkles, Play, Palette, Volume2, Move, MessageCircle, Moon, Bot, RotateCcw } from "lucide-react";
+import { Sparkles, Play, Palette, Volume2, Move, MessageCircle, Moon, Bot, RotateCcw, Eye, EyeOff } from "lucide-react";
 import {
   AVATAR_ACTION_IDS,
   AVATAR_ACTION_META,
@@ -174,6 +174,7 @@ export function AvatarSettingsPanel({ avatar, onChange, launcherSize = 100 }: { 
       customColor: avatar.customColor,
       size: Math.max(48, Math.round(104 * normalizeLauncherSize(launcherSize) / 100)),
       position: "left",
+      showShadow: avatar.shadow !== false,
       language: "fa",
       interactions: avatar.interactions,
       actions: avatar.interactions.actions,
@@ -362,6 +363,26 @@ export function AvatarSettingsPanel({ avatar, onChange, launcherSize = 100 }: { 
                 );
               })}
             </div>
+          </div>
+
+          <div className="flex items-start justify-between gap-3 rounded-2xl border p-3.5">
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                {avatar.shadow !== false ? <Eye className="size-4 text-primary" /> : <EyeOff className="size-4 text-muted-foreground" />}
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-medium">سایه زیر کاراکتر</div>
+                <div className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+                  سایه بیضی زیر کاراکتر را نشان بده یا کاملاً مخفی کن. در هر دو حالت، حباب گفتگو با حرکت کاراکتر هماهنگ می‌ماند.
+                </div>
+              </div>
+            </div>
+            <Switch
+              checked={avatar.shadow !== false}
+              onCheckedChange={(v) => onChange({ ...avatar, shadow: v })}
+              aria-label="نمایش سایه زیر کاراکتر"
+              data-avatar-shadow={avatar.shadow !== false ? "on" : "off"}
+            />
           </div>
 
           {/* Custom interactions */}

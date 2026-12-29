@@ -2088,6 +2088,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       customColor: av.customColor,
       size: mascotPx,
       position: "left",
+      showShadow: av.shadow !== false,
       language: session?.tenant?.language || "fa",
       interactions: inter,
       actions: Array.isArray(inter.actions) ? inter.actions : undefined,

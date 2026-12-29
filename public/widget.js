@@ -37,7 +37,7 @@
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-c7cc104f6c.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-c3477d08d9.js";
   function normalizeLauncherSize(v) {
     var n = typeof v === "number" ? v : Number(v);
     if (!isFinite(n)) return 100;
@@ -45,7 +45,7 @@
   }
   function launcherScale() { return normalizeLauncherSize(state.launcherSize) / 100; }
   function defaultAvatarConfig() {
-    return { character: "pip", palette: "lavender", customColor: "#b7a4ff", size: "md", preset: "playful", interactions: { drag: true, poke: true, roam: "near", idle: "lively", idleChatter: true, nap: true, napAfterSec: 30, sound: true, volume: 45, aiActions: true, actions: ["dance", "jump", "spin", "wave", "sing", "walk", "hide", "cookie", "nap"] } };
+    return { character: "pip", palette: "lavender", customColor: "#b7a4ff", size: "md", preset: "playful", shadow: true, interactions: { drag: true, poke: true, roam: "near", idle: "lively", idleChatter: true, nap: true, napAfterSec: 30, sound: true, volume: 45, aiActions: true, actions: ["dance", "jump", "spin", "wave", "sing", "walk", "hide", "cookie", "nap"] } };
   }
   var BOTLER_MARK = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 4v16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M7 4.5h4.5a3.25 3.25 0 0 1 0 6.5H7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 11h5a3.25 3.25 0 0 1 0 6.5H7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19.3" cy="4.5" r="1.9" fill="#fbbf24"/></svg>';
 
@@ -533,6 +533,7 @@
         corner: activeCorner(),
         marginX: state.activeRouteRule && !state.activeRouteRule.hidden ? state.activeRouteRule.marginX : undefined,
         marginY: state.activeRouteRule && !state.activeRouteRule.hidden ? state.activeRouteRule.marginY : undefined,
+        showShadow: av.shadow !== false,
         language: state.language || "fa",
         interactions: inter,
         actions: Array.isArray(inter.actions) ? inter.actions.slice(0, 12) : undefined,
