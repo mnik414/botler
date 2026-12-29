@@ -123,7 +123,7 @@ export function PwaProvider({ session, children }: { session: Session; children:
   const [configLoaded, setConfigLoaded] = React.useState(false);
   const [dialog, setDialog] = React.useState<PwaDialog>(null);
   const regRef = React.useRef<ServiceWorkerRegistration | null>(null);
-  const syncingRef = React.useRef(false);
+  const syncingRef = React.useRef<Promise<boolean> | null>(null);
 
   const pushEnabled = !!(pushConfig?.enabled && pushConfig.publicKey);
   const role = session.role;
@@ -173,37 +173,40 @@ export function PwaProvider({ session, children }: { session: Session; children:
     };
   }, []);
 
-  const syncSubscriptionWith = React.useCallback(async (cfg: PushConfig, silent = true): Promise<boolean> => {
-    if (!cfg.enabled || !cfg.publicKey) return false;
-    if (!notificationSupportedNow()) return false;
-    if (Notification.permission !== "granted") return false;
-    if (syncingRef.current) return false;
-    syncingRef.current = true;
-    try {
-      const reg = regRef.current || (await navigator.serviceWorker.ready);
-      let sub = await reg.pushManager.getSubscription();
-      const desiredKey = urlBase64ToUint8Array(cfg.publicKey);
-      if (sub && !keysEqual(sub.options.applicationServerKey as ArrayBuffer | null, desiredKey)) {
-        try { await sub.unsubscribe(); } catch {}
-        sub = null;
+  const syncSubscriptionWith = React.useCallback((cfg: PushConfig, silent = true): Promise<boolean> => {
+    // Share an in-flight sync so concurrent calls (auto-sync + button click)
+    // both observe the same result instead of one falsely reporting failure.
+    if (syncingRef.current) return syncingRef.current;
+    if (!cfg.enabled || !cfg.publicKey) return Promise.resolve(false);
+    if (!notificationSupportedNow()) return Promise.resolve(false);
+    if (Notification.permission !== "granted") return Promise.resolve(false);
+    const task = (async (): Promise<boolean> => {
+      try {
+        const reg = regRef.current || (await navigator.serviceWorker.ready);
+        let sub = await reg.pushManager.getSubscription();
+        const desiredKey = urlBase64ToUint8Array(cfg.publicKey);
+        if (sub && !keysEqual(sub.options.applicationServerKey as ArrayBuffer | null, desiredKey)) {
+          try { await sub.unsubscribe(); } catch {}
+          sub = null;
+        }
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: desiredKey as unknown as BufferSource,
+          });
+        }
+        const payload = typeof sub.toJSON === "function" ? sub.toJSON() : null;
+        if (!payload || !payload.endpoint) throw new Error("اشتراک مرورگر ناقص است");
+        await api("/api/push/subscribe", { method: "POST", body: JSON.stringify(payload) });
+        setSubscribed(true);
+        return true;
+      } catch (e: any) {
+        if (!silent) toast.error(e?.message || "ثبت اشتراک اعلان‌ها ناموفق بود");
+        return false;
       }
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: desiredKey as unknown as BufferSource,
-        });
-      }
-      const payload = typeof sub.toJSON === "function" ? sub.toJSON() : null;
-      if (!payload || !payload.endpoint) throw new Error("اشتراک مرورگر ناقص است");
-      await api("/api/push/subscribe", { method: "POST", body: JSON.stringify(payload) });
-      setSubscribed(true);
-      return true;
-    } catch (e: any) {
-      if (!silent) toast.error(e?.message || "ثبت اشتراک اعلان‌ها ناموفق بود");
-      return false;
-    } finally {
-      syncingRef.current = false;
-    }
+    })();
+    syncingRef.current = task.finally(() => { syncingRef.current = null; });
+    return syncingRef.current;
   }, []);
 
   // Sync an existing granted subscription whenever config/permission is ready.
@@ -250,7 +253,7 @@ export function PwaProvider({ session, children }: { session: Session; children:
     try {
       const fresh = await api<PushConfig>("/api/push/config");
       const cfg = { enabled: !!fresh.enabled, publicKey: fresh.publicKey || "" };
-      setPushConfig(cfg);
+      setPushConfig((prev) => (prev && prev.enabled === cfg.enabled && prev.publicKey === cfg.publicKey ? prev : cfg));
       return cfg;
     } catch {
       return pushConfig;
