@@ -2,11 +2,11 @@
 // admin, docs and widget demo all use this generator).
 import { LAUNCHER_STYLES, type LauncherStyle } from "@/lib/avatar/config";
 
-export const WIDGET_VERSION = "3.1.4";
-export const WIDGET_CONTENT_HASH = "dd00c992d1";
-export const WIDGET_FILE = `widget-dd00c992d1.js`;
+export const WIDGET_VERSION = "3.1.5";
+export const WIDGET_CONTENT_HASH = "bf73955b28";
+export const WIDGET_FILE = `widget-bf73955b28.js`;
 // Legacy content-hashed loader URLs that customers may already have installed.
-export const LEGACY_WIDGET_FILES = ["widget-c62f91e81d.js","widget-05489a9749.js","widget-9efbdece70.js","widget-7984c7e6a1.js","widget-2a110963f9.js","widget-eec81eaaf4.js","widget-517d840926.js","widget-1d46821a73.js","widget-cb02be1ab3.js","widget-a396ac8b03.js","widget-3c96a1c87a.js","widget-ba0ca711ac.js","widget-08f7744f6f.js","widget-1ca970c7ee.js","widget-cfc11b7d3d.js","widget-cda450b711.js","widget-f7e63dbd3e.js"];
+export const LEGACY_WIDGET_FILES = ["widget-c62f91e81d.js","widget-05489a9749.js","widget-9efbdece70.js","widget-7984c7e6a1.js","widget-2a110963f9.js","widget-eec81eaaf4.js","widget-517d840926.js","widget-1d46821a73.js","widget-cb02be1ab3.js","widget-a396ac8b03.js","widget-3c96a1c87a.js","widget-ba0ca711ac.js","widget-08f7744f6f.js","widget-1ca970c7ee.js","widget-cfc11b7d3d.js","widget-cda450b711.js","widget-f7e63dbd3e.js","widget-dd00c992d1.js"];
 
 export interface WidgetSnippetOptions {
   origin: string;

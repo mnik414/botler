@@ -13,6 +13,7 @@ import {
   clearVisitorIdentity,
   getVisitorIdentity,
   linkVisitorIdentity,
+  toPublicCustomerIdentity,
   verifyIdentityToken,
 } from "@/lib/widget-identity";
 
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
       {
         ok: true,
         visitorToken: nextVisitorToken,
-        verifiedIdentity: verifiedIdentity || null,
+        verifiedIdentity: toPublicCustomerIdentity(verifiedIdentity),
       },
       { headers: { "Cache-Control": "no-store" } },
     );

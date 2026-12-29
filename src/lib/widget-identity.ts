@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 
 export const DEFAULT_IDENTITY_ENDPOINT = "/api/botler/identity";
+export const IDENTITY_EXTRA_MAX_CHARS = 1000;
+export const IDENTITY_EXTRA_MAX_BYTES = 2000;
 const PATH_RE = /^\/api\/botler(?:\/[A-Za-z0-9_-]{1,80})+$/;
 const SECRET_RE = /^[A-Za-z0-9._-]{16,200}$/;
 
@@ -23,6 +25,45 @@ export interface VerifiedCustomerIdentity {
     endDate: string;
     daysRemaining: number;
   };
+  /** Site-generated per-customer context. Internal only — never return to the browser API. */
+  extra?: string;
+}
+
+export type PublicCustomerIdentity = Omit<VerifiedCustomerIdentity, "extra">;
+
+export function sanitizeIdentityExtra(input: unknown): string {
+  if (typeof input !== "string") return "";
+  let text = input
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(/[<>]/g, "")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+  if (!text) return "";
+  let chars = Array.from(text);
+  if (chars.length > IDENTITY_EXTRA_MAX_CHARS) {
+    chars = chars.slice(0, IDENTITY_EXTRA_MAX_CHARS);
+  }
+  if (Buffer.byteLength(chars.join(""), "utf8") > IDENTITY_EXTRA_MAX_BYTES) {
+    let lo = 0;
+    let hi = chars.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (Buffer.byteLength(chars.slice(0, mid).join(""), "utf8") <= IDENTITY_EXTRA_MAX_BYTES) lo = mid;
+      else hi = mid - 1;
+    }
+    chars = chars.slice(0, lo);
+  }
+  return chars.join("").trim();
+}
+
+export function toPublicCustomerIdentity(identity: VerifiedCustomerIdentity | null): PublicCustomerIdentity | null {
+  if (!identity) return null;
+  const { extra: _extra, ...rest } = identity;
+  return rest;
 }
 
 interface IdentityClaims {
@@ -37,6 +78,7 @@ interface IdentityClaims {
   name?: string;
   customerId?: string;
   activePlan?: VerifiedCustomerIdentity["activePlan"];
+  extra?: string;
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -203,7 +245,8 @@ export async function verifyIdentityToken(
     }
   }
 
-  return { phone, name, customerId, ...(activePlan ? { activePlan } : {}) };
+  const extra = sanitizeIdentityExtra(claims.extra);
+  return { phone, name, customerId, ...(activePlan ? { activePlan } : {}), ...(extra ? { extra } : {}) };
 }
 
 export async function linkVisitorIdentity(
@@ -212,6 +255,7 @@ export async function linkVisitorIdentity(
   identity: VerifiedCustomerIdentity,
 ) {
   if (!tenantId || !visitorId) return;
+  const extraText = sanitizeIdentityExtra(identity.extra);
   await db.widgetVisitorIdentity.upsert({
     where: { tenantId_visitorId: { tenantId, visitorId } },
     create: {
@@ -221,6 +265,7 @@ export async function linkVisitorIdentity(
       name: identity.name,
       customerId: identity.customerId,
       activePlanJson: identity.activePlan ? JSON.stringify(identity.activePlan) : "",
+      extraText,
       verifiedAt: new Date(),
     },
     update: {
@@ -228,6 +273,7 @@ export async function linkVisitorIdentity(
       name: identity.name,
       customerId: identity.customerId,
       activePlanJson: identity.activePlan ? JSON.stringify(identity.activePlan) : "",
+      extraText,
       verifiedAt: new Date(),
     },
   });
@@ -248,11 +294,13 @@ export async function getVisitorIdentity(
       activePlan = JSON.parse(row.activePlanJson);
     } catch {}
   }
+  const extra = sanitizeIdentityExtra(row.extraText);
   return {
     phone: row.phone,
     name: row.name,
     customerId: row.customerId,
     ...(activePlan ? { activePlan } : {}),
+    ...(extra ? { extra } : {}),
   };
 }
 

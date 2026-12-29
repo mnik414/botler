@@ -1,7 +1,7 @@
 /*! Botler Widget Loader v3.1.4 — styles + animated mascot launcher + perch + four-corner smart placement + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.1.4";
+  var VERSION = "3.1.5";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
@@ -133,7 +133,7 @@
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       var text = typeof w.TextDecoder === "function" ? new w.TextDecoder().decode(bytes) : bin;
       var obj = JSON.parse(text);
-      return [obj.tenantId || "", obj.phone || "", obj.name || "", obj.customerId || ""].join("|");
+      return [obj.tenantId || "", obj.phone || "", obj.name || "", obj.customerId || "", obj.extra || ""].join("|");
     } catch (e) {
       return String(token).slice(0, 60);
     }

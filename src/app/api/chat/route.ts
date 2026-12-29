@@ -634,6 +634,7 @@ export async function POST(req: Request) {
             voiceMode: assistantVoiceMode,
             locale: typeof tenant.language === "string" ? tenant.language : "fa",
             policy: assistantPolicy,
+            verifiedCustomer,
           })
         : await runReceptionist({
             tenantId,

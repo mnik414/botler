@@ -12,6 +12,7 @@ import {
   clearVisitorIdentity,
   getVisitorIdentity,
   linkVisitorIdentity,
+  toPublicCustomerIdentity,
   verifyIdentityToken,
 } from "@/lib/widget-identity";
 
@@ -174,7 +175,7 @@ export async function POST(req: Request) {
       tenant: { id: tenant.id, slug: tenant.slug, name: tenant.name, accentColor: tenant.accentColor, logoUrl: tenant.logoUrl, language: tenant.language },
       agent: { name: tenant.agent?.name || "منشی هوشمند", greetingMessage: widgetSettings.greeting || tenant.agent?.greetingMessage || `سلام! من منشی ${tenant.name} هستم. چطور می‌توانم کمکتان کنم؟` },
       widgetSettings,
-      verifiedIdentity,
+      verifiedIdentity: toPublicCustomerIdentity(verifiedIdentity),
       assistantPolicy,
       serverStt,
       startFlow,

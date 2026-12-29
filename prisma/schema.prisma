@@ -873,6 +873,7 @@ model WidgetVisitorIdentity {
   name           String   @default("")
   customerId     String   @default("")
   activePlanJson String   @default("")
+  extraText      String   @default("")
   verifiedAt     DateTime @default(now())
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt

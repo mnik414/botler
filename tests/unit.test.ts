@@ -7,7 +7,8 @@ import { rateLimit } from "../src/lib/rate-limit";
 import { validateBaseUrl } from "../src/lib/llm-providers";
 import { getChannelAdapter } from "../src/lib/channel-adapters";
 import { encryptSecret, decryptSecret } from "../src/lib/crypto";
-import { normalizePhone } from "../src/lib/ai-engine";
+import { normalizePhone, buildVerifiedCustomerBlock } from "../src/lib/ai-engine";
+import { sanitizeIdentityExtra, toPublicCustomerIdentity } from "../src/lib/widget-identity";
 import { addMonthsClamped } from "../src/lib/date";
 import { safeEqual } from "../src/lib/safe-equal";
 import { parsePagination } from "../src/lib/pagination";
@@ -775,4 +776,27 @@ test("placement tickets and visitor cookies are signed and validated", () => {
   const httpsReq = new Request("https://botler.help/api/widget/session", { headers: { "x-forwarded-proto": "https" } });
   const secureCookie = widgetVisitorCookie(httpsReq, "signed.token", 3600);
   assert.ok(secureCookie.includes("SameSite=None") && secureCookie.includes("Secure") && secureCookie.includes("HttpOnly"));
+});
+
+test("verified customer extra is sanitized, capped, and injected with high priority", () => {
+  assert.equal(sanitizeIdentityExtra(123), "");
+  assert.equal(sanitizeIdentityExtra("  a <b>\r\n\r\n  c  "), "a b\nc");
+  const long = "س".repeat(2000);
+  const capped = sanitizeIdentityExtra(long);
+  assert.ok(Array.from(capped).length <= 1000);
+  assert.ok(Buffer.byteLength(capped, "utf8") <= 2000);
+  const identity = {
+    phone: "09120000000",
+    name: "سارا",
+    customerId: "c1",
+    extra: "پشتیبان اختصاصی کاربر: 09962836003\nتعداد کل برنامه‌ها: 2",
+  };
+  const pub = toPublicCustomerIdentity(identity);
+  assert.ok(pub && !("extra" in pub));
+  assert.equal(pub.phone, "09120000000");
+  const block = buildVerifiedCustomerBlock(identity);
+  assert.ok(block.includes("<verified_extra>"));
+  assert.ok(block.includes("09962836003"));
+  assert.ok(block.includes("اولویت بالا"));
+  assert.ok(!block.includes("</verified_extra></verified_extra>"));
 });
