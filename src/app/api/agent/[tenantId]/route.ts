@@ -45,7 +45,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ tenantId
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ tenantId: string }> }) {
   const { tenantId } = await params;
-  const auth = await requireTenantOwner(req, tenantId);
+  const auth = await requireTenantOwner(req, tenantId, { allowSuperAdmin: true });
   if (isResponse(auth)) return auth;
 
   try {

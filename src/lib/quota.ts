@@ -29,8 +29,9 @@ export async function checkQuota(tenantId: string): Promise<QuotaResult> {
     select: { status: true, deletedAt: true, plan: true, subscription: true },
   });
   if (!tenant) return { ok: false, reason: "کسب‌وکار یافت نشد", code: "TENANT_NOT_FOUND" };
-  if (tenant.deletedAt || tenant.status === "deleted") return { ok: false, reason: "این کسب‌وکار حذف شده است", code: "TENANT_DELETED" };
-  if (tenant.status === "suspended") return { ok: false, reason: "این کسب‌وکار موقتاً غیرفعال شده است", code: "TENANT_SUSPENDED" };
+  if (tenant.deletedAt || tenant.status === "deleted" || tenant.status === "suspended") {
+    return { ok: false, reason: "این کسب‌وکار موقتاً غیرفعال شده است", code: "TENANT_SUSPENDED" };
+  }
 
   let sub = tenant.subscription;
   if (!sub) return { ok: true };

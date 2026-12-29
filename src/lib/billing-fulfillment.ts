@@ -63,7 +63,7 @@ export async function applyPaidInvoiceInTransaction(
       : await tx.subscription.create({
           data: { tenantId: paid.tenantId, planId: snap.id, status: "active", startedAt: now, renewsAt, planSnapshotJson: snapJson },
         });
-    await tx.tenant.update({ where: { id: paid.tenantId }, data: { planId: snap.id, status: "active", deletedAt: null } });
+    await tx.tenant.update({ where: { id: paid.tenantId }, data: { planId: snap.id, status: "active" } });
   } else {
     const currentPlanRow = await tx.plan.findUnique({ where: { id: prev.planId } });
     const currentSnap = parsePlanSnapshot(prev.planSnapshotJson) || (currentPlanRow ? planToSnapshot(currentPlanRow) : null) || snap;
@@ -89,7 +89,7 @@ export async function applyPaidInvoiceInTransaction(
           data: { planId: snap.id, status: "active", startedAt: now, renewsAt, messageUsage: 0, conversationUsage: 0, voiceUsage: 0, tokenUsage: 0, planSnapshotJson: snapJson, pendingPlanId: null, pendingPlanSnapshotJson: "", pendingEffectiveAt: null },
         });
       }
-      await tx.tenant.update({ where: { id: paid.tenantId }, data: { planId: snap.id, status: "active", deletedAt: null } });
+      await tx.tenant.update({ where: { id: paid.tenantId }, data: { planId: snap.id, status: "active" } });
     } else if (isUpgrade || !prevActive) {
       // Upgrade or inactive/expired/trial subscription: new period now, reset usage.
       const renewsAt = addPeriod(now, snap.billingPeriod, snap.customPeriodDays);
@@ -110,7 +110,7 @@ export async function applyPaidInvoiceInTransaction(
           pendingEffectiveAt: null,
         },
       });
-      await tx.tenant.update({ where: { id: paid.tenantId }, data: { planId: snap.id, status: "active", deletedAt: null } });
+      await tx.tenant.update({ where: { id: paid.tenantId }, data: { planId: snap.id, status: "active" } });
     } else if (isDowngrade) {
       // Downgrade takes effect at renewal: keep current plan/snapshot active.
       const effectiveAt = prev.renewsAt && prev.renewsAt.getTime() > now.getTime() ? prev.renewsAt : now;
@@ -130,7 +130,7 @@ export async function applyPaidInvoiceInTransaction(
           planSnapshotJson: snapJson, pendingPlanId: null, pendingPlanSnapshotJson: "", pendingEffectiveAt: null,
         },
       });
-      await tx.tenant.update({ where: { id: paid.tenantId }, data: { planId: snap.id, status: "active", deletedAt: null } });
+      await tx.tenant.update({ where: { id: paid.tenantId }, data: { planId: snap.id, status: "active" } });
     }
   }
 

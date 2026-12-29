@@ -1,10 +1,11 @@
 // Single source of truth for tenant/subscription effective status.
 // Tenant.status (suspended/deleted) and Subscription.status (trial/active/...)
 // are combined here so every UI/API reports the same thing.
-export type EffectiveStatus = "active" | "trial" | "trial_expired" | "past_due" | "canceled" | "suspended" | "deleted";
+export type EffectiveStatus = "active" | "trial" | "trial_expired" | "past_due" | "canceled" | "suspended";
 
 export function effectiveTenantStatus(tenant: { status?: string | null; deletedAt?: Date | string | null }, subscription?: { status?: string | null; renewsAt?: Date | string | null } | null, now = new Date()): EffectiveStatus {
-  if (tenant.deletedAt || tenant.status === "deleted") return "deleted";
+  // Tenants are never deleted. Legacy soft-deleted rows (if any) are treated as suspended.
+  if (tenant.deletedAt || tenant.status === "deleted") return "suspended";
   if (tenant.status === "suspended") return "suspended";
   if (subscription) {
     if (subscription.status === "canceled") return "canceled";
@@ -25,8 +26,7 @@ export const EFFECTIVE_STATUS_LABELS: Record<EffectiveStatus, string> = {
   trial_expired: "آزمایش منقضی",
   past_due: "پرداخت معوق",
   canceled: "لغو شده",
-  suspended: "معلق",
-  deleted: "حذف‌شده",
+  suspended: "غیرفعال",
 };
 
 export function effectiveStatusBadgeClass(status: string): string {
@@ -40,7 +40,6 @@ export function effectiveStatusBadgeClass(status: string): string {
       return "bg-amber-500/15 text-amber-800 border-amber-500/30";
     case "suspended":
     case "canceled":
-    case "deleted":
       return "bg-rose-500/15 text-rose-800 border-rose-500/30";
     default:
       return "bg-zinc-500/15 text-zinc-600 border-zinc-500/30";

@@ -15,6 +15,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const body = await parseJsonLimited<any>(req, 16 * 1024);
     const existing = await db.user.findUnique({ where: { id } });
     if (!existing) return NextResponse.json({ error: "کاربر یافت نشد" }, { status: 404 });
+    if (typeof body.newPassword === "string") {
+      return NextResponse.json({ error: "تغییر رمز کاربران توسط مدیر پلتفرم مجاز نیست" }, { status: 403 });
+    }
+    if (typeof body.role === "string" && (body.role !== "super_admin" || existing.role !== "super_admin")) {
+      return NextResponse.json({ error: "تغییر نقش کاربران کسب‌وکار توسط مدیر پلتفرم مجاز نیست" }, { status: 403 });
+    }
+    if (body.tenantId !== undefined && body.tenantId !== null && body.tenantId !== "") {
+      return NextResponse.json({ error: "انتساب کاربر به کسب‌وکار از پنل مدیر پلتفرم مجاز نیست" }, { status: 403 });
+    }
+    if (body.tenantId !== undefined && existing.role !== "super_admin") {
+      return NextResponse.json({ error: "تغییر کسب‌وکار کاربران کسب‌وکار مجاز نیست" }, { status: 403 });
+    }
     const data: any = {};
     if (typeof body.name === "string" && body.name.trim()) data.name = body.name.trim().slice(0, 200);
     if (typeof body.role === "string") {
@@ -22,22 +34,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       data.role = body.role;
       data.tokenVersion = { increment: 1 };
     }
-    if (body.tenantId === null || typeof body.tenantId === "string") {
-      if (body.tenantId) {
-        const tenant = await db.tenant.findUnique({ where: { id: body.tenantId }, select: { id: true } });
-        if (!tenant) return NextResponse.json({ error: "کسب‌وکار یافت نشد" }, { status: 404 });
-      }
-      data.tenantId = body.tenantId || null;
+    if (body.tenantId !== undefined) {
+      data.tenantId = null;
     }
     if (body.deleted === true) { data.deletedAt = new Date(); data.tokenVersion = { increment: 1 }; }
     if (body.deleted === false) data.deletedAt = null;
     if (body.verifyEmail === true) {
       data.emailVerifiedAt = new Date();
-    }
-    if (typeof body.newPassword === "string" && body.newPassword.length >= 8) {
-      const bcrypt = (await import("bcryptjs")).default;
-      data.passwordHash = await bcrypt.hash(body.newPassword, 12);
-      data.tokenVersion = { increment: 1 };
     }
     if (Object.keys(data).length === 0) return NextResponse.json({ error: "تغییری ارسال نشد" }, { status: 400 });
     if (data.tokenVersion || data.deletedAt !== undefined) {

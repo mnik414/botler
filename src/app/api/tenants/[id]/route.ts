@@ -93,9 +93,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const auth = await requireTenantOwner(req, id);
+    const auth = await requireTenantOwner(req, id, { allowSuperAdmin: true });
     if (isResponse(auth)) return auth;
     const body = await parseJsonLimited<any>(req, 900_000);
+    if (body.deleted !== undefined) {
+      return NextResponse.json({ error: "حذف کسب‌وکار مجاز نیست؛ فقط تعلیق/فعال‌سازی انجام می‌شود" }, { status: 400 });
+    }
     const existing = await db.tenant.findUnique({ where: { id } });
     if (!existing) return NextResponse.json({ error: "کسب‌وکار یافت نشد" }, { status: 404 });
     const isAdmin = auth.user.role === "super_admin";
@@ -170,12 +173,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     if (isAdmin) {
       if (typeof body.status === "string") {
-        if (!["active", "suspended", "trial"].includes(body.status)) return NextResponse.json({ error: "وضعیت نامعتبر است" }, { status: 400 });
+        if (!["active", "suspended", "trial"].includes(body.status)) {
+          return NextResponse.json({ error: "وضعیت نامعتبر است؛ فقط فعال/غیرفعال/آزمایشی مجاز است" }, { status: 400 });
+        }
         data.status = body.status;
-        data.deletedAt = null;
       }
-      if (body.deleted === true) { data.status = "deleted"; data.deletedAt = new Date(); }
-      if (body.deleted === false) { data.status = "active"; data.deletedAt = null; }
       if (body.planId !== undefined) {
         if (!body.planId) return NextResponse.json({ error: "planId نامعتبر است" }, { status: 400 });
         const plan = await db.plan.findUnique({ where: { id: body.planId } });
@@ -204,9 +206,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       data,
       select: { ...PUBLIC_SELECT, website: true, whatsapp: true, socialJson: true, allowedDomainsJson: true, widgetSettingsJson: true, status: true, deletedAt: true, planId: true, plan: true, subscription: { include: { plan: true } } },
     });
+    const auditAction = isAdmin
+      ? tenant.status === "suspended" && existing.status !== "suspended"
+        ? "admin.tenant_suspended"
+        : existing.status === "suspended" && tenant.status === "active"
+          ? "admin.tenant_reactivated"
+          : "admin.tenant_updated"
+      : "owner.tenant_updated";
     await writeAudit({
       req, actor: auth, tenantId: id,
-      action: isAdmin ? "admin.tenant_updated" : "owner.tenant_updated",
+      action: auditAction,
       targetType: "tenant", targetId: id,
       before: { name: existing.name, status: existing.status, allowedDomainsJson: existing.allowedDomainsJson, widgetSettingsJson: existing.widgetSettingsJson, planId: existing.planId },
       after: { name: tenant.name, status: tenant.status, allowedDomainsJson: tenant.allowedDomainsJson, widgetSettingsJson: tenant.widgetSettingsJson, planId: tenant.planId },

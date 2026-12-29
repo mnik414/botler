@@ -48,16 +48,15 @@ export async function POST(req: Request) {
     if (isResponse(auth)) return auth;
     const { parseJsonLimited } = await import("@/lib/http");
     const body = await parseJsonLimited<any>(req, 16 * 1024);
-    const { email, name, password, role = "business_owner", tenantId = null } = body;
+    const { email, name, password, role = "super_admin", tenantId = null } = body;
     if (typeof email !== "string" || typeof name !== "string" || typeof password !== "string" || !email.trim() || !name.trim() || password.length < 8) {
       return NextResponse.json({ error: "ایمیل، نام و رمز عبور (حداقل ۸ کاراکتر) الزامی است" }, { status: 400 });
     }
-    if (!["super_admin", "business_owner", "operator", "end_user"].includes(role)) {
-      return NextResponse.json({ error: "نقش نامعتبر است" }, { status: 400 });
-    }
-    if (tenantId) {
-      const t = await db.tenant.findUnique({ where: { id: tenantId }, select: { id: true } });
-      if (!t) return NextResponse.json({ error: "کسب‌وکار یافت نشد" }, { status: 404 });
+    if (role !== "super_admin" || (tenantId !== null && tenantId !== undefined && tenantId !== "")) {
+      return NextResponse.json(
+        { error: "مدیر پلتفرم فقط می‌تواند مدیر سیستم بسازد؛ حساب‌های کسب‌وکار از مسیر ثبت‌نام یا پنل خود کسب‌وکار ساخته می‌شوند" },
+        { status: 403 },
+      );
     }
     const normalized = email.toLowerCase().trim();
     const exists = await db.user.findUnique({ where: { email: normalized }, select: { id: true } });
@@ -65,11 +64,11 @@ export async function POST(req: Request) {
     const bcrypt = (await import("bcryptjs")).default;
     const passwordHash = await bcrypt.hash(password, 12);
     const user = await db.user.create({
-      data: { email: normalized, name: name.trim().slice(0, 200), passwordHash, role, tenantId: tenantId || null, emailVerifiedAt: new Date() },
+      data: { email: normalized, name: name.trim().slice(0, 200), passwordHash, role: "super_admin", tenantId: null, emailVerifiedAt: new Date() },
       select: { id: true, email: true, name: true, role: true, tenantId: true, createdAt: true },
     });
     const { writeAudit } = await import("@/lib/audit");
-    await writeAudit({ req, actor: auth, tenantId: tenantId || null, action: "admin.user_created", targetType: "user", targetId: user.id, after: { email: user.email, role: user.role, tenantId: user.tenantId } });
+    await writeAudit({ req, actor: auth, tenantId: null, action: "admin.user_created", targetType: "user", targetId: user.id, after: { email: user.email, role: user.role, tenantId: user.tenantId } });
     return NextResponse.json(user, { status: 201 });
   } catch (e) {
     return handleRouteError(e, "admin/users POST");

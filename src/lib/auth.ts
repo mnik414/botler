@@ -74,6 +74,8 @@ export async function getAuthUser(req: Request): Promise<AuthUser | null> {
 
     const { payload } = await jwtVerify(token, getJwtSecret());
     if (!payload.sub || !payload.role) return null;
+    // Impersonation is permanently disabled: reject any legacy impersonated token.
+    if (typeof payload.imp === "string" && payload.imp) return null;
     const sid = typeof payload.sid === "string" ? payload.sid : "";
     if (!sid) return null; // pre-session tokens are no longer accepted
 
@@ -91,25 +93,7 @@ export async function getAuthUser(req: Request): Promise<AuthUser | null> {
     if (!user || user.deletedAt || user.role !== payload.role) return null;
     if ((payload.tv ?? 0) !== user.tokenVersion) return null;
 
-    const impersonatedBy = typeof payload.imp === "string" ? payload.imp : undefined;
-    const adminSid = typeof payload.asid === "string" ? payload.asid : undefined;
-    if (impersonatedBy) {
-      const admin = await db.user.findUnique({ where: { id: impersonatedBy }, select: { role: true, deletedAt: true } });
-      if (!admin || admin.role !== "super_admin" || admin.deletedAt) return null;
-      if (adminSid) {
-        const as = await db.authSession.findUnique({ where: { id: adminSid }, select: { userId: true, revokedAt: true, expiresAt: true } });
-        if (!as || as.userId !== impersonatedBy || as.revokedAt || as.expiresAt.getTime() <= Date.now()) return null;
-      }
-    }
-
-    return {
-      id: user.id,
-      role: user.role,
-      tenantId: user.tenantId,
-      sessionId: sid,
-      ...(impersonatedBy ? { impersonatedBy } : {}),
-      ...(adminSid ? { adminSid } : {}),
-    };
+    return { id: user.id, role: user.role, tenantId: user.tenantId, sessionId: sid };
   } catch {
     return null;
   }
@@ -138,11 +122,13 @@ export interface TenantAuth {
 }
 
 export const TENANT_ROLES = ["business_owner", "operator"];
-export const OWNER_ROLES = ["business_owner", "super_admin"];
+export const OWNER_ROLES = ["business_owner"];
 
 interface RequireTenantOptions {
   roles?: string[];
   allowSuspended?: boolean;
+  /** Only for tenant/platform configuration endpoints, never customer data or chats. */
+  allowSuperAdmin?: boolean;
 }
 
 export async function requireTenant(
@@ -154,10 +140,14 @@ export async function requireTenant(
   if (!user) return unauthorized();
 
   const allowed = opts.roles ?? TENANT_ROLES;
-  if (user.role !== "super_admin" && !allowed.includes(user.role)) return forbidden();
+  const isSuperAdmin = user.role === "super_admin";
+  if (isSuperAdmin && opts.allowSuperAdmin !== true) {
+    return forbidden("دسترسی مدیر پلتفرم به داده‌های کسب‌وکار مجاز نیست");
+  }
+  if (!isSuperAdmin && !allowed.includes(user.role)) return forbidden();
 
   let tenantId: string;
-  if (user.role === "super_admin") {
+  if (isSuperAdmin) {
     if (!requestedTenantId) return jsonError(400, "tenantId required");
     tenantId = requestedTenantId;
   } else {
@@ -175,9 +165,17 @@ export async function requireTenant(
   return { user, tenantId };
 }
 
-export async function requireTenantOwner(req: Request, requestedTenantId?: string | null): Promise<TenantAuth | Response> {
+export async function requireTenantOwner(
+  req: Request,
+  requestedTenantId?: string | null,
+  opts: RequireTenantOptions = {},
+): Promise<TenantAuth | Response> {
   const user = await getAuthUser(req);
   if (!user) return unauthorized();
-  if (!OWNER_ROLES.includes(user.role)) return forbidden();
-  return requireTenant(req, requestedTenantId, { roles: OWNER_ROLES });
+  const isSuperAdmin = user.role === "super_admin";
+  if (isSuperAdmin && opts.allowSuperAdmin !== true) {
+    return forbidden("دسترسی مدیر پلتفرم به داده‌های کسب‌وکار مجاز نیست");
+  }
+  if (!isSuperAdmin && !OWNER_ROLES.includes(user.role)) return forbidden();
+  return requireTenant(req, requestedTenantId, { roles: OWNER_ROLES, ...opts, allowSuperAdmin: opts.allowSuperAdmin === true });
 }

@@ -27,8 +27,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       },
     });
     if (!tenant) return NextResponse.json({ error: "کسب‌وکار یافت نشد" }, { status: 404 });
-    const [conversations, tokenAgg, auditLogs] = await Promise.all([
-      db.conversation.findMany({ where: { tenantId: id }, orderBy: { updatedAt: "desc" }, take: 15, select: { id: true, endUserName: true, channel: true, status: true, messageCount: true, satisfaction: true, updatedAt: true } }),
+    const [conversationCount, tokenAgg, auditLogs] = await Promise.all([
+      db.conversation.count({ where: { tenantId: id } }),
       db.tokenUsageLog.aggregate({ where: { tenantId: id }, _sum: { tokens: true } }),
       db.auditLog.findMany({ where: { tenantId: id }, orderBy: { createdAt: "desc" }, take: 20 }),
     ]);
@@ -40,7 +40,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       widgetSettings: parseWidgetSettings(tenant.widgetSettingsJson),
       aiProviders: tenant.aiProviders,
       totalTokens: tokenAgg._sum.tokens || 0,
-      recentConversations: conversations,
+      conversationCount,
       auditLogs,
     });
   } catch (e) {

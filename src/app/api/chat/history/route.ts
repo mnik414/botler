@@ -35,7 +35,7 @@ export async function GET(req: Request) {
       include: { tenant: { select: { widgetSettingsJson: true, status: true, deletedAt: true } } },
     });
     if (!convo) return NextResponse.json({ error: "گفتگو یافت نشد" }, { status: 404 });
-    if (convo.tenant.deletedAt || convo.tenant.status === "deleted") return NextResponse.json({ error: "not found" }, { status: 404 });
+    if (convo.tenant.deletedAt || convo.tenant.status === "deleted" || convo.tenant.status === "suspended") return NextResponse.json({ error: "not found" }, { status: 404 });
 
     const settings = parseWidgetSettings(convo.tenant.widgetSettingsJson);
     const messages = await db.message.findMany({

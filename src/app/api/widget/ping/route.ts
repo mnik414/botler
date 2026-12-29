@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     const tenantId = typeof body.tenantId === "string" ? body.tenantId : "";
     if (!tenantId) return withCors(NextResponse.json({ error: "tenantId الزامی است" }, { status: 400 }));
     const tenant = await db.tenant.findUnique({ where: { id: tenantId }, select: { id: true, status: true, deletedAt: true } });
-    if (!tenant || tenant.deletedAt || tenant.status === "deleted") return withCors(NextResponse.json({ error: "not found" }, { status: 404 }));
+    if (!tenant || tenant.deletedAt || tenant.status === "deleted" || tenant.status === "suspended") return withCors(NextResponse.json({ error: "not found" }, { status: 404 }));
     const originHost = normalizeDomain(originHostFromRequest(req) || "") || "unknown";
     const userAgent = (req.headers.get("user-agent") || "").slice(0, 300);
     await db.widgetInstall.upsert({

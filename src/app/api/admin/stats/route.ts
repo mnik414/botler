@@ -45,8 +45,8 @@ export async function GET(req: Request) {
     });
 
     const enriched = tenants.map((t) => ({ ...t, effectiveStatus: effectiveTenantStatus(t, t.subscription) }));
-    const liveTenants = enriched.filter((t) => t.effectiveStatus !== "deleted" && t.slug !== BOTLER_TENANT_SLUG);
-    // MRR counts only paid/active subscriptions of non-suspended, non-deleted workspaces.
+    const liveTenants = enriched.filter((t) => t.slug !== BOTLER_TENANT_SLUG);
+    // MRR counts only paid/active subscriptions of non-suspended workspaces.
     const payingTenants = enriched.filter((t) => t.effectiveStatus === "active" && t.subscription?.status === "active");
     const byPlan = plans.map((p) => {
       const count = payingTenants.filter((t) => t.planId === p.id).length;
@@ -83,10 +83,9 @@ export async function GET(req: Request) {
       plans: byPlan,
       topTenants,
       revenueTrend: last30,
-      // Token usage includes every non-deleted tenant (including the platform's
-      // own assistant) so the breakdown is consistent with kpis.totalTokens.
+      // Token usage includes every tenant (including the platform's own
+      // assistant) so the breakdown is consistent with kpis.totalTokens.
       tokenUsageByTenant: enriched
-        .filter((t) => t.effectiveStatus !== "deleted")
         .map((t) => ({
           id: t.id,
           name: t.name,

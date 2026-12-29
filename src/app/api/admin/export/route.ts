@@ -19,18 +19,14 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const type = searchParams.get("type") || "invoices";
     let body = "";
-    if (type === "invoices") {
-      const rows = await db.invoice.findMany({ include: { tenant: { select: { name: true, slug: true } }, plan: { select: { code: true, name: true } } }, orderBy: { createdAt: "desc" }, take: 5000 });
-      body = csv(["invoiceNumber", "id", "tenant", "plan", "status", "amount", "currency", "paymentRef", "paidAt", "note", "billingCycle", "months", "createdAt"], rows.map((i) => [`INV-${i.id.slice(-8).toUpperCase()}`, i.id, `${i.tenant.name} (${i.tenant.slug})`, i.plan.code, i.status, i.amount, i.currency, i.paymentRef, i.paidAt?.toISOString() || "", i.note, i.billingCycle, i.months, i.createdAt.toISOString()]));
-    } else if (type === "leads") {
-      const rows = await db.lead.findMany({ include: { tenant: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 5000 });
-      body = csv(["id", "tenant", "name", "phone", "email", "status", "intent", "source", "createdAt"], rows.map((l) => [l.id, l.tenant.name, l.name, l.phone, l.email, l.status, l.intent, l.source, l.createdAt.toISOString()]));
-    } else if (type === "conversations") {
-      const rows = await db.conversation.findMany({ include: { tenant: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 5000 });
-      body = csv(["id", "tenant", "channel", "status", "user", "phone", "satisfaction", "messageCount", "createdAt"], rows.map((c) => [c.id, c.tenant.name, c.channel, c.status, c.endUserName, c.endUserPhone, c.satisfaction, c.messageCount, c.createdAt.toISOString()]));
-    } else {
-      return NextResponse.json({ error: "نوع خروجی نامعتبر است" }, { status: 400 });
+    if (type !== "invoices") {
+      return NextResponse.json(
+        { error: "خروجی داده‌های مشتریان و گفتگوها برای مدیر پلتفرم مجاز نیست" },
+        { status: 403 },
+      );
     }
+    const rows = await db.invoice.findMany({ include: { tenant: { select: { name: true, slug: true } }, plan: { select: { code: true, name: true } } }, orderBy: { createdAt: "desc" }, take: 5000 });
+    body = csv(["invoiceNumber", "id", "tenant", "plan", "status", "amount", "currency", "paymentRef", "paidAt", "note", "billingCycle", "months", "createdAt"], rows.map((i) => [`INV-${i.id.slice(-8).toUpperCase()}`, i.id, `${i.tenant.name} (${i.tenant.slug})`, i.plan.code, i.status, i.amount, i.currency, i.paymentRef, i.paidAt?.toISOString() || "", i.note, i.billingCycle, i.months, i.createdAt.toISOString()]));
     return new NextResponse(body, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="admin-${type}.csv"`, "Cache-Control": "no-store" } });
   } catch (e) {
     return handleRouteError(e, "admin/export");

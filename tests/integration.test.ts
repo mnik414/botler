@@ -983,54 +983,82 @@ test("13. business APIs: profile edit/domains/widget settings, analytics accurac
   assert.equal((await owner.raw(`/api/tenants/${tid}/logo`, { method: "POST", form: badLogo })).status, 400);
 });
 
-test("14. admin completeness: users management, password reset, impersonation, settings/health/audit, tickets/announcements, stats", async () => {
+test("14. admin completeness: platform-only admin, privacy separation, no impersonation, settings/health/audit, tickets/announcements, stats", async () => {
   const users = await admin.get("/api/admin/users?role=business_owner");
   assert.equal(users.status, 200);
   assert.ok(users.json.users.length >= 2);
-  // Admin password reset for a new user
+  // Admin cannot create or take over business users
   const email = `boss-${Date.now()}@test.local`;
   const created = await admin.post("/api/admin/users", { email, name: "مدیر موقت", password: "TempPass1234", role: "business_owner", tenantId: mainTenant.tenant.id });
-  assert.equal(created.status, 201, created.text);
-  const uid = created.json.id;
-  const reset = await admin.post(`/api/admin/users/${uid}/reset-password`, {});
-  assert.equal(reset.status, 200, reset.text);
-  assert.ok(reset.json.temporaryPassword.length >= 8);
-  assert.equal((await new TestClient(env.base, nextIp()).login(email, "TempPass1234")).status, 401);
-  assert.equal((await new TestClient(env.base, nextIp()).login(email, reset.json.temporaryPassword)).status, 200);
-  // Suspend + restore
+  assert.equal(created.status, 403, created.text);
+  // Admin can create another platform admin
+  const adminEmail = `admin-${Date.now()}@test.local`;
+  const createdAdmin = await admin.post("/api/admin/users", { email: adminEmail, name: "مدیر دوم", password: "TempPass1234", role: "super_admin" });
+  assert.equal(createdAdmin.status, 201, createdAdmin.text);
+  const uid = createdAdmin.json.id;
+  // Admin password reset endpoint is removed
+  assert.equal((await admin.post(`/api/admin/users/${uid}/reset-password`, {})).status, 404);
+  // Admin cannot change roles/tenant/password of business users
+  const ownerUser = users.json.users[0];
+  assert.equal((await admin.patch(`/api/admin/users/${ownerUser.id}`, { role: "operator" })).status, 403);
+  assert.equal((await admin.patch(`/api/admin/users/${ownerUser.id}`, { newPassword: "NewPass12345!" })).status, 403);
+  assert.equal((await admin.patch(`/api/admin/users/${ownerUser.id}`, { tenantId: null })).status, 403);
+  // Suspend + restore platform admin test account
   assert.equal((await admin.patch(`/api/admin/users/${uid}`, { deleted: true })).status, 200);
   assert.equal((await admin.patch(`/api/admin/users/${uid}`, { deleted: false })).status, 200);
-  assert.equal((await admin.patch(`/api/admin/users/${uid}`, { role: "operator" })).status, 200);
-  // Impersonation: start as admin, access owner dashboard API, stop restores admin
+  // Impersonation endpoints are removed
   const imp = new TestClient(env.base, nextIp());
   imp.token = admin.token; imp.csrf = admin.csrf;
-  const start = await imp.post("/api/admin/impersonate", { tenantId: mainTenant.tenant.id });
-  assert.equal(start.status, 200, start.text);
-  const me = await imp.get("/api/auth/me");
-  assert.equal(me.status, 200);
-  assert.ok(me.json.impersonatedBy);
-  assert.equal(me.json.role, "business_owner");
-  // impersonated owner can access tenant owner API but not admin API
-  assert.equal((await imp.get(`/api/channels?tenantId=${mainTenant.tenant.id}`)).status, 200);
-  assert.equal((await imp.get("/api/admin/stats")).status, 403);
-  const stop = await imp.post("/api/admin/impersonate/stop", {});
-  assert.equal(stop.status, 200, stop.text);
-  const meAdmin = await imp.get("/api/auth/me");
-  assert.equal(meAdmin.json.role, "super_admin");
-  const impAudit = await env.prisma.auditLog.count({ where: { action: { in: ["admin.impersonation_started", "admin.impersonation_stopped"] } } });
-  assert.ok(impAudit >= 2);
-  // Admin tenant drilldown
+  assert.equal((await imp.post("/api/admin/impersonate", { tenantId: mainTenant.tenant.id })).status, 404);
+  assert.equal((await imp.post("/api/admin/impersonate/stop", {})).status, 404);
+  // Admin tenant drilldown has aggregate counts only, no conversation/customer data
   const drill = await admin.get(`/api/admin/tenants/${mainTenant.tenant.id}`);
   assert.equal(drill.status, 200, drill.text);
   assert.ok(drill.json.knowledge?.length >= 1);
   assert.ok(drill.json.users?.length >= 1);
   assert.ok(drill.json.channelConnections);
-  // Tenant plan change via PATCH + audit + soft delete/restore
+  assert.equal(typeof drill.json.conversationCount, "number");
+  assert.equal(drill.json.recentConversations, undefined);
+  // Tenant plan change via PATCH + audit; soft delete is forbidden and data is preserved
   const plans = (await admin.get("/api/plans")).json;
   const growth = plans.find((p: any) => p.code === "growth");
   const chPlan = await admin.patch(`/api/tenants/${mainTenant.tenant.id}`, { planId: growth.id });
   assert.equal(chPlan.status, 200, chPlan.text);
   assert.equal((await env.prisma.subscription.findUniqueOrThrow({ where: { tenantId: mainTenant.tenant.id } })).planId, growth.id);
+  const beforeCounts = await Promise.all([
+    env.prisma.conversation.count({ where: { tenantId: mainTenant.tenant.id } }),
+    env.prisma.message.count({ where: { conversation: { tenantId: mainTenant.tenant.id } } }),
+    env.prisma.lead.count({ where: { tenantId: mainTenant.tenant.id } }),
+  ]);
+  assert.equal((await admin.patch(`/api/tenants/${mainTenant.tenant.id}`, { deleted: true })).status, 400);
+  assert.equal((await admin.patch(`/api/tenants/${mainTenant.tenant.id}`, { deleted: false })).status, 400);
+  assert.equal((await admin.patch(`/api/tenants/${mainTenant.tenant.id}`, { status: "suspended" })).status, 200);
+  assert.equal((await env.prisma.tenant.findUniqueOrThrow({ where: { id: mainTenant.tenant.id } })).deletedAt, null);
+  const afterCounts = await Promise.all([
+    env.prisma.conversation.count({ where: { tenantId: mainTenant.tenant.id } }),
+    env.prisma.message.count({ where: { conversation: { tenantId: mainTenant.tenant.id } } }),
+    env.prisma.lead.count({ where: { tenantId: mainTenant.tenant.id } }),
+  ]);
+  assert.deepEqual(afterCounts, beforeCounts);
+  await assert.rejects(env.prisma.tenant.delete({ where: { id: mainTenant.tenant.id } }));
+  assert.equal((await admin.patch(`/api/tenants/${mainTenant.tenant.id}`, { status: "active" })).status, 200);
+  // Admin has no chat/customer-data access
+  assert.equal((await admin.get("/api/admin/conversations")).status, 404);
+  assert.equal((await admin.get("/api/admin/leads")).status, 404);
+  assert.equal((await admin.get("/api/admin/export?type=conversations")).status, 403);
+  assert.equal((await admin.get("/api/admin/export?type=leads")).status, 403);
+  assert.equal((await admin.get(`/api/conversations?tenantId=${mainTenant.tenant.id}`)).status, 403);
+  assert.equal((await admin.get(`/api/leads?tenantId=${mainTenant.tenant.id}`)).status, 403);
+  const someConv = await env.prisma.conversation.findFirst({ where: { tenantId: mainTenant.tenant.id } });
+  if (someConv) {
+    assert.equal((await admin.post("/api/conversations", { tenantId: mainTenant.tenant.id, conversationId: someConv.id, content: "hack" })).status, 403);
+    assert.equal((await admin.get(`/api/conversations/${someConv.id}/messages?tenantId=${mainTenant.tenant.id}`)).status, 403);
+  }
+  assert.equal((await admin.get(`/api/analytics/${mainTenant.tenant.id}`)).status, 403);
+  assert.equal((await admin.get(`/api/export?tenantId=${mainTenant.tenant.id}&type=leads`)).status, 403);
+  // Business owner still has full access to their own tenant data
+  assert.equal((await owner.get(`/api/conversations?tenantId=${mainTenant.tenant.id}`)).status, 200);
+  assert.equal((await owner.get(`/api/leads?tenantId=${mainTenant.tenant.id}`)).status, 200);
   // Settings validation
   assert.equal((await admin.patch("/api/admin/settings", { chatTimeoutMs: 100 })).status, 400);
   assert.equal((await admin.patch("/api/admin/settings", { defaultAiProviderId: "missing" })).status, 400);
@@ -1053,15 +1081,6 @@ test("14. admin completeness: users management, password reset, impersonation, s
   assert.equal(stats.status, 200);
   assert.ok(stats.json.kpis.totalTenants >= 2);
   assert.ok(stats.json.kpis.payingTenants >= 1);
-  // Admin conversations moderation
-  const convs = await admin.get("/api/admin/conversations");
-  assert.equal(convs.status, 200);
-  assert.ok(convs.json.conversations.length >= 1);
-  const firstConv = convs.json.conversations[0];
-  const detail = await admin.get(`/api/admin/conversations/${firstConv.id}`);
-  assert.equal(detail.status, 200);
-  assert.ok(detail.json.messages.length >= 1);
-  assert.equal((await admin.patch(`/api/admin/conversations/${firstConv.id}`, { status: "closed" })).status, 200);
   // Support tickets + announcements
   const ticket = await admin.post("/api/admin/support-tickets", { tenantId: mainTenant.tenant.id, subject: "مشکل تست", message: "جزئیات تست" });
   assert.equal(ticket.status, 201);

@@ -410,20 +410,8 @@ function Banners({ session }: { session: any }) {
       toast.success(r.message || "ایمیل تأیید ارسال شد.");
     } catch (e: any) { toast.error(e.message || "خطا در ارسال"); } finally { setSending(false); }
   };
-  const stopImpersonation = async () => {
-    try {
-      await api("/api/admin/impersonate/stop", { method: "POST", body: JSON.stringify({}) });
-      window.location.reload();
-    } catch (e: any) { toast.error(e.message || "خطا"); }
-  };
   return (
     <div className="space-y-2 mb-4">
-      {session.impersonatedBy && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-800">
-          <span className="flex items-center gap-2"><ShieldCheck className="size-4" /> شما در حالت پشتیبانی (جعل هویت موقت با ثبت در audit log) وارد شده‌اید.</span>
-          <Button size="sm" variant="outline" onClick={stopImpersonation}>خروج از حالت پشتیبانی</Button>
-        </div>
-      )}
       {session.emailVerified === false && (
         <div className="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800">
           <span className="flex items-center gap-2"><AlertTriangle className="size-4" /> ایمیل شما هنوز تأیید نشده است؛ دوره آزمایشی فعلی {trialDays !== null ? `محدود به ${toFa(trialDays)} روز` : "فعال"} است. پس از تأیید ایمیل، دوره آزمایشی کامل فعال می‌شود. اگر ایمیلی دریافت نکرده‌اید، مدیر پلتفرم می‌تواند ایمیل شما را به‌صورت دستی تأیید کند.</span>

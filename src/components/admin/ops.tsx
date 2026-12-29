@@ -26,34 +26,23 @@ export function AdminUsers() {
   const [q, setQ] = React.useState("");
   const [role, setRole] = React.useState("all");
   const [includeDeleted, setIncludeDeleted] = React.useState(false);
-  const [tenants, setTenants] = React.useState<any[]>([]);
   const [busy, setBusy] = React.useState<string | null>(null);
-  const [resetResult, setResetResult] = React.useState<{ email: string; password: string } | null>(null);
   const [createOpen, setCreateOpen] = React.useState(false);
-  const [createForm, setCreateForm] = React.useState({ name: "", email: "", password: "", role: "business_owner", tenantId: "" });
+  const [createForm, setCreateForm] = React.useState({ name: "", email: "", password: "" });
 
   const qs = new URLSearchParams({ role, includeDeleted: includeDeleted ? "1" : "0" });
   if (q.trim()) qs.set("q", q.trim());
   const { data, loading, error, reload } = useAsync<{ users: any[]; total: number }>(() => api(`/api/admin/users?${qs}`), [q, role, includeDeleted]);
-  React.useEffect(() => { api<any[]>("/api/tenants").then(setTenants).catch(() => {}); }, []);
 
   const patch = async (id: string, body: any, msg: string) => {
     setBusy(id);
     try { await api(`/api/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }); toast.success(msg); reload(); }
     catch (e: any) { toast.error(e.message || "خطا"); } finally { setBusy(null); }
   };
-  const resetPassword = async (u: any) => {
-    setBusy(u.id);
-    try {
-      const r = await api<{ temporaryPassword: string }>(`/api/admin/users/${u.id}/reset-password`, { method: "POST", body: JSON.stringify({}) });
-      setResetResult({ email: u.email, password: r.temporaryPassword });
-      reload();
-    } catch (e: any) { toast.error(e.message || "خطا"); } finally { setBusy(null); }
-  };
   const createUser = async () => {
     try {
-      await api("/api/admin/users", { method: "POST", body: JSON.stringify({ ...createForm, tenantId: createForm.tenantId || null }) });
-      toast.success("کاربر ساخته شد."); setCreateOpen(false); setCreateForm({ name: "", email: "", password: "", role: "business_owner", tenantId: "" }); reload();
+      await api("/api/admin/users", { method: "POST", body: JSON.stringify(createForm) });
+      toast.success("مدیر سیستم ساخته شد."); setCreateOpen(false); setCreateForm({ name: "", email: "", password: "" }); reload();
     } catch (e: any) { toast.error(e.message || "خطا"); }
   };
 
@@ -76,7 +65,7 @@ export function AdminUsers() {
             <SelectItem value="operator">اپراتور</SelectItem>
           </SelectContent>
         </Select>
-        <label className="flex items-center gap-2 text-xs"><Switch checked={includeDeleted} onCheckedChange={setIncludeDeleted} /> نمایش حذف‌شده‌ها</label>
+        <label className="flex items-center gap-2 text-xs"><Switch checked={includeDeleted} onCheckedChange={setIncludeDeleted} /> نمایش تعلیق‌شده‌ها</label>
         <Button size="sm" variant="outline" onClick={reload} className="gap-1.5"><RefreshCw className="size-3.5" /> تازه‌سازی</Button>
         <Button size="sm" onClick={() => setCreateOpen(true)} className="gap-1.5"><Plus className="size-4" /> کاربر جدید</Button>
       </Card>
@@ -89,15 +78,12 @@ export function AdminUsers() {
                 <TableRow key={u.id} className={u.deletedAt ? "opacity-50" : ""}>
                   <TableCell><div className="font-medium text-sm">{u.name}</div><div className="text-[11px] text-muted-foreground font-mono" dir="ltr">{u.email}</div></TableCell>
                   <TableCell>
-                    <Select value={u.role} onValueChange={(v) => patch(u.id, { role: v }, "نقش تغییر کرد و نشست‌ها باطل شدند.")} disabled={busy === u.id}>
-                      <SelectTrigger className="w-32 h-8 text-[11px]"><SelectValue /></SelectTrigger>
-                      <SelectContent><SelectItem value="super_admin">مدیر سیستم</SelectItem><SelectItem value="business_owner">مالک</SelectItem><SelectItem value="operator">اپراتور</SelectItem></SelectContent>
-                    </Select>
+                    <Badge variant="outline" className="text-[10px]">{u.role}</Badge>
                   </TableCell>
                   <TableCell className="hidden md:table-cell text-xs">{u.tenant?.name || "—"}</TableCell>
                   <TableCell className="hidden sm:table-cell">
                     <div className="flex flex-col gap-1 text-[10px]">
-                      {u.deletedAt ? <Badge variant="destructive" className="w-fit">حذف/تعلیق</Badge> : <Badge className="w-fit bg-emerald-500/15 text-emerald-800">فعال</Badge>}
+                      {u.deletedAt ? <Badge variant="destructive" className="w-fit">تعلیق‌شده</Badge> : <Badge className="w-fit bg-emerald-500/15 text-emerald-800">فعال</Badge>}
                       <span className={u.emailVerifiedAt ? "text-emerald-700" : "text-amber-700"}>{u.emailVerifiedAt ? "ایمیل تأییدشده" : "ایمیل تأییدنشده"}</span>
                       {u.twoFactorEnabled && <span className="text-sky-700">2FA فعال</span>}
                     </div>
@@ -105,12 +91,11 @@ export function AdminUsers() {
                   <TableCell className="hidden lg:table-cell text-[11px] text-muted-foreground">{u.lastLoginAt ? formatDate(u.lastLoginAt) : "—"}</TableCell>
                   <TableCell>
                     <div className="flex items-center gap-1 flex-wrap">
-                      {!u.emailVerifiedAt && <Button size="sm" variant="outline" className="h-7 text-[10px] px-2" disabled={busy === u.id} onClick={() => patch(u.id, { verifyEmail: true }, "ایمیل تأیید شد و دوره آزمایشی به‌روزرسانی شد.")}><ShieldCheck className="size-3" /> تأیید ایمیل</Button>}
-                      <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 gap-1" disabled={busy === u.id} onClick={() => resetPassword(u)}><KeyRound className="size-3" /> بازنشانی رمز</Button>
+                      {!u.emailVerifiedAt && u.role === "super_admin" && <Button size="sm" variant="outline" className="h-7 text-[10px] px-2" disabled={busy === u.id} onClick={() => patch(u.id, { verifyEmail: true }, "ایمیل تأیید شد و دوره آزمایشی به‌روزرسانی شد.")}><ShieldCheck className="size-3" /> تأیید ایمیل</Button>}
                       {u.deletedAt ? (
                         <Button size="sm" variant="outline" className="h-7 text-[10px] px-2" onClick={() => patch(u.id, { deleted: false }, "کاربر بازیابی شد.")}><RotateCcw className="size-3" /> بازیابی</Button>
                       ) : (
-                        <Button size="sm" variant="ghost" className="h-7 text-[10px] px-2 text-destructive" onClick={() => patch(u.id, { deleted: true }, "کاربر تعلیق/حذف نرم شد.")}><Ban className="size-3" /> تعلیق</Button>
+                        <Button size="sm" variant="ghost" className="h-7 text-[10px] px-2 text-destructive" onClick={() => patch(u.id, { deleted: true }, "کاربر معلق شد.")}><Ban className="size-3" /> تعلیق</Button>
                       )}
                     </div>
                   </TableCell>
@@ -120,24 +105,13 @@ export function AdminUsers() {
           </Table>
         </div>
       </SectionCard>
-      <Dialog open={!!resetResult} onOpenChange={(o) => !o && setResetResult(null)}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>رمز عبور موقت</DialogTitle><DialogDescription>این رمز فقط یک‌بار نمایش داده می‌شود؛ آن را به‌صورت امن به کاربر ({resetResult?.email}) برسانید. تمام نشست‌های کاربر باطل شدند.</DialogDescription></DialogHeader>
-          <code dir="ltr" className="block bg-muted p-3 rounded text-center font-mono text-lg">{resetResult?.password}</code>
-          <DialogFooter><Button onClick={() => setResetResult(null)}>متوجه شدم</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>
-          <DialogHeader><DialogTitle>ایجاد کاربر جدید</DialogTitle><DialogDescription>مدیر سیستم می‌تواند کاربر با هر نقشی بسازد.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>ایجاد مدیر سیستم جدید</DialogTitle><DialogDescription>حساب‌های کسب‌وکار (مالک/اپراتور) فقط از مسیر ثبت‌نام یا پنل خود کسب‌وکار ساخته می‌شوند.</DialogDescription></DialogHeader>
           <div className="space-y-3">
             <div><Label>نام</Label><Input value={createForm.name} onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })} /></div>
             <div><Label>ایمیل</Label><Input dir="ltr" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} /></div>
             <div><Label>رمز عبور (حداقل ۸)</Label><Input dir="ltr" type="password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} /></div>
-            <div className="grid grid-cols-2 gap-2">
-              <div><Label>نقش</Label><Select value={createForm.role} onValueChange={(v) => setCreateForm({ ...createForm, role: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="business_owner">مالک</SelectItem><SelectItem value="operator">اپراتور</SelectItem><SelectItem value="super_admin">مدیر سیستم</SelectItem></SelectContent></Select></div>
-              <div><Label>کسب‌وکار</Label><Select value={createForm.tenantId || "__none__"} onValueChange={(v) => setCreateForm({ ...createForm, tenantId: v === "__none__" ? "" : v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__none__">بدون کسب‌وکار</SelectItem>{tenants.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select></div>
-            </div>
           </div>
           <DialogFooter><Button variant="outline" onClick={() => setCreateOpen(false)}>انصراف</Button><Button onClick={createUser}>ایجاد</Button></DialogFooter>
         </DialogContent>
@@ -391,73 +365,6 @@ export function AdminAudit() {
         </Table>
       </div>
     </SectionCard>
-  );
-}
-
-/* ───────────── Admin Moderation ───────────── */
-export function AdminConversations() {
-  const [q, setQ] = React.useState("");
-  const [status, setStatus] = React.useState("all");
-  const [selected, setSelected] = React.useState<any | null>(null);
-  const { data, loading, error, reload } = useAsync<{ conversations: any[]; total: number }>(() => api(`/api/admin/conversations?q=${encodeURIComponent(q)}&status=${status}`), [q, status]);
-  const open = async (id: string) => { try { setSelected(await api(`/api/admin/conversations/${id}`)); } catch (e: any) { toast.error(e.message); } };
-  const moderate = async (st: string) => {
-    if (!selected) return;
-    try { await api(`/api/admin/conversations/${selected.id}`, { method: "PATCH", body: JSON.stringify({ status: st }) }); toast.success("وضعیت تغییر کرد."); setSelected({ ...selected, status: st }); reload(); }
-    catch (e: any) { toast.error(e.message); }
-  };
-  if (loading) return <Skeleton className="h-96 w-full" />;
-  if (error || !data) return <ErrorState message={error || "خطا"} onReload={reload} />;
-  return (
-    <div className="space-y-3">
-      <Card className="p-3 flex gap-2 flex-wrap">
-        <div className="relative flex-1 min-w-[200px]"><Search className="size-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجو نام/تلفن/کسب‌وکار…" className="pr-8 h-9 text-sm" /></div>
-        <Select value={status} onValueChange={setStatus}><SelectTrigger className="w-40 h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">همه</SelectItem><SelectItem value="handoff">ارجاع‌شده</SelectItem><SelectItem value="ai">AI</SelectItem><SelectItem value="closed">بسته</SelectItem></SelectContent></Select>
-        <a href="/api/admin/export?type=conversations" className="inline-flex items-center gap-1 h-9 px-3 rounded-md border text-xs hover:bg-accent">خروجی CSV</a>
-      </Card>
-      <SectionCard title="گفتگوهای پلتفرم (Moderation)" description={`${formatNumber(data.total)} گفتگو`}>
-        <div className="max-h-[65vh] overflow-y-auto scroll-area">
-          <Table>
-            <TableHeader><TableRow><TableHead>کسب‌وکار</TableHead><TableHead>کاربر</TableHead><TableHead>کانال</TableHead><TableHead>وضعیت</TableHead><TableHead>پیام‌ها</TableHead><TableHead className="hidden md:table-cell">رضایت</TableHead><TableHead>عملیات</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {data.conversations.map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell className="text-xs">{c.tenant?.name}</TableCell>
-                  <TableCell className="text-xs">{c.endUserName}<div className="text-[10px] text-muted-foreground" dir="ltr">{c.endUserPhone}</div></TableCell>
-                  <TableCell className="text-xs">{c.channel}</TableCell>
-                  <TableCell><Badge variant="outline" className="text-[10px]">{c.status}</Badge></TableCell>
-                  <TableCell className="text-xs">{toFa(c._count?.messages || 0)}</TableCell>
-                  <TableCell className="hidden md:table-cell text-xs">{c.satisfaction ? `${toFa(c.satisfaction)}/۵` : "—"}</TableCell>
-                  <TableCell><Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" onClick={() => open(c.id)}><Eye className="size-3" /> مشاهده</Button></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </SectionCard>
-      <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
-        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto scroll-area">
-          <DialogHeader><DialogTitle>گفتگو — {selected?.tenant?.name}</DialogTitle><DialogDescription>{selected?.endUserName} ({selected?.endUserPhone || selected?.channel})</DialogDescription></DialogHeader>
-          {selected && (
-            <div className="space-y-3">
-              <div className="flex gap-2 items-center flex-wrap">
-                <span className="text-xs text-muted-foreground">وضعیت:</span>
-                <Select value={selected.status} onValueChange={moderate}><SelectTrigger className="w-36 h-8 text-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ai">AI</SelectItem><SelectItem value="handoff">ارجاع‌شده</SelectItem><SelectItem value="closed">بسته</SelectItem></SelectContent></Select>
-              </div>
-              <div className="space-y-2 max-h-96 overflow-y-auto scroll-area border rounded-lg p-3 bg-muted/20">
-                {(selected.messages || []).map((m: any) => (
-                  <div key={m.id} className={`text-xs rounded-lg p-2 max-w-[85%] ${m.role === "user" ? "bg-background border" : m.role === "operator" ? "bg-amber-500/10 border border-amber-500/30" : "bg-primary/10"}`}>
-                    <div className="text-[10px] text-muted-foreground mb-0.5">{m.role} · {formatDate(m.createdAt)} {m.deliveryStatus ? `· ${m.deliveryStatus}` : ""}</div>
-                    <div className="whitespace-pre-wrap break-words">{m.content}</div>
-                  </div>
-                ))}
-              </div>
-              {selected.leads?.length > 0 && <div className="text-xs"><strong>لیدها:</strong> {selected.leads.map((l: any) => `${l.name} (${l.phone})`).join("، ")}</div>}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-    </div>
   );
 }
 

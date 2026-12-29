@@ -13,12 +13,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Search, Building2, Pause, Play, MessageSquare, BookOpen, Users, Eye, Trash2, RotateCcw, KeyRound, UserCheck, Clock, AlertTriangle, ExternalLink, ShieldCheck } from "lucide-react";
+import { Search, Building2, Pause, Play, MessageSquare, BookOpen, Users, Eye, Clock, AlertTriangle, ExternalLink, ShieldCheck } from "lucide-react";
 
-const STATUS_FILTERS = ["all", "active", "trial", "trial_expired", "suspended", "past_due", "canceled", "deleted"];
+const STATUS_FILTERS = ["all", "active", "trial", "trial_expired", "suspended", "past_due", "canceled"];
 const STATUS_LABELS_FA: Record<string, string> = {
-  all: "همه", active: "فعال", trial: "آزمایشی", trial_expired: "آزمایش منقضی", suspended: "معلق",
-  past_due: "پرداخت معوق", canceled: "لغو شده", deleted: "حذف‌شده",
+  all: "همه", active: "فعال", trial: "آزمایشی", trial_expired: "آزمایش منقضی", suspended: "غیرفعال",
+  past_due: "پرداخت معوق", canceled: "لغو شده",
 };
 
 export function AdminTenants() {
@@ -78,15 +78,6 @@ export function AdminTenants() {
     } catch (e: any) { toast.error(e?.message || "خطا در تأیید ایمیل"); } finally { setBusy(false); }
   };
 
-  const impersonate = async (tenantId: string) => {
-    if (!window.confirm("حالت پشتیبانی (جعل هویت موقت ۱۵ دقیقه‌ای با ثبت در audit log) فعال شود؟")) return;
-    try {
-      await api("/api/admin/impersonate", { method: "POST", body: JSON.stringify({ tenantId }) });
-      toast.success("حالت پشتیبانی فعال شد؛ در حال انتقال به داشبورد کسب‌وکار…");
-      window.location.href = "/?view=dashboard";
-    } catch (e: any) { toast.error(e.message || "خطا"); }
-  };
-
   if (loading) return <div className="space-y-4"><Card className="p-4"><Skeleton className="h-10 w-full" /></Card><Card className="p-0"><Skeleton className="h-96 w-full" /></Card></div>;
   if (error || !data) return <ErrorState message={error || "اطلاعات یافت نشد"} onReload={reload} />;
 
@@ -119,7 +110,7 @@ export function AdminTenants() {
               {filtered.map((t) => {
                 const st = t.effectiveStatus || t.status;
                 return (
-                  <TableRow key={t.id} className={st === "deleted" ? "opacity-50" : ""}>
+                  <TableRow key={t.id}>
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <span className="size-2.5 rounded-full shrink-0" style={{ background: t.accentColor }} />
@@ -137,13 +128,8 @@ export function AdminTenants() {
                         <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" onClick={() => openDetail(t.id)}><Eye className="size-3" /> جزئیات</Button>
                         {st === "suspended" ? (
                           <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" disabled={busy} onClick={() => patchTenant(t, { status: "active" }, "فعال شد")}><Play className="size-3" /> فعال‌سازی</Button>
-                        ) : st !== "deleted" ? (
-                          <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" disabled={busy} onClick={() => patchTenant(t, { status: "suspended" }, "معلق شد")}><Pause className="size-3" /> تعلیق</Button>
-                        ) : null}
-                        {st === "deleted" ? (
-                          <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" disabled={busy} onClick={() => patchTenant(t, { deleted: false }, "بازیابی شد")}><RotateCcw className="size-3" /> بازیابی</Button>
                         ) : (
-                          <Button size="sm" variant="ghost" className="h-7 text-[10px] gap-1 text-destructive" disabled={busy} onClick={() => { if (window.confirm("کسب‌وکار حذف نرم شود؟ قابل بازیابی است.")) patchTenant(t, { deleted: true }, "حذف نرم شد"); }}><Trash2 className="size-3" /> حذف</Button>
+                          <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" disabled={busy} onClick={() => { if (window.confirm("کسب‌وکار غیرفعال شود؟ داده‌های آن حذف نمی‌شود و با فعال‌سازی برمی‌گردد.")) patchTenant(t, { status: "suspended" }, "غیرفعال شد"); }}><Pause className="size-3" /> غیرفعال‌سازی</Button>
                         )}
                       </div>
                     </TableCell>
@@ -167,10 +153,6 @@ export function AdminTenants() {
                 <Badge variant="outline" className={statusBadgeClass(detail.effectiveStatus)}>{STATUS_LABELS_FA[detail.effectiveStatus] || detail.effectiveStatus}</Badge>
                 <Badge variant="secondary">{detail.plan?.name || "بدون پلن"}</Badge>
                 {detail.subscription?.status === "trial" && <Badge variant="outline">پایان آزمایش: {formatDate(detail.subscription.renewsAt)}</Badge>}
-                {detail.planId && (
-                  <Button size="sm" variant="ghost" className="h-7 text-[10px] gap-1" onClick={() => impersonate(detail.id)}><UserCheck className="size-3" /> ورود پشتیبانی (۱۵ دقیقه)</Button>
-                )}
-                {detail.planId && <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" onClick={() => openDetail(detail.id)}><KeyRound className="size-3" /> بازنشانی</Button>}
               </div>
 
               <div className="grid sm:grid-cols-2 gap-3">
@@ -188,7 +170,7 @@ export function AdminTenants() {
                 <div className="rounded-lg border p-3 space-y-2">
                   <div className="font-semibold">مصرف و درآمد</div>
                   <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                    <span>گفتگوها: {toFa(detail.recentConversations?.length || 0)} (اخیر)</span>
+                    <span>گفتگوها: {toFa(detail.conversationCount || 0)}</span>
                     <span>توکن‌ها: {formatNumber(detail.totalTokens || 0)}</span>
                     <span>دانش: {toFa(detail.knowledge?.length || 0)} منبع</span>
                     <span>کاربران: {toFa(detail.users?.length || 0)}</span>
@@ -250,12 +232,6 @@ export function AdminTenants() {
                 ))}
               </div>
 
-              <div className="rounded-lg border p-3">
-                <div className="font-semibold mb-1.5">آخرین گفتگوها</div>
-                {(detail.recentConversations || []).map((c: any) => (
-                  <div key={c.id} className="flex justify-between gap-2 py-0.5 text-[11px]"><span>{c.endUserName} · {c.channel} · {c.status}</span><span className="text-muted-foreground">{formatDate(c.updatedAt)} · {toFa(c.messageCount)} پیام · رضایت {c.satisfaction || "—"}</span></div>
-                ))}
-              </div>
             </div>
           )}
         </DialogContent>

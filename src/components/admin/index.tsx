@@ -11,8 +11,8 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import {
-  LayoutDashboard, Building2, CreditCard, Wallet, Cpu, Sparkles, LogOut, Menu, ShieldAlert, Moon, Sun, ChevronLeft, UserPlus, Receipt, Lock,
-  Users, MessageSquare, Settings, Activity, FileText, LifeBuoy, ShieldCheck, Mouse,
+  LayoutDashboard, Building2, CreditCard, Wallet, Cpu, Sparkles, LogOut, Menu, ShieldAlert, Moon, Sun, ChevronLeft, Receipt, Lock,
+  Users, Settings, Activity, FileText, LifeBuoy, ShieldCheck, Mouse,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { motion } from "framer-motion";
@@ -22,11 +22,10 @@ import { AdminTenants } from "./tenants";
 import { AdminPlans } from "./plans";
 import { AdminRevenue } from "./revenue";
 import { AdminTokens } from "./tokens";
-import { AdminLeads } from "./leads";
 import { AdminPayments } from "./payments";
 import { AdminPaymentSettings } from "./payment-settings";
 import { AdminAiProviders } from "./ai-providers";
-import { AdminUsers, AdminSettings, AdminHealth, AdminAudit, AdminConversations, AdminSupport } from "./ops";
+import { AdminUsers, AdminSettings, AdminHealth, AdminAudit, AdminSupport } from "./ops";
 import { SecurityTab } from "@/components/dashboard/extras";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,8 +39,6 @@ const NAV = [
   { key: "widget-analytics", label: "تعامل با ویجت", icon: Mouse, title: "آمار تعامل کاربران با دکمه و ماسکوت" },
   { key: "tenants", label: "کسب‌وکارها", icon: Building2, title: "مدیریت کسب‌وکارها" },
   { key: "users", label: "کاربران", icon: Users, title: "مدیریت کاربران" },
-  { key: "conversations", label: "گفتگوها", icon: MessageSquare, title: "پایش و مدیریت گفتگوها" },
-  { key: "leads", label: "لیدها", icon: UserPlus, title: "لیدهای جذب‌شده در کل پلتفرم" },
   { key: "payments", label: "پرداخت‌ها", icon: Receipt, title: "بررسی رسیدها و صورتحساب‌ها" },
   { key: "payment-settings", label: "اطلاعات کارت و پرداخت", icon: Wallet, title: "تنظیمات پرداخت کارت‌به‌کارت" },
   { key: "plans", label: "تعرفه‌ها و پلن‌ها", icon: CreditCard, title: "مدیریت تعرفه و پلن‌ها" },
@@ -262,8 +259,6 @@ export function AdminView() {
             {adminTab === "widget-analytics" && <AdminWidgetAnalytics />}
             {adminTab === "tenants" && <AdminTenants />}
             {adminTab === "users" && <AdminUsers />}
-            {adminTab === "conversations" && <AdminConversations />}
-            {adminTab === "leads" && <AdminLeads />}
             {adminTab === "payments" && <AdminPayments />}
             {adminTab === "payment-settings" && <AdminPaymentSettings />}
             {adminTab === "plans" && <AdminPlans />}
