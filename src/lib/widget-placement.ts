@@ -10,6 +10,7 @@ import { resolveProviderChain } from "@/lib/ai-providers";
 import { callLLMWithFallback, type LLMMessage } from "@/lib/llm-providers";
 import { getPlatformSettings } from "@/lib/config";
 import { logger } from "@/lib/logger";
+import { decidePlacementCorner, resolveDecisionProvider } from "@/lib/decision-provider";
 
 export interface PlacementRect { x: number; y: number; w: number; h: number }
 export interface PlacementRegion extends PlacementRect { tag: string; pos: string; role: string; label: string }
@@ -342,8 +343,6 @@ export async function choosePlacementWithAi(input: {
 }): Promise<PlacementAiResult | null> {
   const { tenantId, agent, layout, preferred } = input;
   const preferredSide: "left" | "right" = "right";
-  const chain = await resolveProviderChain(tenantId, agent?.aiProviderId, agent?.modelOverride).catch(() => []);
-  if (!chain.length) return null;
 
   const candidates = collectPlacementCandidates(layout, preferred);
   const compactRegions = layout.regions
@@ -368,6 +367,58 @@ export async function choosePlacementWithAi(input: {
     regions: compactRegions,
     controls: compactControls,
   };
+
+  // Cheap decision model: choose the corner with calibrated choice probabilities.
+  const decisionProvider = await resolveDecisionProvider(tenantId).catch(() => null);
+  if (decisionProvider) {
+    try {
+      const choices: Record<string, string> = {};
+      for (const c of candidates) {
+        choices[c.placement] = `${c.placement} (${c.side} side): overlap risk ${c.risk.toFixed(2)}, overlaps ${c.overlaps}, clearance ${Math.round(c.clearance)}px`;
+      }
+      const state = JSON.stringify({
+        preferredSide,
+        preferredOrder: [...CORNER_PREFERENCE_ORDER],
+        path: cleanText(input.path, 180),
+        title: cleanText(input.title, 100),
+        viewport: layout.viewport,
+        fabSize: layout.fabSize,
+        candidates: candidates.map((c) => ({
+          placement: c.placement,
+          side: c.side,
+          risk: Number(c.risk.toFixed(2)),
+          overlaps: c.overlaps,
+          clearance: Math.round(c.clearance),
+        })),
+        fixedRegions: compactRegions.slice(0, 12),
+        fixedControls: compactControls.slice(0, 12),
+      });
+      const dec = await decidePlacementCorner(decisionProvider, state.slice(0, 12000), choices);
+      if (dec) {
+        const chosen = candidates.find((c) => c.placement === dec.choice || c.id === dec.choice || c.label === dec.choice);
+        if (chosen) {
+          const bestRisk = candidates[0]?.risk ?? 0;
+          const bestRightRisk = Math.min(...candidates.filter((c) => c.side === "right").map((c) => c.risk));
+          const spatialOk = chosen.risk <= bestRisk + 1e-9 && (chosen.side === "right" || !(bestRightRisk <= chosen.risk + 1e-9));
+          if (spatialOk) {
+            return {
+              placement: chosen.placement,
+              reason: `decision model (${dec.model})`,
+              tokens: dec.tokens,
+              model: dec.model,
+              providerId: dec.providerId,
+              scores: candidates,
+            };
+          }
+        }
+      }
+    } catch (e: any) {
+      logger.warn("widget placement decision model failed — falling back to main model", { tenantId, error: e?.message || String(e) });
+    }
+  }
+
+  const chain = await resolveProviderChain(tenantId, agent?.aiProviderId, agent?.modelOverride).catch(() => []);
+  if (!chain.length) return null;
   const messages: LLMMessage[] = [
     { role: "system", content: PLACEMENT_SYSTEM_PROMPT },
     { role: "user", content: JSON.stringify(payload).slice(0, 16000) },

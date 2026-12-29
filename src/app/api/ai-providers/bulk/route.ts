@@ -3,6 +3,8 @@ import { parseJsonLimited } from "@/lib/http";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
 import { testProvider, PROVIDER_TYPES, defaultBaseUrl, validateBaseUrl } from "@/lib/llm-providers";
+import { testDecisionProvider } from "@/lib/decision-provider";
+import { isDecisionModelName } from "@/lib/decision-models";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
 
 function validatedBaseUrl(baseUrl: unknown, type: string): string {
@@ -115,7 +117,10 @@ export async function POST(req: Request) {
         const p = await db.aiProvider.findFirst({ where: { id: pid, OR: [{ tenantId }, { isGlobal: true }] } });
         if (!p) throw new Error("یافت نشد");
         console.log(`[Bulk Test] Testing provider: tenantId=${tenantId}, providerId=${p.id}, type=${p.type}, model=${p.model}`);
-        const result = await testProvider({ id: p.id, type: p.type as any, apiKey: decryptSecret(p.apiKey), baseUrl: p.baseUrl, model: p.model });
+        const testCfg = { id: p.id, type: p.type as any, apiKey: decryptSecret(p.apiKey), baseUrl: p.baseUrl, model: p.model };
+        const result = isDecisionModelName(p.model)
+          ? await testDecisionProvider(testCfg)
+          : await testProvider(testCfg);
         console.log(`[Bulk Test] Result: ok=${result.ok}, reply=${result.reply?.slice(0, 50) || "(empty)"}, error=${result.error || "(none)"}`);
         await db.aiProvider.update({ where: { id: p.id }, data: { lastTestedAt: new Date(), lastTestOk: result.ok } });
         if (!result.ok) throw new Error(result.error || "تست ناموفق");

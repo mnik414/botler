@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { LucideIcon } from "lucide-react";
+import { isDecisionModelName, decisionModelPlaceholder } from "@/lib/decision-models";
 
 function InlineEmptyState({ icon: Icon, title, description }: { icon: LucideIcon; title: string; description: string }) {
   return (
@@ -87,16 +88,29 @@ export function AdminAiProviders() {
   }, [tenantsReq.data, selectedTenant]);
 
   // Load providers for the single selected tenant
-  const providersReq = useAsync<{ providers: ProviderRow[]; activeProviderId: string | null; providerTypes: ProviderTypeMeta[] }>(
+  const providersReq = useAsync<{ providers: ProviderRow[]; activeProviderId: string | null; decisionProviderId?: string | null; providerTypes: ProviderTypeMeta[] }>(
     () => selectedTenant && !bulkMode
       ? api(`/api/ai-providers?tenantId=${selectedTenant}`)
-      : Promise.resolve({ providers: [], activeProviderId: null, providerTypes: [] }),
+      : Promise.resolve({ providers: [], activeProviderId: null, decisionProviderId: null, providerTypes: [] }),
     [selectedTenant, bulkMode]
   );
 
   const tenants = tenantsReq.data || [];
   const providers = providersReq.data?.providers || [];
   const activeProviderId = providersReq.data?.activeProviderId || null;
+  const decisionProviderId = providersReq.data?.decisionProviderId || null;
+  const setDecisionProviderSingle = async (providerId: string) => {
+    try {
+      await api(`/api/agent/${selectedTenant}`, {
+        method: "PATCH",
+        body: JSON.stringify({ decisionProviderId: providerId === "__none__" ? null : providerId }),
+      });
+      toast.success("مدل تصمیم‌گیری ذخیره شد.");
+      providersReq.reload();
+    } catch (e: any) {
+      toast.error(e.message || "خطا در ذخیره مدل تصمیم‌گیری");
+    }
+  };
   const providerTypes = providersReq.data?.providerTypes?.length ? providersReq.data.providerTypes : FALLBACK_PROVIDER_TYPES;
   const selectedTenantObj = tenants.find((t) => t.id === selectedTenant);
 
@@ -281,6 +295,34 @@ export function AdminAiProviders() {
                 </div>
               </Card>
 
+              {/* Decision model provider */}
+              <Card className="p-5 border-primary/20">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="grid place-items-center size-11 rounded-xl bg-violet-500/10 text-violet-700">
+                      <Cpu className="size-5" />
+                    </div>
+                    <div>
+                      <div className="font-bold text-sm">مدل تصمیم‌گیری (اختیاری — کاهش هزینه)</div>
+                      <div className="text-xs text-muted-foreground leading-5">
+                        برای تصمیم‌های سریع مثل تشخیص درخواست اقدام روی صفحه و انتخاب جای دکمه استفاده می‌شود (مثل <code dir="ltr">gemini-decision-2</code>).
+                      </div>
+                    </div>
+                  </div>
+                  <Select value={decisionProviderId || "__none__"} onValueChange={setDecisionProviderSingle}>
+                    <SelectTrigger className="w-full sm:w-72"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">بدون مدل تصمیم‌گیری (مدل اصلی)</SelectItem>
+                      {providers.filter((p) => p.isActive).map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name} — {p.model}{isDecisionModelName(p.model) ? " (تصمیم‌گیری)" : ""}{p.isGlobal ? " (عمومی)" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </Card>
+
               {/* Providers list */}
               <SectionCard
                 title="ارائه‌دهنده‌های پیکربندی‌شده"
@@ -318,6 +360,8 @@ export function AdminAiProviders() {
                               <span className="font-medium text-sm">{p.name}</span>
                               <Badge variant="outline" className={`text-[10px] ${TYPE_COLORS[p.type]}`}>{TYPE_LABELS[p.type] || p.type}</Badge>
                               {p.isGlobal && <Badge variant="secondary" className="text-[10px] gap-0.5"><Globe className="size-2.5" /> سراسری</Badge>}
+                              {isDecisionModelName(p.model) && <Badge variant="outline" className="text-[10px] border-violet-500/30 text-violet-700">مدل تصمیم‌گیری</Badge>}
+                              {p.id === decisionProviderId && <Badge className="text-[10px] bg-violet-500/15 text-violet-800">انتخاب‌شده برای تصمیم‌گیری</Badge>}
                               {isActive && <Badge className="text-[10px] gap-0.5"><CheckCircle2 className="size-2.5" /> فعال</Badge>}
                               {p.lastTestOk === true && <Badge variant="outline" className="text-[10px] gap-0.5 border-emerald-500/30 text-emerald-700"><CheckCircle2 className="size-2.5" /> تست موفق</Badge>}
                               {p.lastTestOk === false && <Badge variant="outline" className="text-[10px] gap-0.5 border-rose-500/30 text-rose-700"><XCircle className="size-2.5" /> تست ناموفق</Badge>}
@@ -1013,6 +1057,10 @@ function ProviderFormDialog({
           <Label className="flex items-center gap-1.5"><Cpu className="size-3" /> شناسه مدل <span className="text-destructive">*</span></Label>
           <Input value={model} onChange={(e) => setModel(e.target.value)} dir="ltr" placeholder={pt?.defaultModel} className="font-mono text-left" />
           {pt && <p className="text-[10px] text-muted-foreground">پیشنهاد: {pt.defaultModel}</p>}
+          <p className="text-[10px] leading-5 text-muted-foreground">
+            برای مدل تصمیم‌گیری (مثل Gemini Decision 2) از نوع OpenCode/OpenRouter/Gemini و مدل{" "}
+            <code dir="ltr" className="font-mono">{decisionModelPlaceholder(type)}</code> استفاده کنید.
+          </p>
         </div>
       </div>
       <DialogFooter className="gap-2 sm:gap-2">

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { runReceptionist, detectBooking, normalizePhone } from "@/lib/ai-engine";
 import { runPageAssistant } from "@/lib/page-assistant";
 import { assistantPolicyActive, resolveAssistantPolicy } from "@/lib/assistant-policy";
-import { messageLooksLikePageAction, sanitizeDomSnapshot, sanitizeStepResults, type AssistantPolicy } from "@/lib/assistant-protocol";
+import { REQUEST_PAGE_SNAPSHOT_TOOL, sanitizeDomSnapshot, sanitizeStepResults, type AssistantPolicy } from "@/lib/assistant-protocol";
 import { getFaqAnswer, resolveFlowOption } from "@/lib/chat-flows";
 import { parseChatActions, parseFlowState } from "@/lib/flow-definition";
 import { checkQuota, reserveMessages, reserveConversations, releaseMessages, releaseConversations, recordUsage } from "@/lib/quota";
@@ -20,6 +20,7 @@ import { logger } from "@/lib/logger";
 import { randomBytes } from "crypto";
 import { detectAvatarPlayIntent } from "@/lib/avatar-intent";
 import { getVisitorIdentity } from "@/lib/widget-identity";
+import { decidePageAction, resolveDecisionProvider } from "@/lib/decision-provider";
 
 const MAX_HISTORY = 8;
 
@@ -58,9 +59,12 @@ export async function POST(req: Request) {
       ? (rawAssistant.continuation as Record<string, unknown>)
       : null;
     const isContinuation = !!rawContinuation;
+    const rawToolResult = rawAssistant && rawAssistant.toolResult && typeof rawAssistant.toolResult === "object" && !Array.isArray(rawAssistant.toolResult)
+      ? (rawAssistant.toolResult as Record<string, unknown>)
+      : null;
     const rawCommit = body.commit && typeof body.commit === "object" && !Array.isArray(body.commit) ? (body.commit as Record<string, unknown>) : null;
     const isCommit = !!rawCommit;
-    if (!tenantId || (!hasAction && !isCommit && !isContinuation && !message.trim())) {
+    if (!tenantId || (!hasAction && !isCommit && !isContinuation && !rawToolResult && !message.trim())) {
       return NextResponse.json({ error: "tenantId و متن پیام الزامی است" }, { status: 400 });
     }
     if (!isCommit && message.length > settings.limits.maxMessageLen) {
@@ -111,14 +115,19 @@ export async function POST(req: Request) {
     });
     const assistantRequested = !!rawAssistant && assistantPolicyActive(assistantPolicy);
     const assistantContinuationAllowed = assistantRequested && assistantPolicy.actionsEnabled;
-    if (isContinuation && !assistantContinuationAllowed) {
+    if ((isContinuation || rawToolResult) && !assistantContinuationAllowed) {
       return NextResponse.json({ error: "دستیار صفحه برای این کسب‌وکار فعال نیست یا ادامه اقدام مجاز نیست.", code: "ASSISTANT_DISABLED" }, { status: 403 });
     }
-    // Heavy DOM snapshot + page-assistant prompt are only used when the user
-    // actually asks for a page action (or continues an action plan). Plain
-    // informational questions use the lightweight receptionist + page text.
-    const pageActionMode = assistantContinuationAllowed && (isContinuation || messageLooksLikePageAction(message));
+    // Native tool routing: initial messages use the lightweight receptionist
+    // with request_visible_page tool; only a tool call (or an action
+    // continuation) switches to the page-assistant with a DOM snapshot.
+    const isSnapshotTurn = assistantContinuationAllowed && !!rawToolResult && rawToolResult.name === REQUEST_PAGE_SNAPSHOT_TOOL.name;
+    if (rawToolResult && !isSnapshotTurn) {
+      return NextResponse.json({ error: "نتیجه ابزار صفحه نامعتبر است.", code: "INVALID_TOOL_RESULT" }, { status: 400 });
+    }
+    const pageActionMode = assistantContinuationAllowed && (isContinuation || isSnapshotTurn);
     const assistantContinuation = pageActionMode && isContinuation;
+    const reuseUserMessage = pageActionMode;
     const assistantVoiceMode = assistantRequested && rawAssistant?.voiceMode === true;
     const assistantSnapshot = pageActionMode && rawAssistant?.snapshot
       ? sanitizeDomSnapshot(rawAssistant.snapshot, assistantPolicy.maxSnapshotChars, {
@@ -129,6 +138,7 @@ export async function POST(req: Request) {
     const previousSteps = assistantContinuation
       ? sanitizeStepResults(rawContinuation?.previousSteps, assistantPolicy.maxActionsPerTurn)
       : [];
+    let receptionistTools: Array<typeof REQUEST_PAGE_SNAPSHOT_TOOL> | undefined;
 
     // Resolve existing conversation (requires matching secret trackToken).
     let convo = body.conversationId
@@ -180,12 +190,12 @@ export async function POST(req: Request) {
         messageId: committed.id,
       });
     }
-    if (assistantContinuation && !convo) {
+    if (reuseUserMessage && !convo) {
       return NextResponse.json({ error: "برای ادامه اقدام، گفتگوی معتبر لازم است", code: "INVALID_CONVERSATION" }, { status: 404 });
     }
     const isNewConversation = !convo;
 
-    const clientKey = !assistantContinuation && typeof body.clientMessageId === "string" && body.clientMessageId.length > 0 && body.clientMessageId.length <= 100
+    const clientKey = !reuseUserMessage && typeof body.clientMessageId === "string" && body.clientMessageId.length > 0 && body.clientMessageId.length <= 100
       ? body.clientMessageId
       : null;
 
@@ -288,7 +298,7 @@ export async function POST(req: Request) {
       }
       reservedConv = true;
     }
-    if (!assistantContinuation) {
+    if (!reuseUserMessage) {
       const msgReserve = await reserveMessages(tenantId, 1);
       if (!msgReserve.ok) {
         if (reservedConv) { await releaseConversations(tenantId, 1); reservedConv = false; }
@@ -301,7 +311,7 @@ export async function POST(req: Request) {
     // and no second message-quota charge; tokens are still metered).
     let lastUserMessageId: string | null = null;
     let continuationQuestion = "";
-    if (assistantContinuation && convo) {
+    if (reuseUserMessage && convo) {
       const lastUser = await db.message.findFirst({
         where: { conversationId: convo.id, role: "user" },
         orderBy: { createdAt: "desc" },
@@ -329,7 +339,7 @@ export async function POST(req: Request) {
         content: m.content,
         createdAt: m.createdAt.toISOString(),
       }));
-      if (assistantContinuation && history.length && history[history.length - 1].role === "user") {
+      if (reuseUserMessage && history.length && history[history.length - 1].role === "user") {
         history = history.slice(0, -1);
       }
     }
@@ -536,7 +546,7 @@ export async function POST(req: Request) {
       }
     }
 
-    const userMessage = assistantContinuation ? continuationQuestion : message;
+    const userMessage = reuseUserMessage ? continuationQuestion : message;
     const agentInput = {
       systemPrompt: tenant.agent.systemPrompt,
       temperature: tenant.agent.temperature,
@@ -562,9 +572,51 @@ export async function POST(req: Request) {
     const pageContextForAi = pageContext
       ? { ...pageContext, sourceId: pageContextSource?.id, sourceTitle: pageContextSource?.title }
       : undefined;
-    let result: any;
+
+    // Cheap decision-model routing: if the tenant configured a Decisions API
+    // model (Gemini Decision 2 etc), use it to decide whether this message is a
+    // page action instead of asking the main chat model. If unconfigured or it
+    // fails, fall back to native tool-call routing on the main model.
+    let decisionToolRequest: { id: string; name: string } | null = null;
+    if (!pageActionMode && assistantContinuationAllowed) {
+      const decisionProvider = await resolveDecisionProvider(tenantId).catch(() => null);
+      if (decisionProvider) {
+        const decision = await decidePageAction(decisionProvider, userMessage).catch((e: any) => {
+          logger.warn("decision model failed — falling back to main-model tool routing", {
+            tenantId,
+            providerId: decisionProvider.id,
+            error: e?.message || String(e),
+          });
+          return null;
+        });
+        if (decision) {
+          if (decision.tokens > 0) {
+            await recordUsage(tenantId, { tokens: decision.tokens, feature: "decision", model: decision.model }).catch(() => {});
+          }
+          logger.info("page action decision", {
+            tenantId,
+            probability: Number(decision.probability.toFixed(3)),
+            model: decision.model,
+          });
+          if (decision.probability >= 0.7) {
+            decisionToolRequest = { id: `call_decision_${Date.now()}`, name: REQUEST_PAGE_SNAPSHOT_TOOL.name };
+          } else if (decision.probability > 0.3) {
+            receptionistTools = [REQUEST_PAGE_SNAPSHOT_TOOL];
+          }
+        } else {
+          receptionistTools = [REQUEST_PAGE_SNAPSHOT_TOOL];
+        }
+      } else {
+        receptionistTools = [REQUEST_PAGE_SNAPSHOT_TOOL];
+      }
+    }
+
+    let result: any = null;
     try {
-      result = pageActionMode
+      if (decisionToolRequest) {
+        // The decision model already decided this is a page action; skip the
+        // main receptionist call and ask the widget for the visible DOM.
+      } else result = pageActionMode
         ? await runPageAssistant({
             tenantId,
             agent: agentInput,
@@ -594,6 +646,8 @@ export async function POST(req: Request) {
             conversationId: convo?.id,
             flowContext,
             pageContext: pageContextForAi,
+            tools: receptionistTools,
+            toolChoice: receptionistTools ? "auto" : undefined,
             verifiedCustomer,
           });
     } catch (e: any) {
@@ -641,11 +695,46 @@ export async function POST(req: Request) {
       });
     }
 
-    if (!assistantContinuation) {
+    if (!reuseUserMessage) {
       await db.message.create({
         data: { conversationId: convo!.id, role: "user", content: message.slice(0, settings.limits.maxMessageLen), clientKey, clientIp: ip },
       });
     }
+
+    // The decision model or the main model via native tool call requested the
+    // visible page DOM. Store the user message, record usage, and return the
+    // tool-call request to the widget; no assistant message is stored yet.
+    const requestedTool = decisionToolRequest || (!pageActionMode && Array.isArray(result?.toolCalls)
+      ? result.toolCalls.find((t: any) => t && t.name === REQUEST_PAGE_SNAPSHOT_TOOL.name)
+      : null);
+    if (requestedTool) {
+      if (result) {
+        await recordUsage(tenantId, { tokens: result.tokens, feature: "chat", model: result.model || "unknown" });
+      }
+      await db.conversation.update({
+        where: { id: convo!.id },
+        data: { messageCount: { increment: 1 }, updatedAt: new Date() },
+      });
+      reservedMsg = false;
+      reservedConv = false;
+      return NextResponse.json({
+        conversationId: convo!.id,
+        trackToken: convo!.trackToken,
+        reply: "",
+        handoff: false,
+        assistantToolCall: {
+          id: typeof requestedTool.id === "string" && requestedTool.id ? requestedTool.id : `call_${REQUEST_PAGE_SNAPSHOT_TOOL.name}`,
+          name: REQUEST_PAGE_SNAPSHOT_TOOL.name,
+        },
+        assistantPolicy,
+        actions: [],
+        lead: { detected: false, saved: false },
+        growth: { isBusinessOwner: false, score: 0, signals: [] },
+        leadCaptured: false,
+        bookingCreated: null,
+      });
+    }
+
     const assistantAction = pageActionMode && result.action ? result.action : null;
     const isActionTurn = !!assistantAction;
     const finalSummary = pageActionMode && typeof result.summary === "string" ? result.summary : "";
@@ -671,7 +760,7 @@ export async function POST(req: Request) {
     // Side effects only for genuine answered turns (never for injection/off-topic/failures,
     // continuations, or page-action turns).
     // The profile/contact guard is a genuine answer, so a phone/email given there must still be captured.
-    const allowSideEffects = !assistantContinuation && !isActionTurn && (!result.guard || result.guard === "profile");
+    const allowSideEffects = !reuseUserMessage && !isActionTurn && (!result.guard || result.guard === "profile");
     let leadSaved = false;
     let leadPhone = "";
     if (allowSideEffects && leadsAllowed && tenant.agent.captureLeads !== false && result.lead.detected) {
@@ -765,7 +854,7 @@ export async function POST(req: Request) {
     }
 
     await recordUsage(tenantId, { tokens: result.tokens, feature: "chat", model: result.model || "unknown" });
-    const savedMessages = (assistantContinuation ? 0 : 1) + (isActionTurn ? 0 : 1);
+    const savedMessages = (reuseUserMessage ? 0 : 1) + (isActionTurn ? 0 : 1);
     await db.conversation.update({
       where: { id: convo!.id },
       data: { ...(savedMessages > 0 ? { messageCount: { increment: savedMessages } } : {}), updatedAt: new Date() },

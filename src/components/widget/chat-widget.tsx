@@ -19,7 +19,6 @@ import { toFa } from "@/lib/format";
 import { toast } from "sonner";
 import {
   DEFAULT_ASSISTANT_POLICY,
-  messageLooksLikePageAction,
   normalizeAssistantPolicy,
   type AssistantActionPlan,
   type AssistantDomSnapshot,
@@ -57,6 +56,7 @@ type AvatarCue = {
 type AssistantActionEnvelope = {
   assistantAction?: AssistantActionPlan | null;
   assistantPolicy?: AssistantPolicy | null;
+  assistantToolCall?: { id?: string; name?: string } | null;
   assistantAvatar?: { action?: AvatarActionId; mood?: AvatarMood; text?: string } | null;
   summary?: string;
   replyLanguage?: string;
@@ -1087,6 +1087,39 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     return data;
   }, [tenantId, initSession, applyAssistantPolicy]);
 
+  const postPageSnapshot = useCallback(async (
+    snapshot: AssistantDomSnapshot | null,
+    voiceMode: boolean,
+    toolCallId?: string,
+  ): Promise<any> => {
+    if (!sessionTokenRef.current) await initSession();
+    const cid = conversationRef.current.id;
+    const tok = conversationRef.current.token;
+    if (!cid || !tok) throw new Error("گفتگو یافت نشد.");
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", ...csrfHeader() },
+      body: JSON.stringify({
+        tenantId,
+        conversationId: cid,
+        trackToken: tok,
+        widgetToken: sessionTokenRef.current,
+        visitorToken: visitorTokenRef.current || undefined,
+        message: "",
+        assistant: {
+          snapshot,
+          toolResult: { name: "request_visible_page", toolCallId: toolCallId || "" },
+          voiceMode,
+        },
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || "بررسی صفحه ناموفق بود.");
+    if (data.assistantPolicy) applyAssistantPolicy(data.assistantPolicy);
+    return data;
+  }, [tenantId, initSession, applyAssistantPolicy]);
+
   const handleAssistantActionLoop = useCallback(async (
     firstPayload: any,
     optimistic: WidgetMsg | null,
@@ -1234,9 +1267,39 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     speakReply, stopSpeaking, emitAvatarCue,
   ]);
 
-  const finishReply = useCallback(async (reply: ChatResponse, optimistic: WidgetMsg | null, streamingId: string, voiceMode = false) => {
-    const extra = reply as ChatResponse & AssistantActionEnvelope;
+  const finishReply = useCallback(async (initialReply: ChatResponse, optimistic: WidgetMsg | null, streamingId: string, voiceMode = false) => {
+    let reply = initialReply;
+    let extra = reply as ChatResponse & AssistantActionEnvelope;
     if (extra.assistantPolicy) applyAssistantPolicy(extra.assistantPolicy);
+
+    // Native tool-call routing: the model asked for the visible page DOM.
+    if (extra.assistantToolCall?.name === "request_visible_page" && !disablePageContext) {
+      const cid0 = reply.conversationId;
+      const tok0 = reply.trackToken || conversationRef.current.token || "";
+      if (cid0) { setConversationId(cid0); conversationRef.current.id = cid0; }
+      if (tok0) { setTrackToken(tok0); conversationRef.current.token = tok0; }
+      if (cid0 && tok0) {
+        persistConversation(cid0, tok0);
+        void loadConversations();
+      }
+      setBusyLabel("در حال بررسی صفحه…");
+      try {
+        const snapshot = await requestAssistantSnapshot();
+        const toolReply = await postPageSnapshot(snapshot, voiceMode, extra.assistantToolCall.id);
+        setBusyLabel("");
+        if (toolReply?.assistantPolicy) applyAssistantPolicy(toolReply.assistantPolicy);
+        if (toolReply?.assistantAction && !disablePageContext) {
+          await handleAssistantActionLoop(toolReply, optimistic, streamingId, voiceMode);
+          return;
+        }
+        reply = toolReply as ChatResponse;
+        extra = reply as ChatResponse & AssistantActionEnvelope;
+      } catch (e) {
+        setBusyLabel("");
+        throw e;
+      }
+    }
+
     if (extra.assistantAction && !disablePageContext) {
       await handleAssistantActionLoop(extra, optimistic, streamingId, voiceMode);
       return;
@@ -1295,7 +1358,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     if (voiceMode && replyText && !reply.handoff && assistantPolicyRef.current.voiceReadAloudEnabled) {
       speakReply(replyText, extra.replyLanguage || undefined, "خواندن پاسخ با صدای بلند در این مرورگر در دسترس نیست.");
     }
-  }, [loadHistory, loadConversations, applyAssistantPolicy, disablePageContext, handleAssistantActionLoop, speakReply, emitAvatarCue]);
+  }, [loadHistory, loadConversations, applyAssistantPolicy, disablePageContext, handleAssistantActionLoop, requestAssistantSnapshot, postPageSnapshot, speakReply, emitAvatarCue, setBusyLabel]);
 
   const startNewChat = useCallback(() => {
     if (loadingRef.current) return;
@@ -1374,12 +1437,9 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     const assistantActive = !disablePageContext && (activePolicy.actionsEnabled || activePolicy.voiceInputEnabled || activePolicy.voiceReadAloudEnabled);
     let assistantPayload: Record<string, unknown> | undefined;
     if (assistantActive) {
-      // Only capture the DOM snapshot when the user is actually asking for a
-      // page action; informational questions stay lightweight.
-      const snapshot = activePolicy.actionsEnabled && messageLooksLikePageAction(text)
-        ? await requestAssistantSnapshot()
-        : null;
-      assistantPayload = { voiceMode, ...(snapshot ? { snapshot } : {}) };
+      // No DOM snapshot is captured initially. The model decides via the
+      // request_visible_page tool call whether it needs the visible page DOM.
+      assistantPayload = { voiceMode };
     }
 
     const cleanupFailure = (msg: string) => {

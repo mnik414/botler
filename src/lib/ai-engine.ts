@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { buildChunks as buildTextChunks, tokenize, normalizePersian, expandFinglish } from "@/lib/text";
 import { retrieveHybrid as retrieveHybridRaw, embedKnowledgeItem, invalidateKnowledgeCache, getRetrievalMode as getRetrievalModeRaw } from "@/lib/rag";
 import { resolveProviderChain } from "@/lib/ai-providers";
-import { callLLMWithFallback, LLMError, type LLMMessage } from "@/lib/llm-providers";
+import { callLLMWithFallback, LLMError, type CallLLMOptions, type LLMMessage, type LLMToolCall, type LLMToolDefinition } from "@/lib/llm-providers";
 import { getPlatformSettings } from "@/lib/config";
 import { logger } from "@/lib/logger";
 import { pageContextIsRelevant, type PageContextForPrompt } from "@/lib/page-context";
@@ -243,6 +243,7 @@ export interface ReceptionistResult extends ChatResult {
   relevance?: number;
   guard?: string;
   usageTokens?: number;
+  toolCalls?: LLMToolCall[];
 }
 
 function scopeRefusal(businessName: string): string {
@@ -271,6 +272,8 @@ export async function runReceptionist(opts: {
   conversationId?: string;
   flowContext?: string[];
   pageContext?: PageContextForPrompt;
+  tools?: LLMToolDefinition[];
+  toolChoice?: CallLLMOptions["toolChoice"];
   verifiedCustomer?: {
     phone?: string;
     name?: string;
@@ -287,6 +290,7 @@ export async function runReceptionist(opts: {
   const { tenantId, agent, businessName, businessType, history, userMessage } = opts;
   const settings = await getPlatformSettings();
   const maxMessageLen = settings.limits.maxMessageLen;
+  const toolRouting = !!(opts.tools && opts.tools.length);
 
   const lead = detectLead(userMessage);
   const growth = agent.growthLoop ? detectGrowth(userMessage) : { isBusinessOwner: false, score: 0, signals: [] as string[] };
@@ -356,7 +360,7 @@ export async function runReceptionist(opts: {
   if (profile.website) profileParts.push(`وب‌سایت: ${profile.website}`);
   if (profile.instagram) profileParts.push(`اینستاگرام: ${profile.instagram}`);
   if (profile.whatsapp) profileParts.push(`واتساپ: ${profile.whatsapp}`);
-  if (rag.sources.length === 0 && profileParts.length > 0 && CONTACT_RE.test(userMessage) && !looksLikeCodingRequest(userMessage)) {
+  if (!toolRouting && rag.sources.length === 0 && profileParts.length > 0 && CONTACT_RE.test(userMessage) && !looksLikeCodingRequest(userMessage)) {
     return {
       reply: `اطلاعات تماس «${businessName}»:\n${profileParts.join("\n")}`,
       confidence: 0.9,
@@ -374,7 +378,7 @@ export async function runReceptionist(opts: {
   // 5. Retrieval gate: refuse off-topic/coding when no relevant source passes threshold,
   //    unless it's a booking/lead capture flow that needs the LLM.
   const flowMessage = booking.detected || lead.detected || !!(agent.captureLeads !== false && (lead.phone || lead.email));
-  if (looksLikeCodingRequest(userMessage) && !pageSignal.relevant) {
+  if (!toolRouting && looksLikeCodingRequest(userMessage) && !pageSignal.relevant) {
     return {
       reply: scopeRefusal(businessName),
       confidence: 0.08,
@@ -388,7 +392,7 @@ export async function runReceptionist(opts: {
       relevance: rag.relevance,
     };
   }
-  if (rag.sources.length === 0 && !flowMessage && !pageSignal.relevant) {
+  if (!toolRouting && rag.sources.length === 0 && !flowMessage && !pageSignal.relevant) {
     const offTopic = looksLikeOffTopic(userMessage);
     const unknownReply = `در اطلاعات ثبت‌شده «${businessName}» پاسخ دقیقی برای این سوال پیدا نکردم.${profile.phone ? ` می‌تونید با ${profile.phone} تماس بگیرید` : " می‌تونم سوال‌تون را برای همکاران ثبت کنم"} یا اگر بخواهید گفتگو را به اپراتور وصل کنم.`;
     return {
@@ -455,7 +459,7 @@ export async function runReceptionist(opts: {
 - به موضوعات نامرتبط مثل برنامه‌نویسی، ترجمه، سیاست، جغرافیا یا تکالیف عمومی پاسخ نده و مکالمه را به موضوع کسب‌وکار برگردان.
 - فارسی، مودب و کوتاه پاسخ بده (حداکثر ۳ جمله مگر اینکه جزئیات لازم باشد).
 - پاسخ‌ها را می‌توانی با Markdown خوانا بنویسی: برای تأکید از **پررنگ**، برای فهرست از لیست و برای مقایسه اطلاعات چندبخشی (مثل انواع خودرو، قیمت‌ها یا مراحل سفر) از جدول Markdown استفاده کن. از HTML خام استفاده نکن و پاسخ را بی‌دلیل طولانی نکن.
-- اطلاعات تماس مشتری را تأیید کن.${settings.basePromptAddendum ? `\n- ${settings.basePromptAddendum}` : ""}`;
+- اطلاعات تماس مشتری را تأیید کن.${toolRouting ? `\n- ابزار request_visible_page در اختیار توست: اگر و فقط اگر کاربر صریحاً درخواست انجام یک اقدام روی صفحه فعلی را دارد (کلیک، اسکرول، پر کردن فرم، باز/بسته کردن، انتخاب، تغییر متن/استایل/حذف و…)، همین ابزار را صدا بزن و خودت اقدام یا پاسخ متنی تولید نکن. برای سوالات اطلاعاتی معمولی هرگز این ابزار را صدا نزن و پاسخ کوتاه بده.` : ""}${settings.basePromptAddendum ? `\n- ${settings.basePromptAddendum}` : ""}`;
 
   const trimmedHistory: ChatMessage[] = history.slice(-8).map((m) => ({
     role: m.role === "user" ? "user" : "assistant",
@@ -477,7 +481,25 @@ export async function runReceptionist(opts: {
     maxTokens: 600,
     timeoutMs: settings.chatTimeoutMs,
     sessionId: opts.conversationId ? `ses_${opts.conversationId}` : undefined,
+    ...(toolRouting ? { tools: opts.tools, toolChoice: opts.toolChoice ?? "auto" } : {}),
   });
+
+  if (result.toolCalls && result.toolCalls.length > 0) {
+    return {
+      reply: "",
+      confidence: 0.7,
+      sources: finalSources,
+      handoff: false,
+      lead: { ...lead, detected: false },
+      growth: { isBusinessOwner: false, score: 0, signals: [] },
+      tokens: result.tokens || 0,
+      model: result.model,
+      providerId: result.providerId,
+      retrievalMode: rag.retrievalMode,
+      relevance: rag.relevance,
+      toolCalls: result.toolCalls,
+    };
+  }
 
   let reply = String(result.content || "").trim();
   // 8. Output checks: prompt leak / injected marker / length

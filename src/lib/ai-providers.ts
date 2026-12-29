@@ -8,6 +8,7 @@
 import { db } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { getPlatformSettings } from "@/lib/config";
+import { isDecisionModelName } from "@/lib/decision-models";
 import type { AiProviderConfig } from "@/lib/llm-providers";
 
 export interface ResolvedProvider extends AiProviderConfig {
@@ -43,12 +44,15 @@ export async function resolveProviderChain(tenantId: string, agentProviderId?: s
   const settings = await getPlatformSettings();
   const seen = new Set<string>();
   const chain: ResolvedProvider[] = [];
+  const agentCfg = await db.agent.findUnique({ where: { tenantId }, select: { decisionProviderId: true } }).catch(() => null);
+  const decisionProviderId = agentCfg?.decisionProviderId || "";
+  const usableForChat = (p: any) => p && p.id !== decisionProviderId && !isDecisionModelName(p.model);
 
   if (agentProviderId) {
     const p = await db.aiProvider.findFirst({
       where: { id: agentProviderId, isActive: true, OR: [{ tenantId }, { isGlobal: true }] },
     });
-    if (p) {
+    if (p && usableForChat(p)) {
       seen.add(p.id);
       chain.push(toConfig(p));
     }
@@ -60,14 +64,14 @@ export async function resolveProviderChain(tenantId: string, agentProviderId?: s
     take: 5,
   });
   for (const p of tenantProviders) {
-    if (seen.has(p.id)) continue;
+    if (seen.has(p.id) || !usableForChat(p)) continue;
     seen.add(p.id);
     chain.push(toConfig(p));
   }
 
   if (settings.defaultAiProviderId && !seen.has(settings.defaultAiProviderId)) {
     const p = await db.aiProvider.findFirst({ where: { id: settings.defaultAiProviderId, isActive: true, isGlobal: true } });
-    if (p) {
+    if (p && usableForChat(p)) {
       seen.add(p.id);
       chain.push(toConfig(p));
     }
@@ -79,7 +83,7 @@ export async function resolveProviderChain(tenantId: string, agentProviderId?: s
     take: 5,
   });
   for (const p of globals) {
-    if (seen.has(p.id)) continue;
+    if (seen.has(p.id) || !usableForChat(p)) continue;
     seen.add(p.id);
     chain.push(toConfig(p));
   }

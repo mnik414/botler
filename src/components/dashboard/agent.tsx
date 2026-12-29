@@ -12,7 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Save, Loader2, Wand2, Globe, MessageSquare, Instagram, Phone, Mic, Headphones, TrendingUp, Sparkles, Plus, Trash2, PlugZap, KeyRound, AlertTriangle } from "lucide-react";
+import { Save, Loader2, Wand2, Globe, MessageSquare, Instagram, Phone, Mic, Headphones, TrendingUp, Sparkles, Plus, Trash2, PlugZap, KeyRound, AlertTriangle, Cpu } from "lucide-react";
 import { api, type AgentConfig } from "@/lib/api-client";
 import { useApp } from "@/store/app-store";
 import { toFa } from "@/lib/format";
@@ -20,6 +20,7 @@ import { getBusinessType } from "@/lib/business-types";
 import { toast } from "sonner";
 import { FloatingWidget } from "@/components/widget/chat-widget";
 import { SectionCard, LoadingBlock, ErrorBlock, useAsync } from "./shared";
+import { isDecisionModelName, decisionModelPlaceholder } from "@/lib/decision-models";
 
 const CHANNELS = [
   { value: "website", label: "وب‌سایت", icon: Globe },
@@ -98,6 +99,7 @@ function ProviderManager({ tenantId, providers, reload, onChanged }: { tenantId:
                 <Badge variant="outline" className="text-[10px]">{p.type}</Badge>
                 <Badge variant="secondary" className="text-[10px] font-mono" dir="ltr">{p.model}</Badge>
                 {p.isGlobal ? <Badge variant="outline" className="text-[10px]">عمومی پلتفرم</Badge> : <Badge variant="outline" className="text-[10px]">اختصاصی</Badge>}
+                {isDecisionModelName(p.model) && <Badge variant="outline" className="text-[10px] border-violet-500/30 text-violet-700">مدل تصمیم‌گیری</Badge>}
                 {p.healthState === "down" && <Badge variant="destructive" className="text-[10px]">قطع</Badge>}
                 {p.healthState === "degraded" && <Badge className="text-[10px] bg-amber-500/15 text-amber-800">ناتراز</Badge>}
                 {p.healthState === "healthy" && <Badge className="text-[10px] bg-emerald-500/15 text-emerald-800">سالم</Badge>}
@@ -145,6 +147,10 @@ function ProviderManager({ tenantId, providers, reload, onChanged }: { tenantId:
             <div className="space-y-1.5">
               <Label>مدل</Label>
               <Input dir="ltr" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder={typeMeta?.defaultModel || "gpt-4o-mini"} />
+              <p className="text-[10px] leading-5 text-muted-foreground">
+                برای مدل‌های تصمیم‌گیری (مثل Gemini Decision 2) نوع ارائه‌دهنده را OpenCode/OpenRouter/Gemini انتخاب کنید و مدل را{" "}
+                <code dir="ltr" className="font-mono">{decisionModelPlaceholder(form.type)}</code> بگذارید؛ سپس آن را در بخش «مدل تصمیم‌گیری» انتخاب کنید.
+              </p>
             </div>
           </div>
           <DialogFooter>
@@ -159,14 +165,14 @@ function ProviderManager({ tenantId, providers, reload, onChanged }: { tenantId:
 
 export function AgentTab({ tenantId }: { tenantId: string }) {
   const { session } = useApp();
-  const { data, loading, error, reload } = useAsync<AgentConfig & { modelOverride?: string; aiProviderId?: string | null; captureLeads?: boolean }>(() => api(`/api/agent/${tenantId}`), [tenantId]);
-  const providersReq = useAsync<{ providers: ProviderRow[]; activeProviderId: string | null; modelOverride: string }>(() => api(`/api/ai-providers?tenantId=${tenantId}`), [tenantId]);
+  const { data, loading, error, reload } = useAsync<AgentConfig & { modelOverride?: string; aiProviderId?: string | null; decisionProviderId?: string | null; captureLeads?: boolean }>(() => api(`/api/agent/${tenantId}`), [tenantId]);
+  const providersReq = useAsync<{ providers: ProviderRow[]; activeProviderId: string | null; decisionProviderId?: string | null; modelOverride: string }>(() => api(`/api/ai-providers?tenantId=${tenantId}`), [tenantId]);
 
-  const [form, setForm] = React.useState<(AgentConfig & { modelOverride?: string; aiProviderId?: string | null; captureLeads?: boolean }) | null>(null);
+  const [form, setForm] = React.useState<(AgentConfig & { modelOverride?: string; aiProviderId?: string | null; decisionProviderId?: string | null; captureLeads?: boolean }) | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [generating, setGenerating] = React.useState(false);
 
-  React.useEffect(() => { if (data) setForm({ ...data, modelOverride: data.modelOverride || "", aiProviderId: data.aiProviderId || "", captureLeads: data.captureLeads !== false }); }, [data]);
+  React.useEffect(() => { if (data) setForm({ ...data, modelOverride: data.modelOverride || "", aiProviderId: data.aiProviderId || "", decisionProviderId: data.decisionProviderId || "", captureLeads: data.captureLeads !== false }); }, [data]);
 
   if (loading) return <LoadingBlock lines={4} />;
   if (error || !data || !form) return <ErrorBlock message={error || undefined} onRetry={reload} />;
@@ -175,6 +181,7 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
   const providers = providersReq.data?.providers || [];
   const activeProviders = providers.filter((p) => p.isActive);
   const selectedProvider = activeProviders.find((p) => p.id === form.aiProviderId);
+  const selectedDecisionProvider = activeProviders.find((p) => p.id === form.decisionProviderId);
 
   const save = async () => {
     setSaving(true);
@@ -186,6 +193,7 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
           systemPrompt: form.systemPrompt,
           modelOverride: form.modelOverride || "",
           aiProviderId: form.aiProviderId || null,
+          decisionProviderId: form.decisionProviderId || null,
           temperature: form.temperature,
           confidenceThreshold: form.confidenceThreshold,
           greetingMessage: form.greetingMessage,
@@ -259,6 +267,27 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
               <Label>بازنویسی مدل (اختیاری)</Label>
               <Input dir="ltr" value={form.modelOverride || ""} onChange={(e) => set("modelOverride", e.target.value)} placeholder={selectedProvider?.model || "مدل پیش‌فرض ارائه‌دهنده"} />
               <p className="text-[11px] text-muted-foreground">خالی بگذارید تا مدل تعریف‌شده روی ارائه‌دهنده استفاده شود.</p>
+            </div>
+            <div className="space-y-1.5 rounded-lg border border-primary/20 bg-primary/5 p-3">
+              <Label className="flex items-center gap-1.5"><Cpu className="size-3.5 text-primary" /> مدل تصمیم‌گیری (اختیاری — کاهش هزینه)</Label>
+              <Select value={form.decisionProviderId || "__none__"} onValueChange={(v) => set("decisionProviderId", v === "__none__" ? "" : v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">بدون مدل تصمیم‌گیری (تصمیم با مدل اصلی)</SelectItem>
+                  {activeProviders.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name} — {p.model}{isDecisionModelName(p.model) ? " (مدل تصمیم‌گیری)" : ""}{p.isGlobal ? " (عمومی)" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] leading-5 text-muted-foreground">
+                اگر انتخاب شود، تصمیم‌های سریع مثل «آیا پیام درخواست اقدام روی صفحه است؟» و «بهترین جای دکمه کجاست؟» با همین مدل تصمیم‌گیری (مثل Gemini Decision 2 با خروجی احتمال) انجام می‌شود تا مصرف مدل اصلی کمتر شود.
+                برای افزودن مدل تصمیم‌گیری، در بخش ارائه‌دهنده‌های زیر یک ارائه‌دهنده با مدل <code dir="ltr" className="font-mono">gemini-decision-2</code> یا <code dir="ltr" className="font-mono">google/gemini-decision-2</code> اضافه کنید و اینجا انتخابش کنید.
+              </p>
+              {form.decisionProviderId && !selectedDecisionProvider && !providersReq.loading && (
+                <p className="text-[11px] text-amber-700">ارائه‌دهنده مدل تصمیم‌گیری انتخاب‌شده غیرفعال یا حذف شده است.</p>
+              )}
             </div>
             {activeProviders.length === 0 && !providersReq.loading && (
               <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-800">

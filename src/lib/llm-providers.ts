@@ -9,12 +9,28 @@ export { validateBaseUrl, isPrivateHostname, isPrivateIp };
 
 export type ProviderType = "openai" | "anthropic" | "gemini" | "openrouter" | "custom" | "ollama" | "zai" | "opencode";
 
+export interface LLMToolDefinition {
+  name: string;
+  description: string;
+  /** JSON Schema for the tool arguments object. */
+  parameters: Record<string, any>;
+}
+
+export interface LLMToolCall {
+  id: string;
+  name: string;
+  /** JSON-encoded arguments object. */
+  arguments: string;
+}
+
 export interface CallLLMOptions {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
   /** Stable session identifier for providers that require one (OpenCode Console/Go). */
   sessionId?: string;
+  tools?: LLMToolDefinition[];
+  toolChoice?: "auto" | "none" | { name: string };
 }
 
 export interface AiProviderConfig {
@@ -36,6 +52,7 @@ export interface LLMResult {
   tokens: number;
   model?: string;
   providerId?: string;
+  toolCalls?: LLMToolCall[];
 }
 
 export class LLMError extends Error {
@@ -130,15 +147,31 @@ async function providerRequest(url: string, init: { method: string; headers: Rec
   }
 }
 
+function normalizeToolArguments(raw: unknown): string {
+  if (typeof raw === "string") return raw;
+  try { return JSON.stringify(raw ?? {}); } catch { return "{}"; }
+}
+
 async function callOpenAICompatible(provider: AiProviderConfig, messages: LLMMessage[], opts: CallLLMOptions): Promise<LLMResult> {
   const base = (provider.baseUrl || defaultBaseUrl(provider.type === "custom" ? "openai" : provider.type) || defaultBaseUrl("openai")).replace(/\/+$/, "");
   const url = `${base}/chat/completions`;
-  const body = JSON.stringify({
+  const payload: Record<string, any> = {
     model: provider.model,
     messages,
     temperature: opts.temperature ?? 0.4,
     max_tokens: opts.maxTokens ?? 700,
-  });
+  };
+  if (opts.tools && opts.tools.length) {
+    payload.tools = opts.tools.map((t) => ({
+      type: "function",
+      function: { name: t.name, description: t.description, parameters: t.parameters },
+    }));
+    if (opts.toolChoice === "none") payload.tool_choice = "none";
+    else if (opts.toolChoice && typeof opts.toolChoice === "object") {
+      payload.tool_choice = { type: "function", function: { name: opts.toolChoice.name } };
+    } else payload.tool_choice = "auto";
+  }
+  const body = JSON.stringify(payload);
   const headers: Record<string, string> = { "Content-Type": "application/json", Authorization: `Bearer ${provider.apiKey}` };
   if (isOpenCodeInferenceUrl(url)) {
     // OpenCode Go requires a stable per-conversation session header.
@@ -152,28 +185,50 @@ async function callOpenAICompatible(provider: AiProviderConfig, messages: LLMMes
   }, opts.timeoutMs || timeoutMs(), provider.id);
   if (res.status < 200 || res.status >= 300) throw statusToError("OpenAI-compatible", res.status, res.text);
   const data = parseJsonSafe(res, "OpenAI-compatible");
-  const content = normalizeContent(data?.choices?.[0]?.message?.content);
-  if (!content) throw new LLMError("پاسخ خالی از ارائه‌دهنده", "EMPTY_RESPONSE", { retryable: true });
+  const message = data?.choices?.[0]?.message || {};
+  const content = normalizeContent(message.content);
+  const rawToolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+  const toolCalls: LLMToolCall[] = rawToolCalls
+    .map((t: any, i: number) => ({
+      id: String(t?.id || `call_${i}`),
+      name: String(t?.function?.name || t?.name || ""),
+      arguments: normalizeToolArguments(t?.function?.arguments ?? t?.arguments),
+    }))
+    .filter((t: LLMToolCall) => !!t.name);
+  if (!content && toolCalls.length === 0) throw new LLMError("پاسخ خالی از ارائه‌دهنده", "EMPTY_RESPONSE", { retryable: true });
   const inputEst = Math.ceil(messages.reduce((s, m) => s + m.content.length, 0) / 4);
+  const extraChars = toolCalls.reduce((s, t) => s + t.name.length + t.arguments.length, 0);
   const tokens = typeof data?.usage?.total_tokens === "number" && data.usage.total_tokens > 0
     ? data.usage.total_tokens
-    : inputEst + Math.ceil(content.length / 4);
-  return { content, tokens, model: provider.model, providerId: provider.id };
+    : inputEst + Math.ceil((content.length + extraChars) / 4);
+  return { content, tokens, model: provider.model, providerId: provider.id, ...(toolCalls.length ? { toolCalls } : {}) };
 }
 
-async function callAnthropic(provider: AiProviderConfig, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number }): Promise<LLMResult> {
+async function callAnthropic(provider: AiProviderConfig, messages: LLMMessage[], opts: CallLLMOptions): Promise<LLMResult> {
   const base = (provider.baseUrl || defaultBaseUrl("anthropic")).replace(/\/+$/, "");
   const url = `${base}/messages`;
   const systemMsg = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
   const convo = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
   while (convo.length && convo[0].role === "assistant") convo.shift();
-  const body = JSON.stringify({
+  const payload: Record<string, any> = {
     model: provider.model,
     max_tokens: opts.maxTokens ?? 700,
     temperature: opts.temperature ?? 0.4,
     system: systemMsg || undefined,
     messages: convo,
-  });
+  };
+  if (opts.tools && opts.tools.length) {
+    payload.tools = opts.tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.parameters,
+    }));
+    if (opts.toolChoice === "none") payload.tool_choice = { type: "none" };
+    else if (opts.toolChoice && typeof opts.toolChoice === "object") {
+      payload.tool_choice = { type: "tool", name: opts.toolChoice.name };
+    } else payload.tool_choice = { type: "auto" };
+  }
+  const body = JSON.stringify(payload);
   const res = await providerRequest(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": provider.apiKey, "anthropic-version": "2023-06-01" },
@@ -181,13 +236,22 @@ async function callAnthropic(provider: AiProviderConfig, messages: LLMMessage[],
   }, opts.timeoutMs || timeoutMs(), provider.id);
   if (res.status < 200 || res.status >= 300) throw statusToError("Anthropic", res.status, res.text);
   const data = parseJsonSafe(res, "Anthropic");
-  const content = normalizeContent(data?.content?.[0]?.text);
-  if (!content) throw new LLMError("پاسخ خالی از ارائه‌دهنده", "EMPTY_RESPONSE", { retryable: true });
-  const tokens = (data?.usage?.input_tokens ?? 0) + (data?.usage?.output_tokens ?? Math.ceil(content.length / 4));
-  return { content, tokens, model: provider.model, providerId: provider.id };
+  const blocks = Array.isArray(data?.content) ? data.content : [];
+  const content = normalizeContent(blocks.filter((b: any) => b?.type === "text").map((b: any) => b?.text || "").join(""));
+  const toolCalls: LLMToolCall[] = blocks
+    .filter((b: any) => b?.type === "tool_use" && b?.name)
+    .map((b: any, i: number) => ({
+      id: String(b.id || `call_${i}`),
+      name: String(b.name),
+      arguments: normalizeToolArguments(b.input),
+    }));
+  if (!content && toolCalls.length === 0) throw new LLMError("پاسخ خالی از ارائه‌دهنده", "EMPTY_RESPONSE", { retryable: true });
+  const extraChars = toolCalls.reduce((s, t) => s + t.name.length + t.arguments.length, 0);
+  const tokens = (data?.usage?.input_tokens ?? 0) + (data?.usage?.output_tokens ?? Math.ceil((content.length + extraChars) / 4));
+  return { content, tokens, model: provider.model, providerId: provider.id, ...(toolCalls.length ? { toolCalls } : {}) };
 }
 
-async function callGemini(provider: AiProviderConfig, messages: LLMMessage[], opts: { temperature?: number; maxTokens?: number; timeoutMs?: number }): Promise<LLMResult> {
+async function callGemini(provider: AiProviderConfig, messages: LLMMessage[], opts: CallLLMOptions): Promise<LLMResult> {
   const base = (provider.baseUrl || defaultBaseUrl("gemini")).replace(/\/+$/, "");
   const url = `${base}/models/${encodeURIComponent(provider.model)}:generateContent`;
   const systemMsg = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
@@ -198,6 +262,19 @@ async function callGemini(provider: AiProviderConfig, messages: LLMMessage[], op
     generationConfig: { temperature: opts.temperature ?? 0.4, maxOutputTokens: opts.maxTokens ?? 700 },
   };
   if (systemMsg) body.systemInstruction = { parts: [{ text: systemMsg }] };
+  if (opts.tools && opts.tools.length) {
+    body.tools = [{
+      functionDeclarations: opts.tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+      })),
+    }];
+    if (opts.toolChoice === "none") body.toolConfig = { functionCallingConfig: { mode: "NONE" } };
+    else if (opts.toolChoice && typeof opts.toolChoice === "object") {
+      body.toolConfig = { functionCallingConfig: { mode: "ANY", allowedFunctionNames: [opts.toolChoice.name] } };
+    } else body.toolConfig = { functionCallingConfig: { mode: "AUTO" } };
+  }
   const res = await providerRequest(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": provider.apiKey },
@@ -205,10 +282,19 @@ async function callGemini(provider: AiProviderConfig, messages: LLMMessage[], op
   }, opts.timeoutMs || timeoutMs(), provider.id);
   if (res.status < 200 || res.status >= 300) throw statusToError("Gemini", res.status, res.text);
   const data = parseJsonSafe(res, "Gemini");
-  const content = normalizeContent(data?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text || "").join(""));
-  if (!content) throw new LLMError("پاسخ خالی از ارائه‌دهنده", "EMPTY_RESPONSE", { retryable: true });
-  const tokens = data?.usageMetadata?.totalTokenCount ?? Math.ceil(content.length / 4);
-  return { content, tokens, model: provider.model, providerId: provider.id };
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const content = normalizeContent(parts.map((p: any) => p?.text || "").join(""));
+  const toolCalls: LLMToolCall[] = parts
+    .filter((p: any) => p?.functionCall && p.functionCall.name)
+    .map((p: any, i: number) => ({
+      id: `call_${i}_${String(p.functionCall.name)}`,
+      name: String(p.functionCall.name),
+      arguments: normalizeToolArguments(p.functionCall.args),
+    }));
+  if (!content && toolCalls.length === 0) throw new LLMError("پاسخ خالی از ارائه‌دهنده", "EMPTY_RESPONSE", { retryable: true });
+  const extraChars = toolCalls.reduce((s, t) => s + t.name.length + t.arguments.length, 0);
+  const tokens = data?.usageMetadata?.totalTokenCount ?? Math.ceil((content.length + extraChars) / 4);
+  return { content, tokens, model: provider.model, providerId: provider.id, ...(toolCalls.length ? { toolCalls } : {}) };
 }
 
 async function callProviderOnce(provider: AiProviderConfig, messages: LLMMessage[], opts: CallLLMOptions = {}): Promise<LLMResult> {

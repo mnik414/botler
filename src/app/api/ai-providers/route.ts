@@ -28,10 +28,11 @@ export async function GET(req: Request) {
         priority: true, createdAt: true, updatedAt: true,
       },
     });
-    const agent = await db.agent.findUnique({ where: { tenantId }, select: { aiProviderId: true, model: true, modelOverride: true } });
+    const agent = await db.agent.findUnique({ where: { tenantId }, select: { aiProviderId: true, decisionProviderId: true, model: true, modelOverride: true } });
     return NextResponse.json({
       providers,
       activeProviderId: agent?.aiProviderId || null,
+      decisionProviderId: agent?.decisionProviderId || null,
       modelOverride: agent?.modelOverride || "",
       providerTypes: PROVIDER_TYPES,
     });

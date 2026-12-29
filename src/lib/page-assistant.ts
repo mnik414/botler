@@ -11,6 +11,7 @@ import {
   ASSISTANT_HTML_OPS,
   ASSISTANT_LIMITS,
   ASSISTANT_STYLE_PROPERTIES,
+  PAGE_ACTION_TOOL,
   parseAssistantReplyPlan,
   type AssistantActionPlan,
   type AssistantDomSnapshot,
@@ -77,9 +78,10 @@ export interface PageAssistantResult {
   guard?: string;
 }
 
-export const PAGE_ASSISTANT_PROMPT = `تو دستیار صفحه وب باتلر هستی: هم به سوالات کاربر از روی صفحه و دانش کسب‌وکار پاسخ می‌دهی و هم در صورت درخواست صریح کاربر، اقداماتی را روی صفحه سایت انجام می‌دهی. پاسخ نهایی تو باید فقط و فقط یک شیء JSON معتبر باشد (بدون متن اضافه، بدون بلوک کد مارک‌داون، بدون HTML خام در پاسخ متنی).
+export const PAGE_ASSISTANT_PROMPT = `تو دستیار صفحه وب باتلر هستی: هم به سوالات کاربر از روی صفحه و دانش کسب‌وکار پاسخ می‌دهی و هم در صورت درخواست صریح کاربر، اقداماتی را روی صفحه سایت انجام می‌دهی.
+اگر ابزار page_action در اختیار توست، برای هر درخواست اقدام روی صفحه این ابزار را با ورودی {reply, summary, replyLanguage, action} صدا بزن (action دقیقاً همان ساختار steps/undoSteps/done/requiresConfirmation/confirmationMessage را دارد). متن JSON را در پاسخ متنی ننویس. برای پاسخ اطلاعاتی و بدون اقدام، فقط متن پاسخ را برگردان. اگر ابزار در دسترس نبود، پاسخ نهایی باید فقط یک شیء JSON معتبر مطابق قالب زیر باشد (بدون متن اضافه، بدون بلوک کد مارک‌داون، بدون HTML خام در پاسخ متنی).
 
-قالب خروجی (دقیقاً یکی از این دو):
+قالب خروجی (در صورت نبود ابزار):
 {"reply":"","summary":"","replyLanguage":"","action":null}
 {"reply":"","summary":"","replyLanguage":"","action":{"summary":"","steps":[],"undoSteps":[],"done":true,"requiresConfirmation":false,"confirmationMessage":""}}
 
@@ -254,15 +256,39 @@ ${PAGE_ASSISTANT_PROMPT}${snapshotBlock}${previousBlock}${policyBlock}`;
     throw new LLMError("ارائه‌دهنده هوش مصنوعی برای این کسب‌وکار یا پلتفرم پیکربندی نشده است.", "AI_NOT_CONFIGURED", { retryable: false });
   }
   const wantsActionCapacity = policy.actionsEnabled || opts.continuation;
+  const toolMode = policy.actionsEnabled;
   const result = await callLLMWithFallback(chain, llmMessages, {
     temperature: agent.temperature,
     maxTokens: wantsActionCapacity ? 2400 : 1600,
     timeoutMs: settings.chatTimeoutMs,
     sessionId: opts.conversationId ? `ses_${opts.conversationId}` : undefined,
+    ...(toolMode ? { tools: [PAGE_ACTION_TOOL], toolChoice: "auto" as const } : {}),
   });
 
-  let content = String(result.content || "").trim();
-  const parsed = parseAssistantReplyPlan(content, policy);
+  const content = String(result.content || "").trim();
+  let parsed = null as ReturnType<typeof parseAssistantReplyPlan>;
+  const toolCall = toolMode && result.toolCalls
+    ? result.toolCalls.find((t) => t.name === PAGE_ACTION_TOOL.name)
+    : undefined;
+  if (toolCall) {
+    let args: Record<string, unknown> | null = null;
+    try {
+      const rawArgs = typeof toolCall.arguments === "string" ? JSON.parse(toolCall.arguments) : toolCall.arguments;
+      if (rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)) args = rawArgs as Record<string, unknown>;
+    } catch {
+      args = null;
+    }
+    if (args) {
+      const candidate = {
+        reply: content || (typeof args.reply === "string" ? args.reply : ""),
+        summary: typeof args.summary === "string" ? args.summary : "",
+        replyLanguage: typeof args.replyLanguage === "string" ? args.replyLanguage : "",
+        action: args.action !== undefined ? args.action : null,
+      };
+      parsed = parseAssistantReplyPlan(JSON.stringify(candidate), policy);
+    }
+  }
+  if (!parsed && content) parsed = parseAssistantReplyPlan(content, policy);
   let reply = "";
   let summary = "";
   let replyLanguage = "";
@@ -275,6 +301,8 @@ ${PAGE_ASSISTANT_PROMPT}${snapshotBlock}${previousBlock}${policyBlock}`;
     replyLanguage = parsed.plan.replyLanguage;
     action = parsed.plan.action;
     droppedActionError = parsed.droppedActionError;
+  } else if (toolCall) {
+    reply = "امکان انجام این اقدام وجود ندارد: ساختار اقدام نامعتبر است.";
   } else {
     // Provider did not return structured JSON: keep the conversational answer
     // instead of failing the request (plain providers remain compatible).

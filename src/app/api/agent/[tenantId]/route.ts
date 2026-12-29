@@ -6,6 +6,7 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
 import { guardFeature } from "@/lib/plan-guards";
+import { isDecisionModelName } from "@/lib/decision-models";
 
 function safeChannels(json: string): string[] {
   try {
@@ -49,7 +50,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
 
   try {
     const body = await parseJsonLimited<any>(req, 64 * 1024);
-    const allowed = ["name", "systemPrompt", "model", "modelOverride", "temperature", "confidenceThreshold", "greetingMessage", "voiceEnabled", "humanHandoff", "growthLoop", "captureLeads", "aiProviderId"];
+    const allowed = ["name", "systemPrompt", "model", "modelOverride", "temperature", "confidenceThreshold", "greetingMessage", "voiceEnabled", "humanHandoff", "growthLoop", "captureLeads", "aiProviderId", "decisionProviderId"];
     const data: any = {};
     for (const k of allowed) if (k in body) data[k] = body[k];
     if (data.modelOverride !== undefined) {
@@ -64,9 +65,24 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
       if (data.aiProviderId === null || data.aiProviderId === "") data.aiProviderId = null;
       else if (typeof data.aiProviderId !== "string") delete data.aiProviderId;
       else {
-        const provider = await db.aiProvider.findFirst({ where: { id: data.aiProviderId, isActive: true, OR: [{ tenantId: auth.tenantId }, { isGlobal: true }] }, select: { id: true } });
+        const provider = await db.aiProvider.findFirst({ where: { id: data.aiProviderId, isActive: true, OR: [{ tenantId: auth.tenantId }, { isGlobal: true }] }, select: { id: true, model: true } });
         if (!provider) return NextResponse.json({ error: "ارائه‌دهنده انتخاب‌شده معتبر یا فعال نیست" }, { status: 400 });
+        if (isDecisionModelName(provider.model)) {
+          return NextResponse.json({ error: "مدل تصمیم‌گیری برای پاسخ‌گویی متنی قابل استفاده نیست؛ آن را به‌عنوان «مدل تصمیم‌گیری» انتخاب کنید." }, { status: 400 });
+        }
         data.aiProviderId = provider.id;
+      }
+    }
+    if (data.decisionProviderId !== undefined) {
+      if (data.decisionProviderId === null || data.decisionProviderId === "") data.decisionProviderId = null;
+      else if (typeof data.decisionProviderId !== "string") delete data.decisionProviderId;
+      else {
+        const provider = await db.aiProvider.findFirst({ where: { id: data.decisionProviderId, isActive: true, OR: [{ tenantId: auth.tenantId }, { isGlobal: true }] }, select: { id: true, type: true } });
+        if (!provider) return NextResponse.json({ error: "ارائه‌دهنده مدل تصمیم‌گیری انتخاب‌شده معتبر یا فعال نیست" }, { status: 400 });
+        if (!["opencode", "openrouter", "gemini", "openai", "custom"].includes(provider.type)) {
+          return NextResponse.json({ error: "این نوع ارائه‌دهنده از Decisions API پشتیبانی نمی‌کند" }, { status: 400 });
+        }
+        data.decisionProviderId = provider.id;
       }
     }
 
@@ -98,8 +114,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
   }
   await writeAudit({
     req, actor: auth.user, tenantId: auth.tenantId, action: "owner.agent_updated", targetType: "agent", targetId: agent.id,
-    before: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, humanHandoff: agent.humanHandoff },
-    after: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, humanHandoff: agent.humanHandoff },
+    before: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, decisionProviderId: agent.decisionProviderId, humanHandoff: agent.humanHandoff },
+    after: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, decisionProviderId: agent.decisionProviderId, humanHandoff: agent.humanHandoff },
   });
   return NextResponse.json({ ...agent, channels: safeChannels(agent.channelsJson) });
   } catch (e) {

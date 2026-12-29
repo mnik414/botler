@@ -15,6 +15,7 @@ export interface MockAiState {
   sendCalls: any[];
   failChat: boolean;
   replyOverride: string | null;
+  toolCallsOverride: Array<{ id?: string; name: string; arguments?: any }> | null;
   failSend: boolean;
   setWebhookCalls: any[];
   sttCalls: any[];
@@ -30,7 +31,7 @@ export interface MockAi {
 }
 
 export async function startMockAi(): Promise<MockAi> {
-  const state: MockAiState = { requests: [], embeddings: [], sendCalls: [], failChat: false, replyOverride: null, failSend: false, setWebhookCalls: [], sttCalls: [], sttReplyText: null, failStt: false };
+  const state: MockAiState = { requests: [], embeddings: [], sendCalls: [], failChat: false, replyOverride: null, toolCallsOverride: null, failSend: false, setWebhookCalls: [], sttCalls: [], sttReplyText: null, failStt: false };
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -51,6 +52,42 @@ export async function startMockAi(): Promise<MockAi> {
         state.requests.push(parsed);
         if (state.failChat || url.startsWith("/bad/")) return send(500, { error: { message: "mock provider down" } });
         const lastUser = [...(parsed.messages || [])].reverse().find((m: any) => m.role === "user")?.content || "";
+        const toolNames: string[] = Array.isArray(parsed.tools)
+          ? parsed.tools.map((t: any) => t?.function?.name || t?.name).filter(Boolean)
+          : [];
+        const toolResponse = (calls: Array<{ id?: string; name: string; arguments?: any }>) => {
+          const tool_calls = calls.map((tc, i) => ({
+            id: tc.id || `call_${i}`,
+            type: "function",
+            function: {
+              name: tc.name,
+              arguments: typeof tc.arguments === "string" ? tc.arguments : JSON.stringify(tc.arguments ?? {}),
+            },
+          }));
+          return send(200, { choices: [{ message: { role: "assistant", content: "", tool_calls } }], usage: { total_tokens: 42 } });
+        };
+        if (state.toolCallsOverride !== null) {
+          return toolResponse(state.toolCallsOverride);
+        }
+        // Backward-compatible auto tool simulation: when a test supplies an
+        // action-plan replyOverride, route it through the same native tool calls
+        // the production model uses.
+        let overrideObj: any = null;
+        if (state.replyOverride) {
+          try { overrideObj = JSON.parse(state.replyOverride); } catch {}
+        }
+        if (overrideObj && toolNames.includes("request_visible_page") && !toolNames.includes("page_action") && (overrideObj.action !== undefined || overrideObj.steps)) {
+          return toolResponse([{ id: "call_request_page", name: "request_visible_page", arguments: { reason: "action" } }]);
+        }
+        if (overrideObj && toolNames.includes("page_action")) {
+          const args: any = {
+            reply: typeof overrideObj.reply === "string" ? overrideObj.reply : "",
+            summary: typeof overrideObj.summary === "string" ? overrideObj.summary : "",
+            replyLanguage: typeof overrideObj.replyLanguage === "string" ? overrideObj.replyLanguage : "",
+            action: overrideObj.action !== undefined ? overrideObj.action : null,
+          };
+          return toolResponse([{ id: "call_page_action", name: "page_action", arguments: args }]);
+        }
         const content = state.replyOverride !== null ? state.replyOverride : /MOCK_FAIL/.test(lastUser) ? "" : `پاسخ آزمایشی mocked برای: ${String(lastUser).slice(0, 30)}`;
         return send(200, { choices: [{ message: { role: "assistant", content } }], usage: { total_tokens: 42 } });
       }

@@ -457,6 +457,58 @@ export function sanitizeStepResults(raw: unknown, maxSteps: number = ASSISTANT_L
     });
 }
 
+/**
+ * Lightweight discovery tool: the model calls this when it decides the user
+ * wants an action on the current page. The widget then captures the visible
+ * DOM snapshot and returns it as a tool result for the page-assistant call.
+ */
+export const REQUEST_PAGE_SNAPSHOT_TOOL = {
+  name: "request_visible_page",
+  description:
+    "Call this tool ONLY when the user explicitly asks to interact with or modify the current web page (click, scroll, fill a form, select, check, open/close, edit HTML/text/style, remove or hide an element, etc.). Never call it for normal informational questions.",
+  parameters: {
+    type: "object",
+    properties: {
+      reason: { type: "string", description: "Short reason in the user's language for needing the page DOM." },
+    },
+    additionalProperties: false,
+  },
+} as const;
+
+/**
+ * Page-action tool for the second call: the model receives the visible-only
+ * DOM snapshot and calls this tool with the same validated action-plan shape
+ * used by the existing safe declarative executor.
+ */
+export const PAGE_ACTION_TOOL = {
+  name: "page_action",
+  description:
+    "Perform one or more declarative actions on the current visible webpage. Call this tool for every page-action request; do not output action JSON as plain text. The action plan is validated and executed safely in the browser with confirmation/undo support.",
+  parameters: {
+    type: "object",
+    properties: {
+      reply: { type: "string", description: "Short human-readable answer for the user (may be empty for action-only turns)." },
+      summary: { type: "string", description: "Short past-tense summary of the action, e.g. 'تب سوالات را باز کرد'." },
+      replyLanguage: { type: "string", description: "BCP-47 language code of the reply, e.g. fa-IR." },
+      action: {
+        type: "object",
+        description: "Declarative action plan using only the allowed ops listed in the system prompt.",
+        properties: {
+          summary: { type: "string" },
+          steps: { type: "array", items: { type: "object" } },
+          undoSteps: { type: "array", items: { type: "object" } },
+          done: { type: "boolean" },
+          requiresConfirmation: { type: "boolean" },
+          confirmationMessage: { type: "string" },
+        },
+        required: ["summary", "steps"],
+      },
+    },
+    required: ["summary", "action"],
+    additionalProperties: false,
+  },
+} as const;
+
 export function messageLooksLikePageAction(message: string): boolean {
   const t = String(message || "").toLowerCase().trim();
   if (!t) return false;

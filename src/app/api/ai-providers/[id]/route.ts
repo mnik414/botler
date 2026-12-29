@@ -5,6 +5,7 @@ import { PROVIDER_TYPES, validateBaseUrl } from "@/lib/llm-providers";
 import { encryptSecret } from "@/lib/crypto";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
+import { isDecisionModelName } from "@/lib/decision-models";
 
 async function loadAccessible(req: Request, id: string) {
   const auth = await requireRole(req, ["super_admin", "business_owner"]);
@@ -29,6 +30,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     if (access.response) return access.response;
     const { auth, provider } = access as any;
     await db.agent.updateMany({ where: { aiProviderId: id }, data: { aiProviderId: null } });
+    await db.agent.updateMany({ where: { decisionProviderId: id }, data: { decisionProviderId: null } });
     await db.aiProvider.delete({ where: { id } });
     await writeAudit({ req, actor: auth, tenantId: provider.tenantId, action: "provider_deleted", targetType: "ai_provider", targetId: id, before: { name: provider.name, type: provider.type, isGlobal: provider.isGlobal } });
     return NextResponse.json({ ok: true });
@@ -71,6 +73,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (!targetTenantId) return NextResponse.json({ error: "tenantId required" }, { status: 400 });
       const fresh = await db.aiProvider.findUnique({ where: { id } });
       if (!fresh?.isActive) return NextResponse.json({ error: "ارائه‌دهنده غیرفعال است؛ ابتدا آن را فعال کنید" }, { status: 400 });
+      if (fresh && isDecisionModelName(fresh.model)) {
+        return NextResponse.json({ error: "مدل تصمیم‌گیری برای پاسخ‌گویی متنی قابل استفاده نیست؛ آن را به‌عنوان «مدل تصمیم‌گیری» انتخاب کنید." }, { status: 400 });
+      }
       await db.agent.updateMany({ where: { tenantId: targetTenantId }, data: { aiProviderId: id } });
       await writeAudit({ req, actor: auth, tenantId: targetTenantId, action: "provider_activated", targetType: "ai_provider", targetId: id });
       return NextResponse.json({ ok: true, active: true });

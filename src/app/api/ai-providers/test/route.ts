@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { forbidden, isResponse, requireRole } from "@/lib/auth";
 import { testProvider, PROVIDER_TYPES, defaultBaseUrl, validateBaseUrl, type AiProviderConfig } from "@/lib/llm-providers";
+import { testDecisionProvider } from "@/lib/decision-provider";
+import { isDecisionModelName } from "@/lib/decision-models";
 import { decryptSecret } from "@/lib/crypto";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
@@ -62,7 +64,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "لطفاً providerId یا type+apiKey را ارسال کنید" }, { status: 400 });
     }
 
-    const result = await testProvider(config);
+    const result = isDecisionModelName(config.model)
+      ? await testDecisionProvider({ ...config, id: savedProviderId || "test" })
+      : await testProvider(config);
     if (savedProviderId) {
       await db.aiProvider.update({
         where: { id: savedProviderId },

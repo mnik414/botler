@@ -167,6 +167,7 @@ model Agent {
   growthLoop          Boolean  @default(true)
   captureLeads        Boolean  @default(true)
   aiProviderId        String? // null = resolve platform default provider
+  decisionProviderId  String? // optional cheap decision model provider (e.g. gemini-decision-2)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
