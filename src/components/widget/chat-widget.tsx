@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   MessageSquare, X, Send, Sparkles, FileText, Mic, MicOff, Paperclip,
-  ShieldCheck, AlertCircle, Bot, Wifi, Star, Headphones, Plus, ArrowDown,
+  ShieldCheck, AlertCircle, Bot, Wifi, Headphones, Plus, ArrowDown,
   History, ArrowRight, Loader2, Volume2, Undo2, Check, AlertTriangle,
 } from "lucide-react";
 import { api, csrfHeader, type ChatResponse } from "@/lib/api-client";
@@ -196,6 +196,14 @@ interface WidgetConversation {
 type WidgetSessionResult =
   | { ok: true; data: WidgetSessionInfo }
   | { ok: false; status: number; code?: string; error: string; challenge?: string; difficulty?: number };
+
+const FEEDBACK_FACES: Array<{ rating: number; emoji: string; label: string }> = [
+  { rating: 1, emoji: "😞", label: "خیلی ناراضی" },
+  { rating: 2, emoji: "🙁", label: "ناراضی" },
+  { rating: 3, emoji: "😐", label: "معمولی" },
+  { rating: 4, emoji: "😊", label: "راضی" },
+  { rating: 5, emoji: "🤩", label: "خیلی راضی" },
+];
 
 function storageKey(tenantId: string) { return `butler:conv:${tenantId}`; }
 function visitorStorageKey(tenantId: string) { return `butler:visitor:${tenantId}`; }
@@ -2440,11 +2448,19 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
 
         {showFeedback && !rated && conversationId && assistantCount > 0 && !loading && (
           <div className="rounded-xl border bg-background p-2.5 text-center">
-            <div className="text-[11px] text-muted-foreground mb-1.5">پاسخ‌گویی چطور بود؟</div>
+            <div className="text-[11px] text-muted-foreground mb-1.5">تجربه‌تان از این گفتگو چطور بود؟</div>
             <div className="flex items-center justify-center gap-1">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button key={n} onClick={() => submitFeedback(n)} aria-label={`امتیاز ${n}`} className="p-1.5 rounded-lg hover:bg-accent text-amber-500 transition">
-                  <Star className="size-5" />
+              {FEEDBACK_FACES.map((face) => (
+                <button
+                  key={face.rating}
+                  type="button"
+                  onClick={() => submitFeedback(face.rating)}
+                  aria-label={`${face.label} — ${face.rating} از ۵`}
+                  title={face.label}
+                  className="group flex flex-col items-center gap-0.5 rounded-xl px-2 py-1 hover:bg-accent transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                >
+                  <span className="text-[22px] leading-none transition-transform group-hover:scale-125 group-active:scale-95" aria-hidden="true">{face.emoji}</span>
+                  <span className="text-[9px] text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">{face.label}</span>
                 </button>
               ))}
             </div>

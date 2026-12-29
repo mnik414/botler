@@ -2,7 +2,7 @@
 import * as React from "react";
 import {
   MessageSquare, UserPlus, Target, Gauge, Coins, TrendingUp,
-  Activity, Star, PieChart as PieIcon, BarChart3,
+  Activity, Smile, PieChart as PieIcon, BarChart3,
 } from "lucide-react";
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
@@ -66,7 +66,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
         <KpiCard icon={Coins} label="توکن مصرفی" value={formatCompact(k.totalTokens)} accent="#ec4899" />
         <KpiCard icon={TrendingUp} label="درآمد" value={formatToman(k.revenue)} accent="#10b981" />
         <KpiCard icon={Activity} label="انتقال به اپراتور" value={formatNumber(k.handoffCount)} accent="#f43f5e" />
-        <KpiCard icon={Star} label="رضایت میانگین" value={`${toFa(k.avgSatisfaction)} از ۵`} accent="#eab308" />
+        <KpiCard icon={Smile} label="رضایت میانگین" value={`${toFa(k.avgSatisfaction)} از ۵`} accent="#eab308" />
       </div>
 
       {/* Trend + Channels */}
@@ -153,7 +153,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
             <div className="grid grid-cols-3 gap-2">
               <Indicator label="نرخ انتقال" value={`${toFa(Math.round((analysis.handoffRate || 0) * 100))}٪`} icon={HeadphonesMini} />
               <Indicator label="نرخ لیدگیری" value={`${toFa(Math.round((analysis.conversionRate || 0) * 100))}٪`} icon={UserPlus} />
-              <Indicator label="رضایت" value={`${toFa(analysis.avgSatisfaction || 0)}/۵`} icon={Star} />
+              <Indicator label="رضایت" value={`${toFa(analysis.avgSatisfaction || 0)}/۵`} icon={Smile} />
             </div>
 
             {/* Top questions */}
