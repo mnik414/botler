@@ -15,7 +15,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   LayoutDashboard, BookOpen, MessagesSquare, UserPlus, Bot, BarChart3,
   CreditCard, Gift, Code2, Menu, LogOut, MessageSquare, ExternalLink,
-  Sparkles, ChevronLeft, Users, Plug, Lock, Bell, CalendarCheck, HelpCircle, Store, ShieldCheck, AlertTriangle, type LucideIcon,
+  Sparkles, ChevronLeft, Users, Plug, Lock, Bell, CalendarCheck, HelpCircle, Store, ShieldCheck, AlertTriangle, Mouse, type LucideIcon,
 } from "lucide-react";
 import { BUSINESS_TYPE_LABELS, ROLE_LABELS, toFa } from "@/lib/format";
 import { getBusinessType } from "@/lib/business-types";
@@ -33,6 +33,7 @@ import { ConversationsTab } from "./conversations";
 import { LeadsTab } from "./leads";
 import { AgentTab } from "./agent";
 import { AnalyticsTab } from "./analytics";
+import { WidgetAnalyticsTab } from "./widget-analytics";
 import { BillingTab } from "./billing";
 import { ReferralTab } from "./referral";
 import { WidgetTab } from "./widget";
@@ -63,6 +64,7 @@ const NAV: NavItem[] = [
   { key: "flows", label: "مسیر گفتگو", icon: MessageSquare, group: "پیکربندی" },
   { key: "channels", label: "کانال‌ها", icon: Plug, group: "پیکربندی" },
   { key: "analytics", label: "تحلیل‌ها", icon: BarChart3, group: "پیکربندی" },
+  { key: "widget-analytics", label: "تعامل با ویجت", icon: Mouse, group: "پیکربندی" },
   { key: "billing", label: "اشتراک و صورتحساب", icon: CreditCard, group: "حساب" },
   { key: "referral", label: "معرفی و درآمد", icon: Gift, group: "حساب" },
   { key: "widget", label: "نصب ویجت", icon: Code2, group: "حساب" },
@@ -84,6 +86,7 @@ const TITLES: Record<string, { title: string; subtitle: string }> = {
   flows: { title: "مسیر گفتگو و FAQ", subtitle: "دکمه‌های شروع گفتگو و درخت تصمیم چندگزینه‌ای" },
   channels: { title: "اتصال کانال‌ها", subtitle: "اتصال منشی به اینستاگرام، واتساپ، تلگرام و وب‌سایت" },
   analytics: { title: "تحلیل‌ها", subtitle: "نمودارها و آمار دقیق" },
+  "widget-analytics": { title: "تعامل با ویجت", subtitle: "آمار بازی و تعامل کاربران با دکمه و ماسکوت" },
   billing: { title: "اشتراک و صورتحساب", subtitle: "مدیریت پلن و پرداخت" },
   referral: { title: "معرفی و درآمد", subtitle: "برنامه همکاری در فروش" },
   widget: { title: "نصب ویجت", subtitle: "قرار دادن منشی در وب‌سایت خود" },
@@ -304,6 +307,7 @@ export function DashboardView() {
                 {tab === "flows" && <FlowsTab tenantId={tenant.id} />}
                 {tab === "channels" && <ChannelsTab tenantId={tenant.id} />}
                 {tab === "analytics" && <AnalyticsTab tenantId={tenant.id} />}
+                {tab === "widget-analytics" && <WidgetAnalyticsTab tenantId={tenant.id} />}
                 {tab === "billing" && <BillingTab tenantId={tenant.id} />}
                 {tab === "referral" && <ReferralTab tenantId={tenant.id} />}
                 {tab === "widget" && <WidgetTab tenantId={tenant.id} />}

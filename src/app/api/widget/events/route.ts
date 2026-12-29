@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { originHostFromRequest, platformHost, parseAllowedDomains, hostAllowed } from "@/lib/tenant-settings";
+import { maybeCleanupWidgetInteractionEvents } from "@/lib/widget-analytics";
 
 // Public, CORS-enabled interaction telemetry from the widget loader. Stores
 // only validated event names/counters + page path (no message content/PII).
@@ -110,6 +111,9 @@ export async function POST(req: Request) {
         metaJson: e.metaJson,
       })),
     });
+    // Opportunistic hourly retention guard so stale telemetry is pruned even
+    // if the background scheduler misses a tick.
+    await maybeCleanupWidgetInteractionEvents();
     return withCors(NextResponse.json({ ok: true, accepted: clean.length }));
   } catch (e) {
     return withCors(handleRouteError(e, "widget/events"));

@@ -23,6 +23,18 @@ export async function register() {
     // One delayed health pass after boot.
     const bootHealth = setTimeout(() => { runHealthChecks().catch(() => {}); }, 60_000);
     (bootHealth as any).unref?.();
+    // Widget interaction telemetry retention: keep only the last 30 days.
+    const { cleanupWidgetInteractionEvents } = await import("@/lib/widget-analytics");
+    const runWidgetCleanup = () => {
+      cleanupWidgetInteractionEvents()
+        .then((removed) => {
+          if (removed > 0) console.log(`[instrumentation] removed ${removed} expired widget interaction events`);
+        })
+        .catch((err) => console.error("[instrumentation] widget interaction cleanup failed", err));
+    };
+    runWidgetCleanup();
+    const widgetCleanupTimer = setInterval(runWidgetCleanup, 6 * 60 * 60_000);
+    (widgetCleanupTimer as any).unref?.();
   } catch (e) {
     console.error("[instrumentation] background scheduler failed", e);
   }
