@@ -3,10 +3,10 @@
 import { LAUNCHER_STYLES, type LauncherStyle } from "@/lib/avatar/config";
 
 export const WIDGET_VERSION = "3.1.3";
-export const WIDGET_CONTENT_HASH = "cfc11b7d3d";
-export const WIDGET_FILE = `widget-cfc11b7d3d.js`;
+export const WIDGET_CONTENT_HASH = "cda450b711";
+export const WIDGET_FILE = `widget-cda450b711.js`;
 // Legacy content-hashed loader URLs that customers may already have installed.
-export const LEGACY_WIDGET_FILES = ["widget-c62f91e81d.js","widget-05489a9749.js","widget-9efbdece70.js","widget-7984c7e6a1.js","widget-2a110963f9.js","widget-eec81eaaf4.js","widget-517d840926.js","widget-1d46821a73.js","widget-cb02be1ab3.js","widget-a396ac8b03.js","widget-3c96a1c87a.js","widget-ba0ca711ac.js","widget-08f7744f6f.js","widget-1ca970c7ee.js"];
+export const LEGACY_WIDGET_FILES = ["widget-c62f91e81d.js","widget-05489a9749.js","widget-9efbdece70.js","widget-7984c7e6a1.js","widget-2a110963f9.js","widget-eec81eaaf4.js","widget-517d840926.js","widget-1d46821a73.js","widget-cb02be1ab3.js","widget-a396ac8b03.js","widget-3c96a1c87a.js","widget-ba0ca711ac.js","widget-08f7744f6f.js","widget-1ca970c7ee.js","widget-cfc11b7d3d.js"];
 
 export interface WidgetSnippetOptions {
   origin: string;
@@ -19,6 +19,8 @@ export interface WidgetSnippetOptions {
   bubbleText?: string;
   logoUrl?: string;
   name?: string;
+  fontFamily?: string;
+  fontUrl?: string;
 }
 
 function sanitizeComment(name?: string): string {
@@ -40,6 +42,10 @@ export function buildWidgetSnippet(opts: WidgetSnippetOptions): string {
   }
   if (opts.bubbleText) config.bubbleText = String(opts.bubbleText).slice(0, 80);
   if (opts.logoUrl && /^(https:\/\/|data:image\/)/.test(opts.logoUrl)) config.logoUrl = opts.logoUrl;
+  const fontFamily = typeof opts.fontFamily === "string" ? opts.fontFamily.trim() : "";
+  if (fontFamily && /^[a-zA-Z0-9 _-]{1,80}$/.test(fontFamily)) config.fontFamily = fontFamily;
+  const fontUrl = typeof opts.fontUrl === "string" ? opts.fontUrl.trim() : "";
+  if (fontUrl && /^https?:\/\/[^\s"'<>]{1,500}$/i.test(fontUrl)) config.fontUrl = fontUrl;
   return `<!-- Botler widget${opts.name ? ` for ${sanitizeComment(opts.name)}` : ""} (v${WIDGET_VERSION}) -->
 <script>
   window.AIReceptionist = window.AIReceptionist || {

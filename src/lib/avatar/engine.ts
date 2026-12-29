@@ -161,6 +161,7 @@ const CSS = `
 @keyframes bav-glow{0%,100%{opacity:.45}50%{opacity:.85}}
 .bav-root{position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:1}
 .bav-root.bav-fixed{position:fixed;inset:0;z-index:2147482990}
+.bav-root.bav-fixed .bav-ground{position:fixed}
 .bav-bound.perch .bav-ground{opacity:0!important}
 .bav-ground{position:absolute;left:0;top:0;width:100px;height:16px;border-radius:50%;background:radial-gradient(closest-side,rgba(30,14,60,.42),transparent);will-change:transform,opacity;pointer-events:none}
 .bav-fx{position:absolute;inset:0;overflow:visible}

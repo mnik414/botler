@@ -44,6 +44,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [avatar, setAvatar] = React.useState<AvatarSettings>(() => defaultAvatarSettings());
   const [bubbleText, setBubbleText] = React.useState("گفتگو با منشی");
   const [logoUrl, setLogoUrl] = React.useState("");
+  const [fontFamily, setFontFamily] = React.useState("");
+  const [fontUrl, setFontUrl] = React.useState("");
   const [quickText, setQuickText] = React.useState("");
   const [showSources, setShowSources] = React.useState(false);
   const [showConfidence, setShowConfidence] = React.useState(false);
@@ -68,6 +70,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setAvatar(tenant.widgetSettings?.avatar ? cloneAvatarSettings(tenant.widgetSettings.avatar) : defaultAvatarSettings());
     setBubbleText(tenant.widgetSettings?.bubbleText || "گفتگو با منشی");
     setLogoUrl(tenant.widgetSettings?.logoUrl || "");
+    setFontFamily(tenant.widgetSettings?.fontFamily || "");
+    setFontUrl(tenant.widgetSettings?.fontUrl || "");
     setQuickText((tenant.widgetSettings?.quickQuestions || []).join("\n"));
     setShowSources(!!tenant.widgetSettings?.showSources);
     setShowConfidence(!!tenant.widgetSettings?.showConfidence);
@@ -96,6 +100,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     bubbleText,
     logoUrl,
     name: tenant.name,
+    fontFamily,
+    fontUrl,
   });
   const domains = String(domainsText || "").split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
   const unrestricted = domains.length === 0;
@@ -118,7 +124,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           accentColor: safeAccent,
           allowedDomains: domainsText,
           widgetSettings: {
-            position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, avatar, bubbleText, logoUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
+            position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, avatar, bubbleText, logoUrl, fontFamily, fontUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
             assistantActionsEnabled, assistantAllowHtmlEdits, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
           },
         }),
@@ -344,6 +350,18 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
             <div className="space-y-1.5">
               <Label htmlFor="widget-logo">آدرس لوگوی داخل ویجت (اختیاری، https)</Label>
               <Input id="widget-logo" dir="ltr" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://example.com/logo.png" />
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="widget-font-family">فونت ویجت (اختیاری)</Label>
+                <Input id="widget-font-family" dir="ltr" value={fontFamily} onChange={(e) => setFontFamily(e.target.value)} placeholder="Estedad" maxLength={80} />
+                <p className="text-[10px] text-muted-foreground">نام دقیق فونت؛ برای مثال نامی که در <code dir="ltr">@font-face</code> سایت شما تعریف شده است.</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="widget-font-url">آدرس فایل فونت woff2 (اختیاری، https)</Label>
+                <Input id="widget-font-url" dir="ltr" value={fontUrl} onChange={(e) => setFontUrl(e.target.value)} placeholder="https://example.com/font.woff2" maxLength={500} />
+                <p className="text-[10px] text-muted-foreground">فایل فونت باید CORS داشته باشد تا داخل پنجره گفتگو بارگذاری شود.</p>
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="widget-quick">سوالات سریع (هر خط یک مورد)</Label>

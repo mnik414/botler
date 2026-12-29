@@ -101,6 +101,8 @@ export async function POST(req: Request) {
       language: tenant.language || "fa",
       avatar: settings.avatar,
       avatarAsset: AVATAR_FILE,
+      fontFamily: settings.fontFamily,
+      fontUrl: settings.fontUrl,
       capabilities: {
         voiceInputEnabled: policy.voiceInputEnabled === true,
       },

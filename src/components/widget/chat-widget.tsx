@@ -160,7 +160,7 @@ interface WidgetSessionInfo {
   widgetSettings: {
     position: "left" | "right"; launcherStyle?: LauncherStyle; launcherSize?: number; avatar?: AvatarSettings;
     bubbleText: string; logoUrl: string; showSources: boolean; showConfidence: boolean;
-    quickQuestions: string[]; greeting: string; accentColor: string; pageContextEnabled?: boolean;
+    quickQuestions: string[]; greeting: string; accentColor: string; fontFamily?: string; fontUrl?: string; pageContextEnabled?: boolean;
     assistantActionsEnabled?: boolean; assistantAllowHtmlEdits?: boolean; assistantVoiceEnabled?: boolean;
     assistantReadAloudEnabled?: boolean; assistantVoiceLang?: string;
   };
@@ -377,6 +377,36 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   useEffect(() => {
     pageContextEnabledRef.current = !!session?.widgetSettings?.pageContextEnabled;
   }, [session?.widgetSettings?.pageContextEnabled]);
+
+  // Apply the tenant's custom widget font inside the chat iframe. The iframe is
+  // cross-origin from the host site, so it must load the font URL itself.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const rawFamily = (params.get("font") || session?.widgetSettings?.fontFamily || "").trim();
+    const rawUrl = (params.get("fontUrl") || session?.widgetSettings?.fontUrl || "").trim();
+    const family = /^[a-zA-Z0-9 _-]{1,80}$/.test(rawFamily) ? rawFamily : "";
+    const url = /^https?:\/\/[^\s"'<>]{1,500}$/i.test(rawUrl) ? rawUrl : "";
+    const styleId = "botler-widget-font-override";
+    let style = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!family) {
+      if (style) style.remove();
+      document.body.style.removeProperty("--font-vazirmatn");
+      return;
+    }
+    if (!style) {
+      style = document.createElement("style");
+      style.id = styleId;
+      document.head.appendChild(style);
+    }
+    const stack = `"${family}", "Vazirmatn", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif`;
+    style.textContent =
+      (url
+        ? `@font-face{font-family:"${family}";src:url("${url}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap;}`
+        : "") +
+      `body{--font-vazirmatn:${stack} !important;font-family:${stack} !important;}`;
+    document.body.style.setProperty("--font-vazirmatn", stack);
+  }, [session?.widgetSettings?.fontFamily, session?.widgetSettings?.fontUrl]);
 
   // Tell the host loader whether the tenant owner allowed visible page context.
   useEffect(() => {

@@ -28,6 +28,10 @@ export interface WidgetSettings {
   quickQuestions: string[];
   greeting: string;
   accentColor: string;
+  // Optional custom font for the widget UI and chat iframe. `fontUrl` should
+  // point to a woff2 file that allows cross-origin requests (CORS).
+  fontFamily: string;
+  fontUrl: string;
   // Owner permission: allow the widget to read the currently visible page
   // section and add it to the tenant's knowledge/context for accurate answers.
   pageContextEnabled: boolean;
@@ -54,6 +58,8 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   quickQuestions: [],
   greeting: "",
   accentColor: "",
+  fontFamily: "",
+  fontUrl: "",
   pageContextEnabled: false,
   assistantActionsEnabled: false,
   assistantAllowHtmlEdits: false,
@@ -69,6 +75,21 @@ function safeJson<T>(raw: string | null | undefined, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+const FONT_FAMILY_RE = /^[a-zA-Z0-9 _-]{1,80}$/;
+const FONT_URL_RE = /^https?:\/\/[^\s"'<>]{1,500}$/i;
+
+export function cleanFontFamily(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const s = value.trim();
+  return FONT_FAMILY_RE.test(s) ? s : "";
+}
+
+export function cleanFontUrl(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const s = value.trim();
+  return FONT_URL_RE.test(s) ? s : "";
 }
 
 export function parseWidgetSettings(raw: string | null | undefined): WidgetSettings {
@@ -87,6 +108,8 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
     if (Array.isArray(obj.quickQuestions)) out.quickQuestions = obj.quickQuestions.filter((q: any) => typeof q === "string" && q.trim()).slice(0, 8).map((q: string) => q.trim().slice(0, 80));
     if (typeof obj.greeting === "string") out.greeting = obj.greeting.slice(0, 500);
     if (typeof obj.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(obj.accentColor)) out.accentColor = obj.accentColor;
+    if (typeof obj.fontFamily === "string") out.fontFamily = cleanFontFamily(obj.fontFamily);
+    if (typeof obj.fontUrl === "string") out.fontUrl = cleanFontUrl(obj.fontUrl);
     if (typeof obj.pageContextEnabled === "boolean") out.pageContextEnabled = obj.pageContextEnabled;
     if (typeof obj.assistantActionsEnabled === "boolean") out.assistantActionsEnabled = obj.assistantActionsEnabled;
     if (typeof obj.assistantAllowHtmlEdits === "boolean") out.assistantAllowHtmlEdits = obj.assistantAllowHtmlEdits;
@@ -118,6 +141,8 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
   if (Array.isArray(patch.quickQuestions)) next.quickQuestions = patch.quickQuestions.filter((q: any) => typeof q === "string" && q.trim()).slice(0, 8).map((q: string) => q.trim().slice(0, 80));
   if (typeof patch.greeting === "string") next.greeting = patch.greeting.slice(0, 500);
   if (typeof patch.accentColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(patch.accentColor)) next.accentColor = patch.accentColor;
+  if (typeof patch.fontFamily === "string") next.fontFamily = cleanFontFamily(patch.fontFamily);
+  if (typeof patch.fontUrl === "string") next.fontUrl = cleanFontUrl(patch.fontUrl);
   if (typeof patch.pageContextEnabled === "boolean") next.pageContextEnabled = patch.pageContextEnabled;
   if (typeof patch.assistantActionsEnabled === "boolean") next.assistantActionsEnabled = patch.assistantActionsEnabled;
   if (typeof patch.assistantAllowHtmlEdits === "boolean") next.assistantAllowHtmlEdits = patch.assistantAllowHtmlEdits;

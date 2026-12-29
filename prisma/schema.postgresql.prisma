@@ -87,6 +87,7 @@ model Tenant {
   knowledgeEmbeddings KnowledgeEmbedding[]
   widgetInstalls      WidgetInstall[]
   placementCaches     WidgetPlacementCache[]
+  widgetInteractionEvents WidgetInteractionEvent[]
 
   @@index([businessType])
   @@index([category])
@@ -727,4 +728,21 @@ model WidgetPlacementCache {
 
   @@unique([tenantId, fingerprint])
   @@index([tenantId, updatedAt])
+}
+
+model WidgetInteractionEvent {
+  id        String   @id @default(cuid())
+  tenantId  String
+  sessionId String   @default("")
+  event     String
+  path      String   @default("")
+  metaJson  String   @default("{}")
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([event, createdAt])
+  @@index([sessionId])
+  @@index([createdAt])
 }

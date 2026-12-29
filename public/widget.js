@@ -9,6 +9,7 @@
   var placementHistoryCleanup = null;
   var state = {
     tenantId: null, accentColor: "#10b981", position: "left", positionExplicit: false, positionFromInit: false, launcherStyle: "classic", launcherSize: 100, bubbleText: "", logoUrl: "",
+    fontFamily: "", fontUrl: "", sessionId: "", eventQueue: [], eventTimer: null,
     loaded: false, destroyed: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
     base: "", waitingForBody: false, pendingOpen: false, pageContext: false,
     policy: null, widgetReady: false, pendingPtt: null, pendingPttTimer: null, pttPointer: null,
@@ -34,7 +35,7 @@
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-89980649b6.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-32c02b365b.js";
   function normalizeLauncherSize(v) {
     var n = typeof v === "number" ? v : Number(v);
     if (!isFinite(n)) return 100;
@@ -75,6 +76,75 @@
   }
 
   function safeColor(c) { return /^#[0-9a-fA-F]{3,8}$/.test(c || "") ? c : "#10b981"; }
+  var FONT_FAMILY_RE = /^[a-zA-Z0-9 _-]{1,80}$/;
+  var FONT_URL_RE = /^https?:\/\/[^\s"'<>]{1,500}$/i;
+  function safeFontFamily(v) { return typeof v === "string" && FONT_FAMILY_RE.test(v.trim()) ? v.trim() : ""; }
+  function safeFontUrl(v) { return typeof v === "string" && FONT_URL_RE.test(v.trim()) ? v.trim() : ""; }
+  function widgetFontStack() {
+    return state.fontFamily
+      ? '"' + state.fontFamily + '", Vazirmatn, system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif'
+      : "Vazirmatn, system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif";
+  }
+  function applyWidgetFont() {
+    if (state.host) {
+      if (state.fontFamily) state.host.style.setProperty("--botler-font", widgetFontStack());
+      else state.host.style.removeProperty("--botler-font");
+    }
+    if (!d.head) return;
+    var st = d.getElementById("botler-widget-font-face");
+    if (!state.fontFamily) {
+      if (st && st.parentNode) st.parentNode.removeChild(st);
+      return;
+    }
+    if (!st) {
+      st = d.createElement("style");
+      st.id = "botler-widget-font-face";
+      d.head.appendChild(st);
+    }
+    st.textContent = state.fontUrl
+      ? '@font-face{font-family:"' + state.fontFamily + '";src:url("' + state.fontUrl + '") format("woff2");font-weight:100 900;font-style:normal;font-display:swap;}'
+      : "";
+  }
+  function ensureSessionId() {
+    if (state.sessionId) return state.sessionId;
+    var key = "botler:wsid:" + (state.tenantId || "");
+    try {
+      var existing = w.sessionStorage && w.sessionStorage.getItem(key);
+      if (existing) { state.sessionId = existing; return existing; }
+    } catch (e) {}
+    var id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    state.sessionId = id;
+    try { w.sessionStorage && w.sessionStorage.setItem(key, id); } catch (e) {}
+    return id;
+  }
+  function flushWidgetEvents() {
+    if (state.eventTimer) { clearTimeout(state.eventTimer); state.eventTimer = null; }
+    if (!state.tenantId || !state.eventQueue.length) return;
+    var batch = state.eventQueue.splice(0, 20);
+    var base = state.base || detectBase();
+    var payload = JSON.stringify({ tenantId: state.tenantId, sessionId: ensureSessionId(), events: batch });
+    try {
+      fetch(base + "/api/widget/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        keepalive: true,
+        body: payload
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function trackWidgetEvent(name, meta) {
+    if (!name) return;
+    try {
+      state.eventQueue.push({
+        event: String(name).slice(0, 40),
+        path: String((w.location && w.location.pathname) || "/").slice(0, 300),
+        meta: meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {}
+      });
+      if (state.eventQueue.length >= 15) { flushWidgetEvents(); return; }
+      if (!state.eventTimer) state.eventTimer = setTimeout(flushWidgetEvents, 1500);
+    } catch (e) {}
+  }
   function elStyle(node, styles) { for (var k in styles) node.style[k] = styles[k]; }
   function el(tag, cls, text) {
     var n = d.createElement(tag);
@@ -238,6 +308,7 @@
     if (txt) txt.textContent = defaultBubbleText();
     launcher.addEventListener("click", function (ev) {
       if (state.suppressClick) { state.suppressClick = false; try { ev.preventDefault(); } catch (e) {} return; }
+      trackWidgetEvent("launcher_click", { style: styleName, action: styleName === "mascot" && state.open ? "poke" : state.open ? "close" : "open" });
       if (styleName === "mascot" && state.open) { if (state.avatar) state.avatar.poke(); return; }
       handleLauncherActivate();
     });
@@ -307,7 +378,9 @@
         language: state.language || "fa",
         interactions: inter,
         actions: Array.isArray(inter.actions) ? inter.actions.slice(0, 12) : undefined,
-        entrance: !state.mascotEntered && !(state.smartEnabled && !state.placementResolved)
+        entrance: !state.mascotEntered && !(state.smartEnabled && !state.placementResolved),
+        onPoke: function (count) { trackWidgetEvent("mascot_poke", { count: count, style: state.launcherStyle }); },
+        onAction: function (action) { trackWidgetEvent("mascot_action", { action: action, style: state.launcherStyle }); }
       });
       state.avatarSize = size;
       state.mascotEntered = true;
@@ -705,6 +778,13 @@
     if (typeof cfg.logoUrl === "string") { var lu = /^(https:\/\/|data:image\/)/.test(cfg.logoUrl) ? cfg.logoUrl.slice(0, 2000) : ""; if (lu !== state.logoUrl) { state.logoUrl = lu; changed = true; } }
     if (typeof cfg.bubbleText === "string") { var bt = cfg.bubbleText.slice(0, 80); if (bt !== state.bubbleText) { state.bubbleText = bt; changed = true; } }
     if (typeof cfg.language === "string") state.language = cfg.language.slice(0, 16) || "fa";
+    if (typeof cfg.fontFamily === "string" && safeFontFamily(cfg.fontFamily)) {
+      state.fontFamily = safeFontFamily(cfg.fontFamily);
+    }
+    if (typeof cfg.fontUrl === "string" && safeFontUrl(cfg.fontUrl)) {
+      state.fontUrl = safeFontUrl(cfg.fontUrl);
+    }
+    applyWidgetFont();
     if (cfg.capabilities && typeof cfg.capabilities.voiceInputEnabled === "boolean") state.voiceAllowed = cfg.capabilities.voiceInputEnabled;
     if (cfg.avatar && typeof cfg.avatar === "object" && !Array.isArray(cfg.avatar)) state.avatarConfig = cfg.avatar;
     if (typeof cfg.avatarAsset === "string" && /^\/widget-avatar-[a-f0-9]{10}\.js$/.test(cfg.avatarAsset)) state.avatarAsset = cfg.avatarAsset;
@@ -829,7 +909,7 @@
 
     var style = d.createElement("style");
     style.textContent =
-      ":host{all:initial}*{box-sizing:border-box;font-family:Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif}" +
+      ":host{all:initial}*{box-sizing:border-box;font-family:var(--botler-font,Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif)}" +
       ".launcher{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));z-index:2147482995;display:flex;align-items:center;gap:calc(8px * var(--b-scale,1));border:0;cursor:pointer;border-radius:9999px;padding:calc(10px * var(--b-scale,1)) calc(16px * var(--b-scale,1)) calc(10px * var(--b-scale,1)) calc(12px * var(--b-scale,1));min-height:calc(48px * var(--b-scale,1));color:#fff;font-weight:600;font-size:calc(13px * var(--b-scale,1));box-shadow:0 10px 30px rgba(0,0,0,.25);pointer-events:auto;transition:transform .18s ease;background:var(--b-accent);touch-action:none;user-select:none;-webkit-user-select:none}" +
       ".launcher.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
       ".launcher.corner-top{bottom:auto;top:calc(18px + env(safe-area-inset-top,0px))}" +
@@ -885,6 +965,7 @@
       "@media (max-width:480px){.panel{left:8px;right:8px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));height:calc(100dvh - 92px);max-height:none}.panel.right{left:8px;right:8px}.launcher.left{left:calc(12px + env(safe-area-inset-left,0px))}.launcher.right{right:calc(12px + env(safe-area-inset-right,0px))}.launcher.corner-top{top:calc(12px + env(safe-area-inset-top,0px))}.hud{left:8px;right:8px;width:auto}.hud.right{left:8px;right:8px}}" +
       "@supports not (height:100dvh){.panel{max-height:calc(100vh - 104px)}}";
     shadow.appendChild(style);
+    applyWidgetFont();
 
     mountLauncher();
 
@@ -896,9 +977,10 @@
     renderHud();
 
     d.body.appendChild(host);
-    var onVisibilityChange = function () { if (d.hidden) cancelActiveHold(); };
+    var onVisibilityChange = function () { if (d.hidden) { cancelActiveHold(); flushWidgetEvents(); } };
     addWindowEventListener("resize", onLoaderResize);
     addWindowEventListener("blur", cancelActiveHold);
+    addWindowEventListener("pagehide", flushWidgetEvents);
     addDocumentEventListener("visibilitychange", onVisibilityChange);
     hookPlacementHistory();
     if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
@@ -932,6 +1014,7 @@
     setOpen(true);
   }
   function pointerTap() {
+    trackWidgetEvent("launcher_click", { style: state.launcherStyle, action: isMascotStyle() && state.open ? "poke" : state.open ? "close" : "open" });
     if (isMascotStyle() && state.open) {
       if (state.avatar) state.avatar.poke();
       return;
@@ -950,7 +1033,7 @@
     }
     var now = Date.now();
     state.pttPointer = {
-      id: ev.pointerId, x: ev.clientX, y: ev.clientY, lx: ev.clientX, ly: ev.clientY, lt: now,
+      id: ev.pointerId, x: ev.clientX, y: ev.clientY, lx: ev.clientX, ly: ev.clientY, lt: now, st: now,
       holding: false, cancel: false, dragging: false
     };
     var pid = ev.pointerId;
@@ -962,6 +1045,7 @@
       p.holding = true;
       state.holdStart = Date.now();
       state.suppressClick = true;
+      trackWidgetEvent("voice_hold", { style: state.launcherStyle });
       if (isMascotStyle() && state.avatar) state.avatar.setPhase("recording");
       beginPtt();
     }, state.holdMs);
@@ -976,6 +1060,7 @@
       clearHoldTimer();
       p.dragging = true;
       state.suppressClick = true;
+      trackWidgetEvent("mascot_drag_start", { style: state.launcherStyle });
       if (state.avatar) {
         state.avatar.startDrag(p.x, p.y);
         state.avatar.moveDrag(ev.clientX, ev.clientY);
@@ -1008,6 +1093,11 @@
     if (!p || p.id !== ev.pointerId) return;
     setTimeout(function () { if (!state.pttPointer) state.suppressClick = false; }, 400);
     if (p.dragging) {
+      var ddx = ev.clientX - p.x, ddy = ev.clientY - p.y;
+      var dragDist = Math.sqrt(ddx * ddx + ddy * ddy);
+      var dragMs = Math.max(1, Date.now() - (p.st || Date.now()));
+      var thrown = dragDist >= 120 || dragDist / dragMs >= 0.7;
+      trackWidgetEvent(thrown ? "mascot_throw" : "mascot_drop", { distance: Math.round(dragDist), durationMs: dragMs, style: state.launcherStyle });
       if (state.avatar) {
         if (p.lx !== ev.clientX || p.ly !== ev.clientY) state.avatar.moveDrag(ev.clientX, ev.clientY);
         state.avatar.endDrag();
@@ -1111,7 +1201,10 @@
     var iframe = d.createElement("iframe");
     iframe.title = "منشی هوشمند";
     iframe.setAttribute("allow", "microphone; clipboard-write");
-    iframe.src = state.base + "/?embed=1&tenantId=" + encodeURIComponent(state.tenantId) + "&accent=" + encodeURIComponent(state.accentColor);
+    var frameSrc = state.base + "/?embed=1&tenantId=" + encodeURIComponent(state.tenantId) + "&accent=" + encodeURIComponent(state.accentColor);
+    if (state.fontFamily) frameSrc += "&font=" + encodeURIComponent(state.fontFamily);
+    if (state.fontUrl) frameSrc += "&fontUrl=" + encodeURIComponent(state.fontUrl);
+    iframe.src = frameSrc;
     panel.appendChild(iframe);
     state.shadow.appendChild(panel);
     state.panel = panel;
@@ -1122,8 +1215,10 @@
   function setOpen(open) {
     if (state.destroyed) return;
     if (!state.host) { state.pendingOpen = open; return; }
+    var wasOpen = state.open;
     if (open) ensurePanel();
     state.open = open;
+    if (wasOpen !== open) trackWidgetEvent(open ? "widget_open" : "widget_close", { style: state.launcherStyle });
     if (state.panel) state.panel.classList.toggle("open", open);
     if (state.launcher) state.launcher.setAttribute("aria-expanded", open ? "true" : "false");
     if (state.avatar) {
@@ -2016,6 +2111,8 @@
     if (opts.smartPlacementMode === "smooth" || opts.smartPlacementMode === "hide") state.smartMode = opts.smartPlacementMode;
     if (typeof opts.bubbleText === "string") state.bubbleText = opts.bubbleText.slice(0, 80);
     if (typeof opts.logoUrl === "string") state.logoUrl = opts.logoUrl;
+    if (typeof opts.fontFamily === "string" && safeFontFamily(opts.fontFamily)) state.fontFamily = safeFontFamily(opts.fontFamily);
+    if (typeof opts.fontUrl === "string" && safeFontUrl(opts.fontUrl)) state.fontUrl = safeFontUrl(opts.fontUrl);
     if (typeof opts.autoOpen === "boolean" && opts.autoOpen) setTimeout(function () { setOpen(true); }, 300);
     build();
   }
@@ -2038,7 +2135,13 @@
 
   function destroy() {
     if (state.destroyed) return;
+    flushWidgetEvents();
     state.destroyed = true;
+    if (state.eventTimer) { clearTimeout(state.eventTimer); state.eventTimer = null; }
+    if (state.fontFamily) {
+      var fontStyle = d.getElementById("botler-widget-font-face");
+      if (fontStyle && fontStyle.parentNode) fontStyle.parentNode.removeChild(fontStyle);
+    }
     state.smartEnabled = false;
     state.placementSeq++;
     if (state.placementTimer) { clearTimeout(state.placementTimer); state.placementTimer = null; }

@@ -12,11 +12,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   LayoutDashboard, Building2, CreditCard, Wallet, Cpu, Sparkles, LogOut, Menu, ShieldAlert, Moon, Sun, ChevronLeft, UserPlus, Receipt, Lock,
-  Users, MessageSquare, Settings, Activity, FileText, LifeBuoy, ShieldCheck,
+  Users, MessageSquare, Settings, Activity, FileText, LifeBuoy, ShieldCheck, Mouse,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { motion } from "framer-motion";
 import { AdminOverview } from "./overview";
+import { AdminWidgetAnalytics } from "./widget-analytics";
 import { AdminTenants } from "./tenants";
 import { AdminPlans } from "./plans";
 import { AdminRevenue } from "./revenue";
@@ -36,6 +37,7 @@ import { BotlerLogo } from "@/components/brand/botler-logo";
 
 const NAV = [
   { key: "overview", label: "نمای کلی", icon: LayoutDashboard, title: "نمای کلی پلتفرم" },
+  { key: "widget-analytics", label: "تعامل با ویجت", icon: Mouse, title: "آمار تعامل کاربران با دکمه و ماسکوت" },
   { key: "tenants", label: "کسب‌وکارها", icon: Building2, title: "مدیریت کسب‌وکارها" },
   { key: "users", label: "کاربران", icon: Users, title: "مدیریت کاربران" },
   { key: "conversations", label: "گفتگوها", icon: MessageSquare, title: "پایش و مدیریت گفتگوها" },
@@ -257,6 +259,7 @@ export function AdminView() {
             className="mx-auto max-w-7xl"
           >
             {adminTab === "overview" && <AdminOverview />}
+            {adminTab === "widget-analytics" && <AdminWidgetAnalytics />}
             {adminTab === "tenants" && <AdminTenants />}
             {adminTab === "users" && <AdminUsers />}
             {adminTab === "conversations" && <AdminConversations />}

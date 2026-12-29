@@ -108,6 +108,7 @@ model Tenant {
   knowledgeEmbeddings KnowledgeEmbedding[]
   widgetInstalls      WidgetInstall[]
   placementCaches     WidgetPlacementCache[]
+  widgetInteractionEvents WidgetInteractionEvent[]
   chatFlows           ChatFlow[]
 
   @@index([businessType])
@@ -845,4 +846,23 @@ model WidgetPlacementCache {
 
   @@unique([tenantId, fingerprint])
   @@index([tenantId, updatedAt])
+}
+
+// Privacy-safe interaction telemetry for the embeddable FAB/mascot launcher.
+// Stores event names/counters only (no message content, no personal data).
+model WidgetInteractionEvent {
+  id        String   @id @default(cuid())
+  tenantId  String
+  sessionId String   @default("")
+  event     String
+  path      String   @default("")
+  metaJson  String   @default("{}")
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([event, createdAt])
+  @@index([sessionId])
+  @@index([createdAt])
 }
