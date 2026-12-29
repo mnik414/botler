@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   Copy, Check, Globe, Palette, Loader2, ExternalLink, Smartphone, AlertCircle,
   ShieldCheck, Code2, LayoutGrid, Clock, Save, Info, Sparkles, SlidersHorizontal,
+  Plus, Trash2, MapPin,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useApp } from "@/store/app-store";
@@ -28,6 +29,14 @@ import {
   type AvatarSettings,
   type LauncherStyle,
 } from "@/lib/avatar/config";
+import {
+  WIDGET_ROUTE_MARGIN_X_MAX,
+  WIDGET_ROUTE_MARGIN_Y_MAX,
+  WIDGET_ROUTE_RULES_MAX,
+  cleanWidgetRoutePath,
+  normalizeWidgetRouteRules,
+  type WidgetRouteRule,
+} from "@/lib/widget-route-rules";
 
 const ACCENT_PRESETS = ["#10b981", "#06b6d4", "#8b5cf6", "#f59e0b", "#ef4444", "#ec4899", "#0ea5e9", "#84cc16"];
 
@@ -41,6 +50,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [launcherSize, setLauncherSize] = React.useState(100);
   const [smartPlacementEnabled, setSmartPlacementEnabled] = React.useState(false);
   const [smartPlacementMode, setSmartPlacementMode] = React.useState<"smooth" | "hide">("smooth");
+  const [routeRules, setRouteRules] = React.useState<WidgetRouteRule[]>([]);
   const [avatar, setAvatar] = React.useState<AvatarSettings>(() => defaultAvatarSettings());
   const [bubbleText, setBubbleText] = React.useState("گفتگو با منشی");
   const [logoUrl, setLogoUrl] = React.useState("");
@@ -72,6 +82,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setLauncherSize(normalizeLauncherSize(tenant.widgetSettings?.launcherSize));
     setSmartPlacementEnabled(!!tenant.widgetSettings?.smartPlacementEnabled);
     setSmartPlacementMode(tenant.widgetSettings?.smartPlacementMode === "hide" ? "hide" : "smooth");
+    setRouteRules(normalizeWidgetRouteRules(tenant.widgetSettings?.routeRules || []));
     setAvatar(tenant.widgetSettings?.avatar ? cloneAvatarSettings(tenant.widgetSettings.avatar) : defaultAvatarSettings());
     setBubbleText(tenant.widgetSettings?.bubbleText || "گفتگو با منشی");
     setLogoUrl(tenant.widgetSettings?.logoUrl || "");
@@ -125,6 +136,22 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   };
 
   const save = async () => {
+    const nextRouteRules: WidgetRouteRule[] = [];
+    const seenPaths = new Set<string>();
+    for (let i = 0; i < routeRules.length; i++) {
+      const rule = routeRules[i];
+      const path = cleanWidgetRoutePath(rule.path);
+      if (!path) {
+        toast.error(`مسیر قانون ${toFa(i + 1)} نامعتبر است. مسیر باید با / شروع شود و فاصله یا ? و # نداشته باشد.`);
+        return;
+      }
+      if (seenPaths.has(path)) {
+        toast.error(`مسیر ${path} در قانون‌های مسیر تکراری است.`);
+        return;
+      }
+      seenPaths.add(path);
+      nextRouteRules.push({ ...rule, path });
+    }
     setSaving(true);
     try {
       const quickQuestions = quickText.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 8);
@@ -134,7 +161,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           accentColor: safeAccent,
           allowedDomains: domainsText,
           widgetSettings: {
-            position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, avatar, bubbleText, logoUrl, fontFamily, fontUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
+            position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, routeRules: nextRouteRules, avatar, bubbleText, logoUrl, fontFamily, fontUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
             assistantActionsEnabled, assistantAllowHtmlEdits, assistantVisibleOnly, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
           },
           identity: {
@@ -377,6 +404,144 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
               </span>
             </div>
           )}
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="موقعیت ویجت بر اساس مسیر صفحه"
+        description="برای هر مسیر می‌توانید گوشه و فاصله دقیق دکمه/کاراکتر را تعیین کنید یا ویجت را در آن مسیر پنهان کنید"
+        action={<Badge variant="secondary" className="gap-1"><MapPin className="size-3" /> جدید</Badge>}
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-2.5 rounded-xl border bg-muted/30 p-3 text-xs leading-6 text-muted-foreground">
+            <Info className="size-4 shrink-0 mt-0.5" />
+            <span>
+              مسیر فقط بخش pathname صفحه است؛ query و hash نادیده گرفته می‌شوند. مثلاً <code dir="ltr">/plan</code> فقط همان مسیر را می‌گیرد (حتی با <code dir="ltr">?tab=progress</code>) و <code dir="ltr">/plan/*</code> زیرمسیرها را هم شامل می‌شود. قانون مسیر بر «جای هوشمند دکمه» اولویت دارد و در مسیرهای بدون قانون، رفتار فعلی ویجت بدون تغییر می‌ماند. فاصله‌ها نسبت به لبه امن صفحه (safe area) محاسبه می‌شوند.
+            </span>
+          </div>
+
+          {routeRules.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">
+              هنوز قانونی برای مسیرها تعریف نشده است؛ ویجت در همه صفحات از تنظیمات پیش‌فرض و جای هوشمند استفاده می‌کند.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {routeRules.map((rule, index) => (
+                <div key={index} className="rounded-xl border p-3 space-y-3" data-route-rule={index}>
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_auto] sm:items-end">
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`route-rule-path-${index}`}>مسیر صفحه</Label>
+                      <Input
+                        id={`route-rule-path-${index}`}
+                        dir="ltr"
+                        value={rule.path}
+                        onChange={(e) => setRouteRules((prev) => prev.map((r, i) => i === index ? { ...r, path: e.target.value } : r))}
+                        placeholder="/plan"
+                        maxLength={200}
+                        className="font-mono text-xs text-left"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`route-rule-mode-${index}`}>موقعیت در این مسیر</Label>
+                      <select
+                        id={`route-rule-mode-${index}`}
+                        value={rule.hidden ? "hidden" : rule.corner}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setRouteRules((prev) => prev.map((r, i) => i === index ? (
+                            value === "hidden"
+                              ? { ...r, hidden: true }
+                              : { ...r, hidden: false, corner: value === "bottom-left" ? "bottom-left" : "bottom-right" }
+                          ) : r));
+                        }}
+                        className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      >
+                        <option value="bottom-right">پایین راست</option>
+                        <option value="bottom-left">پایین چپ</option>
+                        <option value="hidden">پنهان شود</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`route-rule-x-${index}`}>فاصله افقی (px)</Label>
+                      <Input
+                        id={`route-rule-x-${index}`}
+                        type="number"
+                        dir="ltr"
+                        min={0}
+                        max={WIDGET_ROUTE_MARGIN_X_MAX}
+                        step={1}
+                        disabled={rule.hidden}
+                        value={rule.hidden ? 0 : rule.marginX}
+                        onChange={(e) => {
+                          const n = Number(e.target.value);
+                          setRouteRules((prev) => prev.map((r, i) => i === index ? { ...r, marginX: Number.isFinite(n) ? Math.max(0, Math.min(WIDGET_ROUTE_MARGIN_X_MAX, Math.round(n))) : 0 } : r));
+                        }}
+                        className="text-left tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`route-rule-y-${index}`}>فاصله از پایین (px)</Label>
+                      <Input
+                        id={`route-rule-y-${index}`}
+                        type="number"
+                        dir="ltr"
+                        min={0}
+                        max={WIDGET_ROUTE_MARGIN_Y_MAX}
+                        step={1}
+                        disabled={rule.hidden}
+                        value={rule.hidden ? 0 : rule.marginY}
+                        onChange={(e) => {
+                          const n = Number(e.target.value);
+                          setRouteRules((prev) => prev.map((r, i) => i === index ? { ...r, marginY: Number.isFinite(n) ? Math.max(0, Math.min(WIDGET_ROUTE_MARGIN_Y_MAX, Math.round(n))) : 0 } : r));
+                        }}
+                        className="text-left tabular-nums"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setRouteRules((prev) => prev.filter((_, i) => i !== index))}
+                      aria-label="حذف قانون مسیر"
+                      className="text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
+                  {rule.hidden ? (
+                    <p className="text-[11px] text-muted-foreground">در این مسیر ویجت و کاراکتر کاملاً پنهان می‌شوند؛ در مسیرهای دیگر مثل قبل نمایش داده می‌شود.</p>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      دکمه/کاراکتر {rule.corner === "bottom-left" ? "در گوشه پایین چپ" : "در گوشه پایین راست"}، با فاصله افقی {toFa(rule.marginX)} و فاصله از پایین {toFa(rule.marginY)} پیکسل قرار می‌گیرد.
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              disabled={routeRules.length >= WIDGET_ROUTE_RULES_MAX}
+              onClick={() => setRouteRules((prev) => [
+                ...prev,
+                {
+                  path: "",
+                  hidden: false,
+                  corner: position === "left" ? "bottom-left" : "bottom-right",
+                  marginX: 16,
+                  marginY: 16,
+                },
+              ])}
+            >
+              <Plus className="size-3.5" /> افزودن قانون مسیر
+            </Button>
+            <span className="text-[11px] text-muted-foreground">حداکثر {toFa(WIDGET_ROUTE_RULES_MAX)} قانون؛ اگر چند قانون با یک مسیر منطبق شوند، مسیر دقیق‌تر انتخاب می‌شود.</span>
+          </div>
         </div>
       </SectionCard>
 

@@ -10,6 +10,7 @@ import {
   type AvatarSettings,
   type LauncherStyle,
 } from "@/lib/avatar/config";
+import { normalizeWidgetRouteRules, type WidgetRouteRule } from "@/lib/widget-route-rules";
 
 export interface WidgetSettings {
   position: "left" | "right";
@@ -20,6 +21,9 @@ export interface WidgetSettings {
   // AI-selected per-page FAB placement (opt-in; falls back to `position` when off).
   smartPlacementEnabled: boolean;
   smartPlacementMode: "smooth" | "hide";
+  // Explicit per-path overrides: exact corner + margins, or hide the widget.
+  // Matching rules take precedence over smart placement.
+  routeRules: WidgetRouteRule[];
   bubbleText: string;
   logoUrl: string;
   avatar: AvatarSettings;
@@ -52,6 +56,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   launcherSize: LAUNCHER_SIZE_DEFAULT,
   smartPlacementEnabled: false,
   smartPlacementMode: "smooth",
+  routeRules: [],
   bubbleText: "گفتگو با منشی",
   logoUrl: "",
   avatar: defaultAvatarSettings(),
@@ -104,6 +109,7 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
     if (obj.launcherSize !== undefined) out.launcherSize = normalizeLauncherSize(obj.launcherSize);
     if (typeof obj.smartPlacementEnabled === "boolean") out.smartPlacementEnabled = obj.smartPlacementEnabled;
     if (obj.smartPlacementMode === "smooth" || obj.smartPlacementMode === "hide") out.smartPlacementMode = obj.smartPlacementMode;
+    if (obj.routeRules !== undefined) out.routeRules = normalizeWidgetRouteRules(obj.routeRules);
     if (typeof obj.bubbleText === "string") out.bubbleText = obj.bubbleText.slice(0, 80);
     if (typeof obj.logoUrl === "string") out.logoUrl = obj.logoUrl.slice(0, 2000);
     if (typeof obj.showSources === "boolean") out.showSources = obj.showSources;
@@ -138,6 +144,7 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
   if (patch.launcherSize !== undefined) next.launcherSize = normalizeLauncherSize(patch.launcherSize, cur.launcherSize);
   if (typeof patch.smartPlacementEnabled === "boolean") next.smartPlacementEnabled = patch.smartPlacementEnabled;
   if (patch.smartPlacementMode === "smooth" || patch.smartPlacementMode === "hide") next.smartPlacementMode = patch.smartPlacementMode;
+  if (patch.routeRules !== undefined) next.routeRules = normalizeWidgetRouteRules(patch.routeRules);
   if (typeof patch.bubbleText === "string") next.bubbleText = patch.bubbleText.slice(0, 80);
   if (typeof patch.logoUrl === "string") next.logoUrl = patch.logoUrl.slice(0, 2000);
   if (typeof patch.showSources === "boolean") next.showSources = patch.showSources;

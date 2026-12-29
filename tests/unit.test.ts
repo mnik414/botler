@@ -34,6 +34,7 @@ import { resolveAssistantPolicy } from "../src/lib/assistant-policy";
 import { buildSpeechSessionTranscript, collapseRepeatedSpeech, isSamsungAndroidBrowser, mergeSpeechBoundary, toSpeechText, normalizeSpeechLang } from "../src/lib/speech-transcript";
 import { buildWidgetSnippet, WIDGET_FILE, WIDGET_CONTENT_HASH } from "../src/lib/widget-snippet";
 import { parseWidgetSettings, mergeWidgetSettings } from "../src/lib/tenant-settings";
+import { cleanWidgetRoutePath, normalizeWidgetRouteRules, WIDGET_ROUTE_RULES_MAX } from "../src/lib/widget-route-rules";
 import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings, normalizeLauncherSize, launcherMascotPx, scaledLauncherPx } from "../src/lib/avatar/config";
 import { detectAvatarPlayIntent } from "../src/lib/avatar-intent";
 import { buildCharacterSvg } from "../src/lib/avatar/characters";
@@ -501,7 +502,7 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
   const loader = fs.readFileSync("public/widget.js", "utf8");
   const hashed = fs.readFileSync(`public/${WIDGET_FILE}`, "utf8");
   assert.equal(crypto.createHash("sha256").update(hashed).digest("hex").slice(0, 10), WIDGET_CONTENT_HASH, "hashed loader must be the minified build of public/widget.js");
-  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "launcherSize", "--b-scale", "smartPlacementEnabled", "b-place-wait", "corner-top", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch"]) {
+  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "launcherSize", "--b-scale", "smartPlacementEnabled", "b-place-wait", "corner-top", "routeRules", "applyActiveRouteRule", "setMargins", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch"]) {
     assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
   }
   assert.ok(!/\bpoint\s*:/.test(loader), "smart placement must only allow the four corners");
@@ -599,6 +600,45 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(getAvatarColors("pip", "custom", "#123456").body, "#123456");
   assert.equal(getAvatarColors("pip", "custom", "not-a-color").body, "#b7a4ff");
   assert.equal(normalizeAvatarSettings({ palette: "aqua", character: "mochi" }).palette, "cream", "unknown palette falls back to the character default");
+});
+
+test("route placement rules are normalized, clamped, merged and backward compatible", () => {
+  assert.deepEqual(parseWidgetSettings("{}").routeRules, []);
+  assert.deepEqual(parseWidgetSettings(JSON.stringify({ routeRules: "nope" })).routeRules, []);
+  assert.equal(cleanWidgetRoutePath("/plan?tab=progress"), "/plan");
+  assert.equal(cleanWidgetRoutePath("https://example.com/plan/"), "/plan");
+  assert.equal(cleanWidgetRoutePath("/plan/"), "/plan");
+  assert.equal(cleanWidgetRoutePath("/plan/*"), "/plan/*");
+  assert.equal(cleanWidgetRoutePath("plan"), "/plan");
+  assert.equal(cleanWidgetRoutePath(""), "");
+  assert.equal(cleanWidgetRoutePath("/bad path"), "");
+  assert.equal(cleanWidgetRoutePath("/bad#hash"), "/bad");
+
+  const rules = normalizeWidgetRouteRules([
+    { path: "/plan?tab=1", hidden: false, corner: "bottom-left", marginX: 10.6, marginY: 9000 },
+    { path: "/plan", hidden: true, corner: "bogus", marginX: -20, marginY: "50" },
+    { path: "/plan/", hidden: false },
+    { path: "/hidden", hidden: true, corner: "bottom-left", marginX: 12, marginY: 34 },
+    { path: "", hidden: true },
+    "bad",
+  ]);
+  assert.deepEqual(rules, [
+    { path: "/plan", hidden: false, corner: "bottom-left", marginX: 11, marginY: 800 },
+    { path: "/hidden", hidden: true, corner: "bottom-left", marginX: 12, marginY: 34 },
+  ]);
+
+  const stored = JSON.stringify({ routeRules: rules });
+  const parsed = parseWidgetSettings(stored);
+  assert.deepEqual(parsed.routeRules, rules);
+  assert.deepEqual(mergeWidgetSettings(stored, { bubbleText: "سلام" }).routeRules, rules, "unrelated saves preserve route rules");
+  assert.deepEqual(mergeWidgetSettings(stored, { routeRules: [] }).routeRules, []);
+  const reset = mergeWidgetSettings(stored, { routeRules: [{ path: "/plan", hidden: false, corner: "bottom-right", marginX: 10, marginY: 76 }] });
+  assert.deepEqual(reset.routeRules, [{ path: "/plan", hidden: false, corner: "bottom-right", marginX: 10, marginY: 76 }]);
+
+  const many = normalizeWidgetRouteRules(Array.from({ length: WIDGET_ROUTE_RULES_MAX + 12 }, (_, i) => ({ path: `/p${i}` })));
+  assert.equal(many.length, WIDGET_ROUTE_RULES_MAX);
+  const loader = fs.readFileSync("public/widget.js", "utf8");
+  assert.ok(loader.includes("routeRules") && loader.includes("applyActiveRouteRule") && loader.includes("--b-fab-left"));
 });
 
 test("avatar play intent only matches whole commands and respects the action allow-list", () => {

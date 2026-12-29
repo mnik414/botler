@@ -32,6 +32,8 @@ export interface AvatarMountOptions {
   size?: number;
   position?: "left" | "right";
   corner?: AvatarCorner;
+  marginX?: number;
+  marginY?: number;
   point?: { x: number; y: number } | null;
   language?: string;
   sound?: boolean;
@@ -61,6 +63,7 @@ export interface AvatarController {
   cancelDrag(): void;
   goHome(): void;
   setCorner(corner: AvatarCorner, opts?: { instant?: boolean }): void;
+  setMargins(margins: { x?: number; y?: number } | null, opts?: { instant?: boolean }): void;
   setDock(point: { x: number; y: number } | null, opts?: { instant?: boolean }): void;
   setPerch(point: { x: number; y: number } | null): void;
   hello(): void;
@@ -391,9 +394,11 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
 
   // ── geometry / state ───────────────────────────────────────────────────
   let bounds = { w: 0, h: 0 };
-  const sideInset = isFixed ? 18 : 14;
-  const topInset = sideInset;
-  const bottomInset = isFixed ? 16 : 12;
+  const initialMarginX = isFixed && Number.isFinite(Number(options.marginX)) ? clamp(Math.round(Number(options.marginX)), 0, 600) : (isFixed ? 18 : 14);
+  const initialMarginY = isFixed && Number.isFinite(Number(options.marginY)) ? clamp(Math.round(Number(options.marginY)), 0, 800) : null;
+  let sideInset = initialMarginX;
+  let topInset = initialMarginY ?? (isFixed ? 18 : 14);
+  let bottomInset = initialMarginY ?? (isFixed ? 16 : 12);
   let pos = { x: 0, y: 0 };
   let vel = { x: 0, y: 0 };
   let mode2: "rest" | "hop" | "drag" | "fly" = "rest";
@@ -1615,6 +1620,28 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     }
     if (spot === "home" || isOpen) moveHomeSmooth();
   }
+  function setMargins(next: { x?: number; y?: number } | null, opts: { instant?: boolean } = {}) {
+    if (!isFixed || isPortrait || destroyed) return;
+    const hasX = !!next && typeof next.x === "number" && Number.isFinite(next.x);
+    const hasY = !!next && typeof next.y === "number" && Number.isFinite(next.y);
+    const nx = hasX ? clamp(Math.round(next!.x!), 0, 600) : 18;
+    const ny = hasY ? clamp(Math.round(next!.y!), 0, 800) : null;
+    const nb = ny ?? 16;
+    const nt = ny ?? 18;
+    if (nx === sideInset && nb === bottomInset && nt === topInset) return;
+    if (bottomAnchor) releaseBottomAnchor();
+    sideInset = nx;
+    bottomInset = nb;
+    topInset = nt;
+    syncSide();
+    if (mode2 === "drag") return;
+    if (opts.instant) {
+      interrupt();
+      homeNow();
+      return;
+    }
+    if (spot === "home" && !isOpen) moveHomeSmooth();
+  }
   function setDock(point: { x: number; y: number } | null, opts: { instant?: boolean } = {}) {
     if (isPortrait || destroyed) return;
     let next: { x: number; y: number } | null = null;
@@ -1723,6 +1750,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       void goHome(me);
     },
     setCorner,
+    setMargins,
     setDock,
     setPerch,
     hello,

@@ -95,6 +95,7 @@ export async function POST(req: Request) {
       accentColor: /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : "#10b981",
       smartPlacementEnabled,
       smartPlacementMode: settings.smartPlacementMode === "hide" ? "hide" : "smooth",
+      routeRules: settings.routeRules,
       placementToken,
       bubbleText: settings.bubbleText || "گفتگو با منشی",
       logoUrl: safeLogo.slice(0, 2000),

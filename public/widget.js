@@ -1,7 +1,7 @@
-/*! Botler Widget Loader v3.1.4 — styles + animated mascot launcher + perch + four-corner smart placement + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.1.6 — styles + animated mascot launcher + perch + four-corner smart placement + route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.1.5";
+  var VERSION = "3.1.6";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
@@ -19,6 +19,7 @@
     avatar: null, avatarConfig: null, avatarAsset: "", avatarLoading: false, avatarScriptEl: null, avatarSize: 0, mascotEntered: false,
     language: "fa", configRequested: false, voiceAllowed: null,
     smartEnabled: false, smartMode: "smooth", placementToken: "", placement: "",
+    routeRules: [], routeConfigLoaded: false, activeRouteRule: null, routeHidden: false,
     placementResolved: false, placementHiding: false, placementSeq: 0, placementAbort: null,
     placementTimer: null, placementLoadTimer: null, placementResizeTimer: null, placementLastPath: "", placementHistoryHooked: false,
     placementCacheMem: {}, greeted: false, helloPending: false, helloShown: false, stableViewportW: 0, stableViewportH: 0
@@ -36,7 +37,7 @@
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-32c02b365b.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-c7cc104f6c.js";
   function normalizeLauncherSize(v) {
     var n = typeof v === "number" ? v : Number(v);
     if (!isFinite(n)) return 100;
@@ -257,6 +258,97 @@
     return null;
   }
   function basePlacement() { return baseCorner(); }
+  function clampRouteNumber(value, min, max, fallback) {
+    var n = typeof value === "number" ? value : Number(value);
+    if (!isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  }
+  function normalizeRoutePathname(path) {
+    var s = String(path || "/").split("?")[0].split("#")[0] || "/";
+    s = s.replace(/\/{2,}/g, "/");
+    if (s.length > 1 && s.charAt(s.length - 1) === "/") s = s.slice(0, -1);
+    return s.charAt(0) === "/" ? s : "/" + s;
+  }
+  function normalizeRoutePattern(value) {
+    var s = typeof value === "string" ? value.trim().split("?")[0].split("#")[0] : "";
+    if (!s) return "";
+    s = s.replace(/\/{2,}/g, "/").slice(0, 200);
+    if (s.charAt(0) !== "/") return "";
+    if (s.length > 1 && s.charAt(s.length - 1) === "/" && s.slice(-2) !== "/*") s = s.slice(0, -1);
+    if (/[\s<>"'`\\]/.test(s)) return "";
+    return s;
+  }
+  function sanitizeRouteRules(raw) {
+    if (!Array.isArray(raw)) return [];
+    var out = [], seen = {};
+    for (var i = 0; i < raw.length && out.length < 30; i++) {
+      var r = raw[i];
+      if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+      var path = normalizeRoutePattern(r.path);
+      if (!path || seen[path]) continue;
+      seen[path] = 1;
+      out.push({
+        path: path,
+        hidden: r.hidden === true,
+        corner: r.corner === "bottom-left" ? "bottom-left" : "bottom-right",
+        marginX: clampRouteNumber(r.marginX, 0, 600, 16),
+        marginY: clampRouteNumber(r.marginY, 0, 800, 16)
+      });
+    }
+    return out;
+  }
+  function routeRuleMatches(pattern, pathname) {
+    if (!pattern) return false;
+    if (pattern.indexOf("*") < 0) return pathname === pattern;
+    var parts = pattern.split("*");
+    var rx = "^";
+    for (var i = 0; i < parts.length; i++) {
+      rx += parts[i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (i < parts.length - 1) rx += ".*";
+    }
+    rx += "$";
+    try { return new RegExp(rx).test(pathname); } catch (e) { return false; }
+  }
+  function findActiveRouteRule() {
+    var pathname = normalizeRoutePathname((w.location && w.location.pathname) || "/");
+    var exact = null, wild = null, wildLen = -1;
+    var rules = state.routeRules || [];
+    for (var i = 0; i < rules.length; i++) {
+      var rule = rules[i];
+      if (!rule || !rule.path) continue;
+      if (rule.path.indexOf("*") < 0) {
+        if (rule.path === pathname) { exact = rule; break; }
+      } else if (routeRuleMatches(rule.path, pathname) && rule.path.length > wildLen) {
+        wild = rule;
+        wildLen = rule.path.length;
+      }
+    }
+    return exact || wild;
+  }
+  function applyRouteOffsetVars(rule) {
+    if (!state.host) return;
+    var s = state.host.style;
+    if (rule && !rule.hidden) {
+      var x = rule.marginX + "px";
+      var y = rule.marginY + "px";
+      s.setProperty("--b-fab-left", x);
+      s.setProperty("--b-fab-right", x);
+      s.setProperty("--b-fab-bottom", y);
+      s.setProperty("--b-fab-top", y);
+    } else {
+      s.removeProperty("--b-fab-left");
+      s.removeProperty("--b-fab-right");
+      s.removeProperty("--b-fab-bottom");
+      s.removeProperty("--b-fab-top");
+    }
+  }
+  function cancelSmartPlacementRun() {
+    if (state.placementAbort) { try { state.placementAbort.abort(); } catch (e) {} state.placementAbort = null; }
+    if (state.placementTimer) { clearTimeout(state.placementTimer); state.placementTimer = null; }
+    if (state.placementLoadTimer) { clearTimeout(state.placementLoadTimer); state.placementLoadTimer = null; }
+    if (state.placementResizeTimer) { clearTimeout(state.placementResizeTimer); state.placementResizeTimer = null; }
+    state.placementSeq++;
+  }
   function activePlacement() {
     return parsePlacement(state.placement) || parsePlacement(basePlacement());
   }
@@ -307,7 +399,13 @@
     if (state.hud) {
       state.hud.classList.toggle("right", right);
       state.hud.style.top = "";
-      state.hud.style.bottom = isMascot ? "calc(" + (gap + 2) + "px + env(safe-area-inset-bottom,0px))" : "";
+      var routeRule = state.activeRouteRule && !state.activeRouteRule.hidden ? state.activeRouteRule : null;
+      if (routeRule) {
+        var hudOffset = routeRule.marginY + (isMascot ? Math.ceil(mascotSize()) + 10 : 60);
+        state.hud.style.bottom = "calc(" + hudOffset + "px + env(safe-area-inset-bottom,0px))";
+      } else {
+        state.hud.style.bottom = isMascot ? "calc(" + (gap + 2) + "px + env(safe-area-inset-bottom,0px))" : "";
+      }
     }
   }
   function computePerch() {
@@ -433,6 +531,8 @@
         size: size,
         position: state.position === "right" ? "right" : "left",
         corner: activeCorner(),
+        marginX: state.activeRouteRule && !state.activeRouteRule.hidden ? state.activeRouteRule.marginX : undefined,
+        marginY: state.activeRouteRule && !state.activeRouteRule.hidden ? state.activeRouteRule.marginY : undefined,
         language: state.language || "fa",
         interactions: inter,
         actions: Array.isArray(inter.actions) ? inter.actions.slice(0, 12) : undefined,
@@ -678,6 +778,7 @@
   }
   function finishPlacement(placement, kind, seq) {
     if (state.destroyed || seq !== state.placementSeq || !state.smartEnabled) return;
+    if (state.activeRouteRule) { state.placementHiding = false; applyPlacementVisibility(); return; }
     var chosen = canonicalPlacement(placement);
     if (!chosen) chosen = heuristicPlacement(capturePlacementLayout().layout);
     var old = activePlacement().placement;
@@ -714,6 +815,7 @@
   }
   function runSmartPlacement(kind, seq) {
     if (state.destroyed || seq !== state.placementSeq || !state.smartEnabled) return;
+    if (state.activeRouteRule) { state.placementHiding = false; applyPlacementVisibility(); return; }
     var captured = capturePlacementLayout();
     var layout = captured.layout;
     var sig = placementSignature(captured);
@@ -771,11 +873,69 @@
     if (hash.indexOf("#/") === 0 || hash.indexOf("#!") === 0) path += hash;
     return path;
   }
+  function applyActiveRouteRule(kind) {
+    if (state.destroyed) return;
+    var rule = state.activeRouteRule;
+    if (rule && rule.hidden) {
+      cancelSmartPlacementRun();
+      state.placementHiding = false;
+      state.routeHidden = true;
+      applyRouteOffsetVars(null);
+      if (state.open) setOpen(false);
+      if (state.host) state.host.style.setProperty("display", "none", "important");
+      applyPlacementVisibility();
+      return;
+    }
+    state.routeHidden = false;
+    if (state.host) state.host.style.setProperty("display", "block", "important");
+    applyRouteOffsetVars(rule || null);
+    if (rule) {
+      cancelSmartPlacementRun();
+      state.placementResolved = true;
+      state.placementHiding = false;
+      state.placement = rule.corner;
+      if (state.avatar) state.avatar.setMargins({ x: rule.marginX, y: rule.marginY }, { instant: true });
+      applyPlacementToLauncher(rule.corner, false);
+      syncLauncherLayout();
+      if (state.open && state.avatar) {
+        var perch = computePerch();
+        if (perch) state.avatar.setPerch(perch);
+      }
+      applyPlacementVisibility();
+      return;
+    }
+    if (state.smartEnabled) {
+      if (state.avatar) state.avatar.setMargins(null, { instant: kind === "initial" });
+      if (state.smartMode === "hide") {
+        state.placementHiding = true;
+        applyPlacementVisibility();
+      }
+      scheduleSmartPlacement(kind);
+      return;
+    }
+    cancelSmartPlacementRun();
+    state.placementResolved = false;
+    state.placementHiding = false;
+    if (state.avatar) state.avatar.setMargins(null, { instant: true });
+    applyPlacementToLauncher(baseCorner(), false);
+    syncLauncherLayout();
+    applyPlacementVisibility();
+  }
   function handleRouteChange() {
     if (state.destroyed) return;
     var path = placementPathKey();
     if (path === state.placementLastPath) return;
     state.placementLastPath = path;
+    var prevRule = state.activeRouteRule;
+    var nextRule = findActiveRouteRule();
+    state.activeRouteRule = nextRule;
+    if (nextRule || prevRule) {
+      if (nextRule !== prevRule) {
+        applyActiveRouteRule("route");
+        return;
+      }
+      if (nextRule) return;
+    }
     if (!state.smartEnabled) return;
     if (state.smartMode === "hide") {
       state.placementHiding = true;
@@ -860,13 +1020,30 @@
     state.smartEnabled = cfg.smartPlacementEnabled === true;
     state.smartMode = cfg.smartPlacementMode === "hide" ? "hide" : "smooth";
     state.placementToken = typeof cfg.placementToken === "string" && cfg.placementToken.length < 1400 ? cfg.placementToken : "";
+    state.routeRules = sanitizeRouteRules(cfg.routeRules);
+    state.routeConfigLoaded = true;
+    state.activeRouteRule = findActiveRouteRule();
+    var routeRule = state.activeRouteRule;
+    applyRouteOffsetVars(routeRule && !routeRule.hidden ? routeRule : null);
     var oldPlacement = activePlacement().placement;
-    if (!state.smartEnabled || !state.placementResolved) state.placement = baseCorner();
-    if (!state.smartEnabled) {
+    if (routeRule && !routeRule.hidden) {
+      cancelSmartPlacementRun();
+      state.placementResolved = true;
       state.placementHiding = false;
-      if (state.placementAbort) { try { state.placementAbort.abort(); } catch (e) {} state.placementAbort = null; }
-      state.placementSeq++;
+      state.placement = routeRule.corner;
       if (oldPlacement !== state.placement) changed = true;
+    } else if (routeRule && routeRule.hidden) {
+      cancelSmartPlacementRun();
+      state.placementResolved = false;
+      state.placementHiding = false;
+      state.placement = baseCorner();
+    } else {
+      if (!state.smartEnabled || !state.placementResolved) state.placement = baseCorner();
+      if (!state.smartEnabled) {
+        state.placementHiding = false;
+        cancelSmartPlacementRun();
+        if (oldPlacement !== state.placement) changed = true;
+      }
     }
     if (state.launcherStyle === "mascot" && !state.avatarAsset && !state.avatar) {
       state.avatarAsset = FALLBACK_AVATAR_ASSET;
@@ -886,8 +1063,7 @@
         else loadAvatarRuntime();
       }
     }
-    applyPlacementVisibility();
-    if (state.smartEnabled) scheduleSmartPlacement("initial");
+    applyActiveRouteRule("initial");
   }
   function fetchWidgetConfig() {
     if (state.destroyed || state.configRequested || !state.tenantId) return;
@@ -924,7 +1100,7 @@
     var significant = vp.w !== prevW || Math.abs(vp.h - prevH) > 180;
     if (state.launcherStyle !== "mascot") {
       syncLauncherLayout();
-      if (significant && state.smartEnabled && state.placementResolved) {
+      if (significant && state.smartEnabled && state.placementResolved && !state.activeRouteRule) {
         if (state.placementResizeTimer) clearTimeout(state.placementResizeTimer);
         state.placementResizeTimer = setTimeout(function () { state.placementHiding = false; scheduleSmartPlacement("route"); }, 260);
       }
@@ -940,7 +1116,7 @@
         if (perch) state.avatar.setPerch(perch);
       }
     }
-    if (significant && state.smartEnabled && state.placementResolved) {
+    if (significant && state.smartEnabled && state.placementResolved && !state.activeRouteRule) {
       if (state.placementResizeTimer) clearTimeout(state.placementResizeTimer);
       state.placementResizeTimer = setTimeout(function () { scheduleSmartPlacement("route"); }, 260);
     }
@@ -978,9 +1154,9 @@
     var style = d.createElement("style");
     style.textContent =
       ":host{all:initial}*{box-sizing:border-box;font-family:var(--botler-font,Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif)}" +
-      ".launcher{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));z-index:2147482995;display:flex;align-items:center;gap:calc(8px * var(--b-scale,1));border:0;cursor:pointer;border-radius:9999px;padding:calc(10px * var(--b-scale,1)) calc(16px * var(--b-scale,1)) calc(10px * var(--b-scale,1)) calc(12px * var(--b-scale,1));min-height:calc(48px * var(--b-scale,1));color:#fff;font-weight:600;font-size:calc(13px * var(--b-scale,1));box-shadow:0 10px 30px rgba(0,0,0,.25);pointer-events:auto;transition:transform .18s ease;background:var(--b-accent);touch-action:none;user-select:none;-webkit-user-select:none}" +
-      ".launcher.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
-      ".launcher.corner-top{bottom:auto;top:calc(18px + env(safe-area-inset-top,0px))}" +
+      ".launcher{position:fixed;bottom:calc(var(--b-fab-bottom,18px) + env(safe-area-inset-bottom,0px));left:calc(var(--b-fab-left,18px) + env(safe-area-inset-left,0px));z-index:2147482995;display:flex;align-items:center;gap:calc(8px * var(--b-scale,1));border:0;cursor:pointer;border-radius:9999px;padding:calc(10px * var(--b-scale,1)) calc(16px * var(--b-scale,1)) calc(10px * var(--b-scale,1)) calc(12px * var(--b-scale,1));min-height:calc(48px * var(--b-scale,1));color:#fff;font-weight:600;font-size:calc(13px * var(--b-scale,1));box-shadow:0 10px 30px rgba(0,0,0,.25);pointer-events:auto;transition:transform .18s ease;background:var(--b-accent);touch-action:none;user-select:none;-webkit-user-select:none}" +
+      ".launcher.right{left:auto;right:calc(var(--b-fab-right,18px) + env(safe-area-inset-right,0px))}" +
+      ".launcher.corner-top{bottom:auto;top:calc(var(--b-fab-top,18px) + env(safe-area-inset-top,0px))}" +
       ".launcher.b-place-wait,.launcher.b-open-hidden{visibility:hidden!important;opacity:0!important;pointer-events:none!important}" +
       ".launcher .icon{display:flex;align-items:center;justify-content:center;width:calc(26px * var(--b-scale,1));height:calc(26px * var(--b-scale,1));border-radius:9999px;background:rgba(255,255,255,.18)}" +
       ".launcher .icon svg{width:100%;height:100%}" +
@@ -1030,8 +1206,9 @@
       ".dot{display:inline-block;width:8px;height:8px;border-radius:9999px;background:#2563eb}" +
       ".dot.rec{background:#dc2626;animation:hudpulse 1s infinite}" +
       "@keyframes hudpulse{0%,100%{opacity:1}50%{opacity:.35}}" +
-      "@media (max-width:480px){.panel{left:8px;right:8px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));height:calc(100dvh - 92px);max-height:none}.panel.right{left:8px;right:8px}.launcher.left{left:calc(12px + env(safe-area-inset-left,0px))}.launcher.right{right:calc(12px + env(safe-area-inset-right,0px))}.launcher.corner-top{top:calc(12px + env(safe-area-inset-top,0px))}.hud{left:8px;right:8px;width:auto}.hud.right{left:8px;right:8px}}" +
-      "@supports not (height:100dvh){.panel{max-height:calc(100vh - 104px)}}";
+      "@media (max-width:480px){.panel{left:8px;right:8px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));height:calc(100dvh - 92px);max-height:none}.panel.right{left:8px;right:8px}.launcher.left{left:calc(var(--b-fab-left,12px) + env(safe-area-inset-left,0px))}.launcher.right{left:auto;right:calc(var(--b-fab-right,12px) + env(safe-area-inset-right,0px))}.launcher.corner-top{bottom:auto;top:calc(var(--b-fab-top,12px) + env(safe-area-inset-top,0px))}.hud{left:8px;right:8px;width:auto}.hud.right{left:8px;right:8px}}" +
+      "@supports not (height:100dvh){.panel{max-height:calc(100vh - 104px)}}" +
+      "@media print{.launcher,.panel,.hud,.bav-root{display:none!important}}";
     shadow.appendChild(style);
     applyWidgetFont();
 
