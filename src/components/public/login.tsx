@@ -106,8 +106,12 @@ export function LoginPage() {
         }
         if (code === "SMS_REQUIRED") return;
         if (code === "SMS_LOGIN_REQUIRED") {
-          if (smsMode === "sms_only") { setAuthMode("sms"); toast.error(data.error || "لطفاً با کد پیامکی وارد شوید"); }
-          else toast.error(data.error || "ورود ناموفق بود");
+          if (smsMode === "sms_only" || !smsMode) {
+            setSmsEnabled(true);
+            setSmsMode("sms_only");
+            setAuthMode("sms");
+            toast.error(data.error || "لطفاً با کد پیامکی وارد شوید");
+          } else toast.error(data.error || "ورود ناموفق بود");
           return;
         }
         toast.error(data?.error || err.message || "ورود ناموفق بود");
