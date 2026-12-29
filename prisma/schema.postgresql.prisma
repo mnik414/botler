@@ -88,6 +88,8 @@ model Tenant {
   widgetInstalls      WidgetInstall[]
   placementCaches     WidgetPlacementCache[]
   widgetInteractionEvents WidgetInteractionEvent[]
+  identityConfig      TenantIdentityConfig?
+  visitorIdentities   WidgetVisitorIdentity[]
 
   @@index([businessType])
   @@index([category])
@@ -728,6 +730,44 @@ model WidgetPlacementCache {
 
   @@unique([tenantId, fingerprint])
   @@index([tenantId, updatedAt])
+}
+
+model TenantIdentityConfig {
+  id              String   @id @default(cuid())
+  tenantId        String   @unique
+  enabled         Boolean  @default(false)
+  endpointPath    String   @default("/api/botler/identity")
+  secretEncrypted String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model WidgetVisitorIdentity {
+  id             String   @id @default(cuid())
+  tenantId       String
+  visitorId      String
+  phone          String   @default("")
+  name           String   @default("")
+  customerId     String   @default("")
+  activePlanJson String   @default("")
+  verifiedAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, visitorId])
+  @@index([tenantId, phone])
+}
+
+model WidgetIdentityNonce {
+  jti       String   @id
+  tenantId  String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 model WidgetInteractionEvent {

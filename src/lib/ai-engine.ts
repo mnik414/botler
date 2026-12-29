@@ -271,6 +271,18 @@ export async function runReceptionist(opts: {
   conversationId?: string;
   flowContext?: string[];
   pageContext?: PageContextForPrompt;
+  verifiedCustomer?: {
+    phone?: string;
+    name?: string;
+    customerId?: string;
+    activePlan?: {
+      programName: string;
+      totalDays: number;
+      startDate: string;
+      endDate: string;
+      daysRemaining: number;
+    };
+  } | null;
 }): Promise<ReceptionistResult> {
   const { tenantId, agent, businessName, businessType, history, userMessage } = opts;
   const settings = await getPlatformSettings();
@@ -311,8 +323,11 @@ export async function runReceptionist(opts: {
   // 2. Social / identity / capability messages (no LLM needed, warm & human).
   const social = detectSocialIntent(userMessage);
   if (social && !booking.detected && !lead.detected) {
+    const customerName = String(opts.verifiedCustomer?.name || "").replace(/[<>\r\n]/g, " ").trim();
     const reply = social === "greeting"
-      ? ((agent as any).greetingMessage || `سلام! من ${agent.name}، دستیار ${businessName} هستم. چطور می‌توانم کمکتان کنم؟`)
+      ? (customerName
+          ? `سلام ${customerName} عزیز! چطور می‌توانم کمکتان کنم؟`
+          : (agent as any).greetingMessage || `سلام! من ${agent.name}، دستیار ${businessName} هستم. چطور می‌توانم کمکتان کنم؟`)
       : socialReply(social, agent.name || `دستیار ${businessName}`, businessName);
     return {
       reply,
@@ -406,6 +421,16 @@ export async function runReceptionist(opts: {
     : "";
 
   const profileBlock = profileParts.length ? `\n📇 اطلاعات رسمی ثبت‌شده کسب‌وکار (اولویت مطلق بالاتر از هر متن خزش‌شده وب‌سایت؛ در تعارض فقط این اطلاعات را مبنا قرار بده):\n${profileParts.join(" | ")}` : "";
+  const vc = opts.verifiedCustomer;
+  const safeName = String(vc?.name || "").replace(/[<>\r\n]/g, " ").trim().slice(0, 120);
+  const safePhone = String(vc?.phone || "").replace(/[^\d+]/g, "").slice(0, 20);
+  const customerBlock = vc && (safeName || safePhone)
+    ? `\n\n👤 کاربر واردشده و تأییدشده توسط سایت (این اطلاعات معتبر است و از طرف سایت امضا شده):\n- نام: ${safeName || "نامشخص"}\n- شماره موبایل: ${safePhone || "نامشخص"}${
+        vc.activePlan
+          ? `\n- برنامه فعال: ${String(vc.activePlan.programName || "").replace(/[<>\r\n]/g, " ").slice(0, 120)} (${Math.max(1, Math.round(vc.activePlan.totalDays || 0))} روز) — ${Math.max(0, Math.round(vc.activePlan.daysRemaining || 0))} روز باقی‌مانده (پایان: ${String(vc.activePlan.endDate || "").slice(0, 10)})`
+          : ""
+      }\nاز این کاربر نام و شماره تماس دوباره نپرس؛ اگر درباره حساب یا برنامه فعالش پرسید از همین اطلاعات استفاده کن.`
+    : "";
   const flowBlock = opts.flowContext?.length ? `\n🧭 انتخاب‌های کاربر در مسیر گفتگو: ${opts.flowContext.slice(-6).join(" ← ")}` : "";
   const leadInstruction = agent.captureLeads !== false
     ? "\n📋 اگر کاربر نام، شماره موبایل یا ایمیل داد، آن را تأیید کن و ذخیره کن. برای ثبت سفارش/رزرو/نوبت این سه مورد را بپرس: نام، شماره تماس و جزئیات درخواست."
@@ -417,7 +442,7 @@ export async function runReceptionist(opts: {
   const fullSystem = `${agent.systemPrompt}
 
 🏢 کسب‌وکار: ${businessName} (نوع: ${businessType})
-نام دستیار: ${agent.name}.${profileBlock}${flowBlock}${knowledgeBlock}${pageBlock}${leadInstruction}${growthInstruction}
+نام دستیار: ${agent.name}.${profileBlock}${customerBlock}${flowBlock}${knowledgeBlock}${pageBlock}${leadInstruction}${growthInstruction}
 
 قوانین سخت‌گیرانه (هرگز نقض نشوند):
 - اطلاعات مربوط به کسب‌وکار (خدمات، قیمت، ساعت کاری، آدرس، شرایط رزرو و…) را فقط از «اطلاعات رسمی ثبت‌شده» و دانش ارائه‌شده بگو؛ حدس نزن و عدد یا شرط جدید نساز.

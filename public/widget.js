@@ -10,6 +10,7 @@
   var state = {
     tenantId: null, accentColor: "#10b981", position: "left", positionExplicit: false, positionFromInit: false, launcherStyle: "classic", launcherSize: 100, bubbleText: "", logoUrl: "",
     fontFamily: "", fontUrl: "", sessionId: "", eventQueue: [], eventTimer: null,
+    identityEnabled: false, identityEndpoint: "", identityToken: "", identityChecked: false, identityFetchedAt: 0, identityPromise: null, identityTimer: null,
     loaded: false, destroyed: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
     base: "", waitingForBody: false, pendingOpen: false, pageContext: false,
     policy: null, widgetReady: false, pendingPtt: null, pendingPttTimer: null, pttPointer: null,
@@ -116,6 +117,63 @@
     state.sessionId = id;
     try { w.sessionStorage && w.sessionStorage.setItem(key, id); } catch (e) {}
     return id;
+  }
+  function isIdentityFresh() {
+    return state.identityChecked && Date.now() - state.identityFetchedAt < 75000;
+  }
+  function identityFingerprint(token) {
+    if (!token) return "";
+    try {
+      var parts = String(token).split(".");
+      if (parts.length !== 3) return String(token).slice(0, 60);
+      var b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      while (b64.length % 4) b64 += "=";
+      var bin = w.atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var text = typeof w.TextDecoder === "function" ? new w.TextDecoder().decode(bytes) : bin;
+      var obj = JSON.parse(text);
+      return [obj.tenantId || "", obj.phone || "", obj.name || "", obj.customerId || ""].join("|");
+    } catch (e) {
+      return String(token).slice(0, 60);
+    }
+  }
+  function refreshIdentityToken() {
+    if (!state.identityEnabled || !state.identityEndpoint) {
+      return Promise.resolve(state.identityToken);
+    }
+    if (state.identityPromise) return state.identityPromise;
+    var ep = state.identityEndpoint;
+    if (!/^\/api\/botler(?:\/[A-Za-z0-9_-]{1,80})+$/.test(ep)) return Promise.resolve("");
+    var previousFingerprint = identityFingerprint(state.identityToken);
+    var p = fetch(w.location.origin + ep, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    }).then(function (res) {
+      return res && res.ok ? res.json().catch(function () { return null; }) : null;
+    }).then(function (json) {
+      var tok = json && typeof json.token === "string" ? json.token.trim().slice(0, 6000) : "";
+      var nextFingerprint = identityFingerprint(tok);
+      var changed = nextFingerprint !== previousFingerprint;
+      state.identityToken = tok;
+      state.identityChecked = true;
+      state.identityFetchedAt = Date.now();
+      if (changed && state.iframe && state.iframe.contentWindow) {
+        try {
+          state.iframe.contentWindow.postMessage({ type: "assistant:identity", identityToken: tok, identityChecked: true }, baseOrigin());
+        } catch (e) {}
+      }
+      return tok;
+    }).catch(function () {
+      state.identityChecked = false;
+      state.identityFetchedAt = Date.now();
+      return state.identityToken;
+    });
+    state.identityPromise = p;
+    p.then(function () { state.identityPromise = null; }, function () { state.identityPromise = null; });
+    return p;
   }
   function flushWidgetEvents() {
     if (state.eventTimer) { clearTimeout(state.eventTimer); state.eventTimer = null; }
@@ -785,6 +843,16 @@
       state.fontUrl = safeFontUrl(cfg.fontUrl);
     }
     applyWidgetFont();
+    var nextIdentityEnabled = cfg.identityEnabled === true;
+    var nextIdentityEndpoint = typeof cfg.identityEndpoint === "string" && /^\/api\/botler(?:\/[A-Za-z0-9_-]{1,80})+$/.test(cfg.identityEndpoint) ? cfg.identityEndpoint : "";
+    if (nextIdentityEnabled && nextIdentityEndpoint) {
+      state.identityEnabled = true;
+      state.identityEndpoint = nextIdentityEndpoint;
+      if (!state.identityChecked) refreshIdentityToken();
+    } else {
+      state.identityEnabled = false;
+      state.identityEndpoint = "";
+    }
     if (cfg.capabilities && typeof cfg.capabilities.voiceInputEnabled === "boolean") state.voiceAllowed = cfg.capabilities.voiceInputEnabled;
     if (cfg.avatar && typeof cfg.avatar === "object" && !Array.isArray(cfg.avatar)) state.avatarConfig = cfg.avatar;
     if (typeof cfg.avatarAsset === "string" && /^\/widget-avatar-[a-f0-9]{10}\.js$/.test(cfg.avatarAsset)) state.avatarAsset = cfg.avatarAsset;
@@ -977,11 +1045,18 @@
     renderHud();
 
     d.body.appendChild(host);
-    var onVisibilityChange = function () { if (d.hidden) { cancelActiveHold(); flushWidgetEvents(); } };
+    var onVisibilityChange = function () {
+      if (d.hidden) { cancelActiveHold(); flushWidgetEvents(); }
+      else if (state.identityEnabled && !isIdentityFresh()) refreshIdentityToken();
+    };
     addWindowEventListener("resize", onLoaderResize);
     addWindowEventListener("blur", cancelActiveHold);
     addWindowEventListener("pagehide", flushWidgetEvents);
     addDocumentEventListener("visibilitychange", onVisibilityChange);
+    if (state.identityTimer) clearInterval(state.identityTimer);
+    state.identityTimer = setInterval(function () {
+      if (!state.destroyed && state.identityEnabled && d.visibilityState !== "hidden") refreshIdentityToken();
+    }, 45000);
     hookPlacementHistory();
     if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
     fetchWidgetConfig();
@@ -1204,6 +1279,10 @@
     var frameSrc = state.base + "/?embed=1&tenantId=" + encodeURIComponent(state.tenantId) + "&accent=" + encodeURIComponent(state.accentColor);
     if (state.fontFamily) frameSrc += "&font=" + encodeURIComponent(state.fontFamily);
     if (state.fontUrl) frameSrc += "&fontUrl=" + encodeURIComponent(state.fontUrl);
+    var hashParts = [];
+    if (state.identityChecked) hashParts.push("identityChecked=1");
+    if (state.identityToken) hashParts.push("identity=" + encodeURIComponent(state.identityToken));
+    if (hashParts.length) frameSrc += "#" + hashParts.join("&");
     iframe.src = frameSrc;
     panel.appendChild(iframe);
     state.shadow.appendChild(panel);
@@ -1212,9 +1291,13 @@
     syncLauncherLayout();
   }
 
-  function setOpen(open) {
+  function setOpen(open, skipIdentityWait) {
     if (state.destroyed) return;
     if (!state.host) { state.pendingOpen = open; return; }
+    if (open && !skipIdentityWait && state.identityEnabled && state.identityEndpoint && !state.panel && !isIdentityFresh()) {
+      refreshIdentityToken().then(function () { setOpen(true, true); });
+      return;
+    }
     var wasOpen = state.open;
     if (open) ensurePanel();
     state.open = open;
@@ -2138,6 +2221,7 @@
     flushWidgetEvents();
     state.destroyed = true;
     if (state.eventTimer) { clearTimeout(state.eventTimer); state.eventTimer = null; }
+    if (state.identityTimer) { clearInterval(state.identityTimer); state.identityTimer = null; }
     if (state.fontFamily) {
       var fontStyle = d.getElementById("botler-widget-font-face");
       if (fontStyle && fontStyle.parentNode) fontStyle.parentNode.removeChild(fontStyle);

@@ -46,6 +46,10 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [logoUrl, setLogoUrl] = React.useState("");
   const [fontFamily, setFontFamily] = React.useState("");
   const [fontUrl, setFontUrl] = React.useState("");
+  const [identityEnabled, setIdentityEnabled] = React.useState(false);
+  const [identityEndpoint, setIdentityEndpoint] = React.useState("/api/botler/identity");
+  const [identitySecret, setIdentitySecret] = React.useState("");
+  const [identityHasSecret, setIdentityHasSecret] = React.useState(false);
   const [quickText, setQuickText] = React.useState("");
   const [showSources, setShowSources] = React.useState(false);
   const [showConfidence, setShowConfidence] = React.useState(false);
@@ -72,6 +76,10 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setLogoUrl(tenant.widgetSettings?.logoUrl || "");
     setFontFamily(tenant.widgetSettings?.fontFamily || "");
     setFontUrl(tenant.widgetSettings?.fontUrl || "");
+    setIdentityEnabled(tenant.identity?.enabled === true);
+    setIdentityEndpoint(tenant.identity?.endpointPath || "/api/botler/identity");
+    setIdentityHasSecret(tenant.identity?.hasSecret === true);
+    setIdentitySecret("");
     setQuickText((tenant.widgetSettings?.quickQuestions || []).join("\n"));
     setShowSources(!!tenant.widgetSettings?.showSources);
     setShowConfidence(!!tenant.widgetSettings?.showConfidence);
@@ -126,6 +134,11 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           widgetSettings: {
             position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, avatar, bubbleText, logoUrl, fontFamily, fontUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
             assistantActionsEnabled, assistantAllowHtmlEdits, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
+          },
+          identity: {
+            enabled: identityEnabled,
+            endpointPath: identityEndpoint,
+            ...(identitySecret.trim() ? { secret: identitySecret.trim() } : {}),
           },
         }),
       });
@@ -216,6 +229,53 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           </div>
         </SectionCard>
       </div>
+
+      <SectionCard
+        title="احراز هویت کاربران سایت (اتصال به سایت مشتری)"
+        description="با فعال‌سازی این گزینه، ویجت از یک endpoint در سایت مشتری برای تشخیص کاربر واردشده استفاده می‌کند"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+            <div>
+              <div className="text-sm font-medium">فعال‌سازی شناسایی کاربر واردشده سایت</div>
+              <div className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                سایت شما باید یک endpoint هم‌دامنه (مثلاً <code dir="ltr">/api/botler/identity</code>) داشته باشد که فقط برای کاربران واردشده یک توکن امضاشده کوتاه‌عمر برگرداند. مسیر و توکن امضا را از تنظیمات سوپرادمین سایت کپی و اینجا وارد کنید. توکن به‌صورت رمزنگاری‌شده ذخیره می‌شود و به مرورگر برنمی‌گردد.
+              </div>
+            </div>
+            <Switch checked={identityEnabled} onCheckedChange={setIdentityEnabled} aria-label="فعال‌سازی شناسایی کاربر واردشده" />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="identity-endpoint">مسیر endpoint در سایت</Label>
+              <Input
+                id="identity-endpoint"
+                dir="ltr"
+                value={identityEndpoint}
+                onChange={(e) => setIdentityEndpoint(e.target.value)}
+                placeholder="/api/botler/identity"
+                maxLength={200}
+              />
+              <p className="text-[10px] text-muted-foreground">باید با <code dir="ltr">/api/botler/</code> شروع شود.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="identity-secret">توکن امضای مشترک (Secret)</Label>
+              <Input
+                id="identity-secret"
+                dir="ltr"
+                type="password"
+                autoComplete="new-password"
+                value={identitySecret}
+                onChange={(e) => setIdentitySecret(e.target.value)}
+                placeholder={identityHasSecret ? "•••••••• (ذخیره‌شده — برای تغییر وارد کنید)" : "توکن ۱۶+ کاراکتری از سایت"}
+                maxLength={200}
+              />
+              <p className="text-[10px] text-muted-foreground">
+                {identityHasSecret ? "توکن ذخیره شده است؛ برای حفظ آن خالی بگذارید." : "همان توکنی که در تنظیمات سایت ساخته شده را اینجا وارد کنید."}
+              </p>
+            </div>
+          </div>
+        </div>
+      </SectionCard>
 
       <SectionCard
         title="دکمه شناور و کاراکتر"

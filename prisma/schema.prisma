@@ -109,6 +109,8 @@ model Tenant {
   widgetInstalls      WidgetInstall[]
   placementCaches     WidgetPlacementCache[]
   widgetInteractionEvents WidgetInteractionEvent[]
+  identityConfig      TenantIdentityConfig?
+  visitorIdentities   WidgetVisitorIdentity[]
   chatFlows           ChatFlow[]
 
   @@index([businessType])
@@ -846,6 +848,47 @@ model WidgetPlacementCache {
 
   @@unique([tenantId, fingerprint])
   @@index([tenantId, updatedAt])
+}
+
+// Per-tenant site identity integration (signed token from the customer's site).
+model TenantIdentityConfig {
+  id             String   @id @default(cuid())
+  tenantId       String   @unique
+  enabled        Boolean  @default(false)
+  endpointPath   String   @default("/api/botler/identity")
+  secretEncrypted String  @default("")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// Verified link between a browser visitor token and a logged-in site customer.
+model WidgetVisitorIdentity {
+  id             String   @id @default(cuid())
+  tenantId       String
+  visitorId      String
+  phone          String   @default("")
+  name           String   @default("")
+  customerId     String   @default("")
+  activePlanJson String   @default("")
+  verifiedAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, visitorId])
+  @@index([tenantId, phone])
+}
+
+// Single-use nonces for site identity assertions.
+model WidgetIdentityNonce {
+  jti       String   @id
+  tenantId  String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 // Privacy-safe interaction telemetry for the embeddable FAB/mascot launcher.

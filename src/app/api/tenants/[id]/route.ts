@@ -4,6 +4,7 @@ import { getAuthUser, isResponse, requireTenantOwner } from "@/lib/auth";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { parseAllowedDomains, parseWidgetSettings, mergeWidgetSettings, normalizeDomainList, parseJsonObject } from "@/lib/tenant-settings";
+import { getTenantIdentityConfig, saveTenantIdentityConfig } from "@/lib/widget-identity";
 import { writeAudit } from "@/lib/audit";
 import { addDays } from "@/lib/date";
 import { effectiveTenantStatus } from "@/lib/tenant-status";
@@ -60,12 +61,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const base = parseAllowedDomains(tenant.allowedDomainsJson);
       const retrievalMode = await getRetrievalMode(id).catch(() => "lexical" as const);
       const entitlements = await getTenantEntitlements(id).catch(() => null);
+      const identity = await getTenantIdentityConfig(id);
       const { allowedDomainsJson, widgetSettingsJson, socialJson, ...rest } = tenant;
       return NextResponse.json({
         ...rest,
         allowedDomains: base,
         widgetSettings: parseWidgetSettings(widgetSettingsJson),
         social: parseJsonObject(socialJson),
+        identity,
         effectiveStatus: effectiveTenantStatus(tenant, tenant.subscription),
         retrievalMode,
         planSnapshot: parsePlanSnapshot(tenant.subscription?.planSnapshotJson) || (tenant.plan ? planToSnapshot(tenant.plan) : null),
@@ -147,6 +150,23 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (typeof body.indexable === "boolean") data.indexable = body.indexable;
     if (typeof body.publicFaqEnabled === "boolean") data.publicFaqEnabled = body.publicFaqEnabled;
     if (typeof body.agentId === "string") { /* ignored */ }
+
+    if (body.identity && typeof body.identity === "object" && !Array.isArray(body.identity)) {
+      const raw = body.identity as Record<string, unknown>;
+      try {
+        await saveTenantIdentityConfig(id, {
+          enabled: typeof raw.enabled === "boolean" ? raw.enabled : undefined,
+          endpointPath: raw.endpointPath !== undefined ? raw.endpointPath : undefined,
+          secret: typeof raw.secret === "string" ? raw.secret : undefined,
+          clearSecret: raw.clearSecret === true,
+        });
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : "تنظیمات احراز هویت نامعتبر است" },
+          { status: 400 },
+        );
+      }
+    }
 
     if (isAdmin) {
       if (typeof body.status === "string") {

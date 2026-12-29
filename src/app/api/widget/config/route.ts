@@ -7,6 +7,7 @@ import { getPlatformSettings } from "@/lib/config";
 import { getEffectiveAssistantPolicy, resolveAssistantPolicy } from "@/lib/assistant-policy";
 import { AVATAR_FILE } from "@/lib/avatar/asset";
 import { signWidgetPlacementToken } from "@/lib/crypto";
+import { getTenantIdentityConfig } from "@/lib/widget-identity";
 
 // The appearance bootstrap runs on the customer's page origin before the chat
 // iframe is opened, so it needs CORS and must never return private settings.
@@ -70,6 +71,7 @@ export async function POST(req: Request) {
 
     const platform = await getPlatformSettings();
     const settings = parseWidgetSettings(tenant.widgetSettingsJson);
+    const identity = await getTenantIdentityConfig(tenant.id);
     const policy = await getEffectiveAssistantPolicy(tenant.id, settings, platform).catch(() =>
       resolveAssistantPolicy({ platform, planFlags: {}, widgetSettings: settings }),
     );
@@ -103,6 +105,8 @@ export async function POST(req: Request) {
       avatarAsset: AVATAR_FILE,
       fontFamily: settings.fontFamily,
       fontUrl: settings.fontUrl,
+      identityEnabled: identity.enabled && identity.hasSecret,
+      identityEndpoint: identity.enabled && identity.hasSecret ? identity.endpointPath : "",
       capabilities: {
         voiceInputEnabled: policy.voiceInputEnabled === true,
       },

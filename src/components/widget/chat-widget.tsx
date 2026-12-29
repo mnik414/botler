@@ -164,6 +164,18 @@ interface WidgetSessionInfo {
     assistantActionsEnabled?: boolean; assistantAllowHtmlEdits?: boolean; assistantVoiceEnabled?: boolean;
     assistantReadAloudEnabled?: boolean; assistantVoiceLang?: string;
   };
+  verifiedIdentity?: {
+    phone?: string;
+    name?: string;
+    customerId?: string;
+    activePlan?: {
+      programName: string;
+      totalDays: number;
+      startDate: string;
+      endDate: string;
+      daysRemaining: number;
+    };
+  } | null;
   assistantPolicy?: AssistantPolicy;
   serverStt?: boolean;
   startFlow?: ChatStartFlow | null;
@@ -186,6 +198,19 @@ type WidgetSessionResult =
 
 function storageKey(tenantId: string) { return `butler:conv:${tenantId}`; }
 function visitorStorageKey(tenantId: string) { return `butler:visitor:${tenantId}`; }
+
+function readIdentityFromHash(): { token: string; checked: boolean } {
+  if (typeof window === "undefined") return { token: "", checked: false };
+  try {
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    return {
+      token: params.get("identity") || "",
+      checked: params.get("identityChecked") === "1",
+    };
+  } catch {
+    return { token: "", checked: false };
+  }
+}
 
 function formatConversationDate(iso?: string): string {
   if (!iso) return "";
@@ -233,10 +258,12 @@ async function solvePow(challenge: string, difficulty: number): Promise<string> 
 
 async function fetchWidgetSession(
   tenantId: string,
-  opts: { visitorToken?: string; challenge?: string; nonce?: string } = {}
+  opts: { visitorToken?: string; challenge?: string; nonce?: string; identityToken?: string; identityChecked?: boolean } = {}
 ): Promise<WidgetSessionResult> {
   const body: Record<string, any> = { tenantId };
   if (opts.visitorToken) body.visitorToken = opts.visitorToken;
+  if (opts.identityToken) body.identityToken = opts.identityToken;
+  if (opts.identityChecked === true) body.identityChecked = true;
   if (opts.challenge && opts.nonce) { body.challenge = opts.challenge; body.nonce = opts.nonce; }
   const res = await fetch("/api/widget/session", {
     method: "POST",
@@ -316,6 +343,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const fabSuppressClickRef = useRef(false);
   const sessionTokenRef = useRef<string>("");
   const visitorTokenRef = useRef<string>("");
+  const identityRef = useRef<{ token: string; checked: boolean }>(readIdentityFromHash());
   const initPromiseRef = useRef<Promise<WidgetSessionInfo | null> | null>(null);
   const conversationRef = useRef<{ id: string | null; token: string | null }>({ id: null, token: null });
   const pageContextEnabledRef = useRef(false);
@@ -531,10 +559,12 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
         try { visitorTokenRef.current = localStorage.getItem(visitorStorageKey(tenantId)) || ""; } catch {}
       }
       const visitorToken = visitorTokenRef.current || undefined;
-      let r = await fetchWidgetSession(tenantId, { visitorToken });
+      const identityToken = identityRef.current.token || undefined;
+      const identityChecked = identityRef.current.checked;
+      let r = await fetchWidgetSession(tenantId, { visitorToken, identityToken, identityChecked });
       if (!r.ok && r.code === "POW_REQUIRED" && r.challenge) {
         const nonce = await solvePow(r.challenge, Number(r.difficulty || 3));
-        r = await fetchWidgetSession(tenantId, { visitorToken, challenge: r.challenge, nonce });
+        r = await fetchWidgetSession(tenantId, { visitorToken, identityToken, identityChecked, challenge: r.challenge, nonce });
       }
       if (!r.ok) {
         setSessionError(r.error);
@@ -556,6 +586,38 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     initPromiseRef.current = pending;
     return pending;
   }, [tenantId, applyAssistantPolicy]);
+
+  const applyIdentityUpdate = useCallback(async (token: string, checked: boolean) => {
+    identityRef.current = { token, checked };
+    if (!sessionTokenRef.current) return;
+    try {
+      const res = await fetch("/api/widget/identify", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...csrfHeader() },
+        body: JSON.stringify({
+          tenantId,
+          widgetToken: sessionTokenRef.current,
+          visitorToken: visitorTokenRef.current || undefined,
+          identityToken: token || "",
+          identityChecked: checked === true,
+        }),
+      });
+      const j = (await res.json().catch(() => ({}))) as {
+        visitorToken?: string;
+        verifiedIdentity?: WidgetSessionInfo["verifiedIdentity"];
+      };
+      if (res.ok) {
+        if (j.visitorToken) {
+          visitorTokenRef.current = j.visitorToken;
+          try { localStorage.setItem(visitorStorageKey(tenantId), j.visitorToken); } catch {}
+        }
+        setSession((prev) => (prev ? { ...prev, verifiedIdentity: j.verifiedIdentity || null } : prev));
+      }
+    } catch {
+      /* ignore transient identify errors */
+    }
+  }, [tenantId]);
 
   const loadHistory = useCallback(async (cid: string, tok: string, opts?: { initial?: boolean }): Promise<boolean> => {
     try {
@@ -1795,10 +1857,17 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
         case "assistant:undo": void handleUndoNotice(); break;
         case "assistant:dismiss-notice": dismissNotice(); break;
         case "assistant:stop-speaking": stopSpeaking(); break;
+        case "assistant:identity":
+          if (typeof data.identityToken === "string" || data.identityChecked === true) {
+            const token = typeof data.identityToken === "string" ? data.identityToken : "";
+            const checked = data.identityChecked === true;
+            void applyIdentityUpdate(token, checked);
+          }
+          break;
         default: break;
       }
     };
-  }, [startPtt, stopPtt, cancelPtt, resolveConfirmation, handleUndoNotice, dismissNotice, stopSpeaking]);
+  }, [startPtt, stopPtt, cancelPtt, resolveConfirmation, handleUndoNotice, dismissNotice, stopSpeaking, applyIdentityUpdate]);
 
   const clearFabHold = () => {
     if (fabHoldTimerRef.current !== null) {

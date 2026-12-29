@@ -19,6 +19,7 @@ import { raiseAlert, notifyTenant } from "@/lib/alerts";
 import { logger } from "@/lib/logger";
 import { randomBytes } from "crypto";
 import { detectAvatarPlayIntent } from "@/lib/avatar-intent";
+import { getVisitorIdentity } from "@/lib/widget-identity";
 
 const MAX_HISTORY = 8;
 
@@ -78,6 +79,7 @@ export async function POST(req: Request) {
     const rawVisitorToken = typeof body.visitorToken === "string" ? body.visitorToken : "";
     const visitorPayload = rawVisitorToken ? verifyWidgetVisitorToken(rawVisitorToken) : null;
     const visitorId = visitorPayload && visitorPayload.tenantId === tenantId ? visitorPayload.visitorId : null;
+    const verifiedCustomer = await getVisitorIdentity(tenantId, visitorId).catch(() => null);
 
     const tenantLimit = await rateLimit(`chat-tenant:${tenantId}`, settings.limits.chatPerTenantPerMin, 60_000);
     if (!tenantLimit.ok) return tooManyRequests(tenantLimit.retryAfterSec);
@@ -390,7 +392,8 @@ export async function POST(req: Request) {
             tenantId,
             channel: "widget",
             status: "ai",
-            endUserName: "مهمان",
+            endUserName: verifiedCustomer?.name || "مهمان",
+            ...(verifiedCustomer?.phone ? { endUserPhone: verifiedCustomer.phone } : {}),
             trackToken: randomBytes(16).toString("hex"),
             ...(visitorId ? { visitorId } : {}),
             clientIp: ip,
@@ -468,7 +471,8 @@ export async function POST(req: Request) {
               tenantId,
               channel: "widget",
               status: "ai",
-              endUserName: "مهمان",
+              endUserName: verifiedCustomer?.name || "مهمان",
+              ...(verifiedCustomer?.phone ? { endUserPhone: verifiedCustomer.phone } : {}),
               trackToken: randomBytes(16).toString("hex"),
               ...(visitorId ? { visitorId } : {}),
               clientIp: ip,
@@ -582,6 +586,7 @@ export async function POST(req: Request) {
             conversationId: convo?.id,
             flowContext,
             pageContext: pageContextForAi,
+            verifiedCustomer,
           });
     } catch (e: any) {
       const code = e instanceof LLMError ? e.code : "AI_UNAVAILABLE";
@@ -619,7 +624,8 @@ export async function POST(req: Request) {
           tenantId,
           channel: "widget",
           status: "ai",
-          endUserName: "مهمان",
+          endUserName: verifiedCustomer?.name || "مهمان",
+          ...(verifiedCustomer?.phone ? { endUserPhone: verifiedCustomer.phone } : {}),
           trackToken: randomBytes(16).toString("hex"),
           ...(visitorId ? { visitorId } : {}),
           clientIp: ip,

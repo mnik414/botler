@@ -8,6 +8,12 @@ import { getEffectiveAssistantPolicy, resolveAssistantPolicy } from "@/lib/assis
 import { signWidgetToken, signWidgetVisitorToken, verifyWidgetVisitorToken, newWidgetVisitorId, WIDGET_VISITOR_TTL_SEC } from "@/lib/crypto";
 import { getStartChatPayload } from "@/lib/chat-flows";
 import { WIDGET_VISITOR_COOKIE, readCookie, widgetVisitorCookie } from "@/lib/widget-cookie";
+import {
+  clearVisitorIdentity,
+  getVisitorIdentity,
+  linkVisitorIdentity,
+  verifyIdentityToken,
+} from "@/lib/widget-identity";
 
 async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY;
@@ -123,7 +129,36 @@ export async function POST(req: Request) {
     const existingVisitor = bodyVisitor && bodyVisitor.tenantId === tenantId
       ? bodyVisitor
       : cookieVisitor && cookieVisitor.tenantId === tenantId ? cookieVisitor : null;
-    const visitorId = existingVisitor ? existingVisitor.visitorId : newWidgetVisitorId();
+    let visitorId = existingVisitor ? existingVisitor.visitorId : newWidgetVisitorId();
+
+    const identityToken = typeof body.identityToken === "string" ? body.identityToken.trim() : "";
+    const identityChecked = body.identityChecked === true;
+    const identityConfig = await db.tenantIdentityConfig
+      .findUnique({ where: { tenantId } })
+      .catch(() => null);
+    let verifiedIdentity = null as Awaited<ReturnType<typeof verifyIdentityToken>>;
+    if (identityConfig?.enabled) {
+      if (identityToken) {
+        verifiedIdentity = await verifyIdentityToken(tenantId, identityToken);
+      }
+      if (verifiedIdentity) {
+        const existingIdentity = await getVisitorIdentity(tenantId, visitorId);
+        if (existingIdentity?.phone && existingIdentity.phone !== verifiedIdentity.phone) {
+          await clearVisitorIdentity(tenantId, visitorId);
+          visitorId = newWidgetVisitorId();
+        }
+        await linkVisitorIdentity(tenantId, visitorId, verifiedIdentity);
+      } else if (identityChecked && !identityToken) {
+        const existingIdentity = await getVisitorIdentity(tenantId, visitorId);
+        if (existingIdentity) {
+          await clearVisitorIdentity(tenantId, visitorId);
+          visitorId = newWidgetVisitorId();
+        }
+      }
+      if (!verifiedIdentity) {
+        verifiedIdentity = identityToken ? await getVisitorIdentity(tenantId, visitorId) : null;
+      }
+    }
     const visitorToken = signWidgetVisitorToken({
       v: 1,
       tenantId,
@@ -139,6 +174,7 @@ export async function POST(req: Request) {
       tenant: { id: tenant.id, slug: tenant.slug, name: tenant.name, accentColor: tenant.accentColor, logoUrl: tenant.logoUrl, language: tenant.language },
       agent: { name: tenant.agent?.name || "منشی هوشمند", greetingMessage: widgetSettings.greeting || tenant.agent?.greetingMessage || `سلام! من منشی ${tenant.name} هستم. چطور می‌توانم کمکتان کنم؟` },
       widgetSettings,
+      verifiedIdentity,
       assistantPolicy,
       serverStt,
       startFlow,
