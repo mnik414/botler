@@ -591,7 +591,12 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     const oldH = bounds.h;
     if (isFixed) {
       const rawW = window.innerWidth || doc.documentElement.clientWidth || 0;
-      const rawH = window.innerHeight || doc.documentElement.clientHeight || 0;
+      // Mobile browser chrome (URL/navigation bars) changes the visible
+      // viewport height; use visualViewport so the ground plane stays in sync
+      // even when window.innerHeight lags behind on some browsers.
+      const vv = (window as any).visualViewport;
+      const vvH = vv && typeof vv.height === "number" && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : 0;
+      const rawH = vvH || window.innerHeight || doc.documentElement.clientHeight || 0;
       bounds = { w: rawW, h: rawH };
     } else {
       const el = host as HTMLElement;
@@ -1533,6 +1538,27 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       if (perchPoint && deltaH) perchPoint = clampDock({ x: perchPoint.x, y: perchPoint.y + deltaH });
       releaseBottomAnchor();
     }
+    // If a hop/jump is heading for the old ground level, move its landing
+    // target to the new floor while keeping the current on-screen position
+    // continuous. Without this the mascot finishes the arc on the old floor
+    // and snaps to the new ground only when the hop ends.
+    if (hop && Math.abs(deltaH) > 0.01) {
+      const oldFloor = Math.max(bottomInset, old.h - size - bottomInset);
+      const newFloor = floor();
+      const floorDelta = newFloor - oldFloor;
+      if (Math.abs(floorDelta) > 0.01 && Math.abs(hop.y - oldFloor) <= 2) {
+        const p = clamp(hop.p, 0, 0.999);
+        const arc = 4 * hop.h * p * (1 - p);
+        const newTargetY = hop.y + floorDelta;
+        const newY0 = (pos.y + arc - newTargetY * p) / (1 - p);
+        if (Number.isFinite(newY0)) {
+          hop.y0 = newY0;
+          hop.y = newTargetY;
+        } else {
+          hop.y = newTargetY;
+        }
+      }
+    }
     syncSide();
     if (mode2 === "rest" && spot === "home") homeNow();
     else {
@@ -1569,7 +1595,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       if (vv && typeof vv.addEventListener === "function") {
         const onVisualResize = () => {
           if (destroyed) return;
-          if (bottomAnchor) syncPhysicalPos();
+          updateBounds(false);
         };
         vv.addEventListener("resize", onVisualResize);
         cleanupFns.push(() => vv.removeEventListener("resize", onVisualResize));
