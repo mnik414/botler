@@ -27,6 +27,7 @@ import {
   sanitizeStepResults,
   parseAssistantReplyPlan,
   htmlIsSafe,
+  messageLooksLikePageAction,
 } from "../src/lib/assistant-protocol";
 import { resolveAssistantPolicy } from "../src/lib/assistant-policy";
 import { buildSpeechSessionTranscript, collapseRepeatedSpeech, isSamsungAndroidBrowser, mergeSpeechBoundary, toSpeechText, normalizeSpeechLang } from "../src/lib/speech-transcript";
@@ -314,6 +315,7 @@ test("assistant policy: every layer (platform, plan, tenant, voice quota) can on
     assistant: {
       actionsEnabled: true,
       allowHtmlEdits: true,
+      visibleOnly: true,
       maxActionsPerTurn: 8,
       maxStepsPerAction: 20,
       timeoutMs: 9000,
@@ -323,14 +325,19 @@ test("assistant policy: every layer (platform, plan, tenant, voice quota) can on
       sttModel: "",
     },
   };
-  const tenant = { assistantActionsEnabled: true, assistantAllowHtmlEdits: true, assistantVoiceEnabled: true, assistantReadAloudEnabled: true };
+  const tenant = { assistantActionsEnabled: true, assistantAllowHtmlEdits: true, assistantVisibleOnly: false, assistantVoiceEnabled: true, assistantReadAloudEnabled: true };
   const on = resolveAssistantPolicy({ platform, planFlags: { pageActions: true }, voiceMinutesLimit: 120, widgetSettings: tenant });
   assert.equal(on.actionsEnabled, true);
   assert.equal(on.allowHtmlEdits, true);
   assert.equal(on.voiceInputEnabled, true);
   assert.equal(on.voiceReadAloudEnabled, true);
+  assert.equal(on.visibleOnly, true, "platform visibleOnly enforces over tenant");
   assert.equal(on.maxActionsPerTurn, 8);
   assert.equal(on.maxStepsPerAction, 20);
+  // Tenant can also opt into visible-only when platform leaves it disabled.
+  const platformVisibleOff = { assistant: { ...platform.assistant, visibleOnly: false } };
+  assert.equal(resolveAssistantPolicy({ platform: platformVisibleOff, planFlags: { pageActions: true }, voiceMinutesLimit: 120, widgetSettings: tenant }).visibleOnly, false);
+  assert.equal(resolveAssistantPolicy({ platform: platformVisibleOff, planFlags: { pageActions: true }, voiceMinutesLimit: 120, widgetSettings: { ...tenant, assistantVisibleOnly: true } }).visibleOnly, true);
   // Platform master switches off: all off regardless of plan/tenant.
   const platformOff = { assistant: { ...platform.assistant, actionsEnabled: false, allowHtmlEdits: false } };
   const off = resolveAssistantPolicy({ platform: platformOff, planFlags: { pageActions: true }, voiceMinutesLimit: 120, widgetSettings: tenant });
@@ -358,6 +365,31 @@ test("assistant policy: every layer (platform, plan, tenant, voice quota) can on
   assert.equal(clamped.maxSnapshotChars, 30000);
   assert.equal(clamped.maxTextChars, 1000);
   assert.equal(DEFAULT_ASSISTANT_POLICY.actionsEnabled, false);
+  assert.equal(DEFAULT_ASSISTANT_POLICY.visibleOnly, true);
+});
+
+test("page action intent detection covers Persian action requests without flagging normal questions", () => {
+  for (const msg of [
+    "صفحه را پایین بکش",
+    "تب مشخصات را باز کن",
+    "سفارش را ثبت کن",
+    "عنوان را قرمز کن",
+    "کد تزریق کن",
+    "پنل را باز کن",
+    "بنر را عوض کن",
+    "برو پایین و نام را علی بگذار",
+    "click the button",
+  ]) {
+    assert.equal(messageLooksLikePageAction(msg), true, `should detect action: ${msg}`);
+  }
+  for (const msg of [
+    "کدام رژیم فرشته کتو برای من مناسب است؟ لطفاً تفاوت برنامه‌ها را توضیح بده.",
+    "ساعات کاری شما چطور است؟",
+    "قیمت این محصول چنده؟",
+    "سلام خوبی؟",
+  ]) {
+    assert.equal(messageLooksLikePageAction(msg), false, `should stay informational: ${msg}`);
+  }
 });
 
 test("declarative action plan validation enforces allow-list, HTML safety and policy gates", () => {
@@ -425,9 +457,17 @@ test("assistant reply parsing: fenced JSON, plain fallback, dropped invalid acti
     scrollables: Array.from({ length: 20 }, (_, i) => `s${i}`), truncated: false,
   }, 5000);
   assert.ok(snap);
-  assert.equal(snap!.controls.length, 70);
-  assert.equal(snap!.scrollables.length, 8);
+  assert.equal(snap!.controls.length, 30);
+  assert.equal(snap!.scrollables.length, 5);
   assert.equal(snap!.viewport.scrollY, 20);
+  const visibleSnap = sanitizeDomSnapshot({
+    title: "T", url: "https://x.test", viewport: { width: 800, height: 600, scrollX: 0, scrollY: 0, pageHeight: 2000 },
+    visibleHtml: "<main>سلام</main>", text: "متن", controls: ["<button>دیدنی</button>", "<button>پنهان</button> [offscreen]"],
+    scrollables: ["<div>s</div>"], truncated: false,
+  }, 5000, { visibleOnly: true });
+  assert.ok(visibleSnap);
+  assert.equal(visibleSnap!.controls.length, 1, "visibleOnly strips offscreen controls");
+  assert.equal(visibleSnap!.controls[0], "<button>دیدنی</button>");
   assert.equal(sanitizeDomSnapshot({ controls: [], visibleHtml: "", text: "" }), null);
   assert.equal(sanitizeStepResults([{ summary: "a", ok: true, output: "x".repeat(999) }], 1)[0].output!.length, 500);
 });
@@ -463,7 +503,7 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
   for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "launcherSize", "--b-scale", "smartPlacementEnabled", "b-place-wait", "corner-top", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch"]) {
     assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
   }
-  assert.ok(!loader.includes("point:"), "smart placement must only allow the four corners");
+  assert.ok(!/\bpoint\s*:/.test(loader), "smart placement must only allow the four corners");
   assert.ok(!/new Function|eval\s*\(/.test(loader), "loader must not use eval/new Function (host CSP safe)");
   const snippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t" });
   assert.ok(snippet.includes(WIDGET_FILE));

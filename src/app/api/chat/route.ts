@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { runReceptionist, detectBooking, normalizePhone } from "@/lib/ai-engine";
 import { runPageAssistant } from "@/lib/page-assistant";
 import { assistantPolicyActive, resolveAssistantPolicy } from "@/lib/assistant-policy";
-import { sanitizeDomSnapshot, sanitizeStepResults, type AssistantPolicy } from "@/lib/assistant-protocol";
+import { messageLooksLikePageAction, sanitizeDomSnapshot, sanitizeStepResults, type AssistantPolicy } from "@/lib/assistant-protocol";
 import { getFaqAnswer, resolveFlowOption } from "@/lib/chat-flows";
 import { parseChatActions, parseFlowState } from "@/lib/flow-definition";
 import { checkQuota, reserveMessages, reserveConversations, releaseMessages, releaseConversations, recordUsage } from "@/lib/quota";
@@ -109,14 +109,22 @@ export async function POST(req: Request) {
       voiceMinutesLimit: typeof entitlements?.voiceMinutes === "number" ? entitlements.voiceMinutes : -1,
       widgetSettings,
     });
-    const wantsAssistant = !!rawAssistant && assistantPolicyActive(assistantPolicy);
-    if (isContinuation && !wantsAssistant) {
+    const assistantRequested = !!rawAssistant && assistantPolicyActive(assistantPolicy);
+    const assistantContinuationAllowed = assistantRequested && assistantPolicy.actionsEnabled;
+    if (isContinuation && !assistantContinuationAllowed) {
       return NextResponse.json({ error: "دستیار صفحه برای این کسب‌وکار فعال نیست یا ادامه اقدام مجاز نیست.", code: "ASSISTANT_DISABLED" }, { status: 403 });
     }
-    const assistantContinuation = wantsAssistant && isContinuation;
-    const assistantVoiceMode = wantsAssistant && rawAssistant?.voiceMode === true;
-    const assistantSnapshot = wantsAssistant && rawAssistant?.snapshot
-      ? sanitizeDomSnapshot(rawAssistant.snapshot, assistantPolicy.maxSnapshotChars)
+    // Heavy DOM snapshot + page-assistant prompt are only used when the user
+    // actually asks for a page action (or continues an action plan). Plain
+    // informational questions use the lightweight receptionist + page text.
+    const pageActionMode = assistantContinuationAllowed && (isContinuation || messageLooksLikePageAction(message));
+    const assistantContinuation = pageActionMode && isContinuation;
+    const assistantVoiceMode = assistantRequested && rawAssistant?.voiceMode === true;
+    const assistantSnapshot = pageActionMode && rawAssistant?.snapshot
+      ? sanitizeDomSnapshot(rawAssistant.snapshot, assistantPolicy.maxSnapshotChars, {
+          maxTextChars: assistantPolicy.maxTextChars,
+          visibleOnly: assistantPolicy.visibleOnly,
+        })
       : null;
     const previousSteps = assistantContinuation
       ? sanitizeStepResults(rawContinuation?.previousSteps, assistantPolicy.maxActionsPerTurn)
@@ -556,7 +564,7 @@ export async function POST(req: Request) {
       : undefined;
     let result: any;
     try {
-      result = wantsAssistant
+      result = pageActionMode
         ? await runPageAssistant({
             tenantId,
             agent: agentInput,
@@ -638,10 +646,10 @@ export async function POST(req: Request) {
         data: { conversationId: convo!.id, role: "user", content: message.slice(0, settings.limits.maxMessageLen), clientKey, clientIp: ip },
       });
     }
-    const assistantAction = wantsAssistant && result.action ? result.action : null;
+    const assistantAction = pageActionMode && result.action ? result.action : null;
     const isActionTurn = !!assistantAction;
-    const finalSummary = wantsAssistant && typeof result.summary === "string" ? result.summary : "";
-    const replyLanguage = wantsAssistant && typeof result.replyLanguage === "string" ? result.replyLanguage : "";
+    const finalSummary = pageActionMode && typeof result.summary === "string" ? result.summary : "";
+    const replyLanguage = pageActionMode && typeof result.replyLanguage === "string" ? result.replyLanguage : "";
     let finalReply = result.reply;
     if (!isActionTurn) {
       const content = String(result.reply || "").trim() || finalSummary || "انجام شد.";
@@ -771,7 +779,7 @@ export async function POST(req: Request) {
       trackToken: convo!.trackToken,
       reply: finalReply,
       handoff: result.handoff,
-      ...(wantsAssistant
+      ...(assistantRequested
         ? {
             summary: finalSummary,
             replyLanguage,

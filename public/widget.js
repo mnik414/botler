@@ -1,7 +1,7 @@
-/*! Botler Widget Loader v3.1.3 — styles + animated mascot launcher + perch + four-corner smart placement + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.1.4 — styles + animated mascot launcher + perch + four-corner smart placement + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.1.3";
+  var VERSION = "3.1.4";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
@@ -1483,8 +1483,9 @@
     if (!d.body) return null;
     var vw = w.innerWidth || d.documentElement.clientWidth || 0;
     var vh = w.innerHeight || d.documentElement.clientHeight || 0;
-    var maxHtml = Math.max(4000, Math.min(20000, (opts && opts.maxHtmlChars) || 18000));
-    var maxText = Math.max(1000, Math.min(12000, (opts && opts.maxTextChars) || 6000));
+    var maxHtml = Math.max(4000, Math.min(20000, (opts && opts.maxHtmlChars) || 8000));
+    var maxText = Math.max(1000, Math.min(12000, (opts && opts.maxTextChars) || 3000));
+    var visibleOnly = !(opts && opts.visibleOnly === false);
     var parts = [], used = 0, stopped = false, truncated = false, visited = 0;
     function append(html) {
       if (!html) return true;
@@ -1551,14 +1552,16 @@
       if (html && !append(html)) break;
       if (stopped) break;
     }
-    // Controls (visible + offscreen) and scrollables.
+    // Controls and scrollables. In strict visible-only mode anything outside
+    // the current viewport is never captured or sent.
     var controls = [];
     var ctrls = d.querySelectorAll(CONTROL_SELECTOR);
-    for (var ci = 0; ci < ctrls.length && controls.length < 70; ci++) {
+    for (var ci = 0; ci < ctrls.length && controls.length < 30; ci++) {
       var c = ctrls[ci];
       if (isExcludedEl(c) || isSensitiveInput(c) || styleHidden(c)) continue;
       var cr = c.getBoundingClientRect();
       if (cr.width <= 0 || cr.height <= 0) continue;
+      if (visibleOnly && !intersects(cr, vw, vh)) continue;
       var ctag = c.tagName.toLowerCase();
       if (ctag === "input") {
         var ctype = String(c.type || "").toLowerCase();
@@ -1576,19 +1579,20 @@
       } else {
         var cattrs2 = buildAttrs(c, ctag, false);
         var ctext = normalizeText(c.innerText || c.textContent || "");
-        var off = intersects(cr, vw, vh) ? "" : " [offscreen]";
+        var off = (!visibleOnly && !intersects(cr, vw, vh)) ? " [offscreen]" : "";
         controls.push("<" + ctag + (cattrs2 ? " " + cattrs2 : "") + ">" + escapeHtml(truncateText(ctext, 140)) + "</" + ctag + ">" + off);
       }
     }
     var scrollables = [];
     var all = d.body.querySelectorAll("*");
-    for (var si = 0; si < all.length && scrollables.length < 8; si++) {
+    for (var si = 0; si < all.length && scrollables.length < 5; si++) {
       var s = all[si];
       if (isExcludedEl(s) || styleHidden(s)) continue;
       var stag = s.tagName.toLowerCase();
       if (stag === "input" || stag === "textarea" || stag === "select" || stag === "option" || stag === "html" || stag === "body") continue;
       var sr = s.getBoundingClientRect();
       if (sr.width <= 0 || sr.height <= 0) continue;
+      if (visibleOnly && !intersects(sr, vw, vh)) continue;
       var scs = w.getComputedStyle(s);
       var sy = s.scrollHeight > s.clientHeight + 4 && /(auto|scroll|overlay)/.test(scs.overflowY);
       var sx = s.scrollWidth > s.clientWidth + 4 && /(auto|scroll|overlay)/.test(scs.overflowX);
@@ -2103,11 +2107,12 @@
           allowHtmlEdits: p.allowHtmlEdits === true,
           voiceInputEnabled: p.voiceInputEnabled === true,
           voiceReadAloudEnabled: p.voiceReadAloudEnabled === true,
+          visibleOnly: p.visibleOnly !== false,
           maxActionsPerTurn: Math.max(1, Math.min(10, Number(p.maxActionsPerTurn) || 4)),
           maxStepsPerAction: Math.max(1, Math.min(30, Number(p.maxStepsPerAction) || 12)),
           timeoutMs: Math.max(1000, Math.min(30000, Number(p.timeoutMs) || 6000)),
-          maxSnapshotChars: Math.max(4000, Math.min(20000, Number(p.maxSnapshotChars) || 18000)),
-          maxTextChars: Math.max(1000, Math.min(12000, Number(p.maxTextChars) || 6000))
+          maxSnapshotChars: Math.max(4000, Math.min(20000, Number(p.maxSnapshotChars) || 8000)),
+          maxTextChars: Math.max(1000, Math.min(12000, Number(p.maxTextChars) || 3000))
         };
         state.voiceAllowed = state.policy.voiceInputEnabled;
         if (state.pendingPtt === "start" && state.policy.voiceInputEnabled === false) {
@@ -2136,7 +2141,7 @@
       var snapshot = null;
       if (state.policy && state.policy.actionsEnabled === true) {
         try {
-          snapshot = captureDomSnapshot({ maxHtmlChars: state.policy.maxSnapshotChars, maxTextChars: state.policy.maxTextChars });
+          snapshot = captureDomSnapshot({ maxHtmlChars: state.policy.maxSnapshotChars, maxTextChars: state.policy.maxTextChars, visibleOnly: state.policy.visibleOnly !== false });
         } catch (e) { snapshot = null; }
       }
       sendToIframe({ type: "assistant:snapshot", requestId: sid, snapshot: snapshot });

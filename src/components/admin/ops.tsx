@@ -215,13 +215,20 @@ export function AdminSettings() {
             </span>
             <Switch checked={!!form.assistant?.allowHtmlEdits} onCheckedChange={(v) => set("assistant", { ...(form.assistant || {}), allowHtmlEdits: v })} aria-label="اجازه ویرایش HTML" />
           </label>
+          <label className="flex items-start justify-between gap-3 rounded-lg border p-3 text-xs">
+            <span>
+              <span className="font-medium block">فقط بخش قابل مشاهده صفحه (Viewport Only)</span>
+              <span className="text-muted-foreground leading-5">سقف سراسری: فقط المان‌ها و متن‌های داخل محدوده دید کاربر ارسال می‌شوند؛ المان‌های خارج از دید حذف می‌شوند.</span>
+            </span>
+            <Switch checked={form.assistant?.visibleOnly !== false} onCheckedChange={(v) => set("assistant", { ...(form.assistant || {}), visibleOnly: v })} aria-label="فقط بخش قابل مشاهده صفحه" />
+          </label>
         </div>
         <div className="grid sm:grid-cols-3 gap-3">
           <div className="space-y-1.5"><Label htmlFor="assistant-max-actions">حداکثر اقدام در هر پیام (۱ تا ۱۰)</Label><Input id="assistant-max-actions" dir="ltr" type="number" min={1} max={10} value={form.assistant?.maxActionsPerTurn ?? 4} onChange={(e) => set("assistant", { ...(form.assistant || {}), maxActionsPerTurn: Number(e.target.value) })} /></div>
           <div className="space-y-1.5"><Label htmlFor="assistant-max-steps">حداکثر گام هر اقدام (۱ تا ۳۰)</Label><Input id="assistant-max-steps" dir="ltr" type="number" min={1} max={30} value={form.assistant?.maxStepsPerAction ?? 12} onChange={(e) => set("assistant", { ...(form.assistant || {}), maxStepsPerAction: Number(e.target.value) })} /></div>
           <div className="space-y-1.5"><Label htmlFor="assistant-timeout">مهلت اجرای اقدام (میلی‌ثانیه)</Label><Input id="assistant-timeout" dir="ltr" type="number" min={1000} max={30000} value={form.assistant?.timeoutMs ?? 6000} onChange={(e) => set("assistant", { ...(form.assistant || {}), timeoutMs: Number(e.target.value) })} /></div>
-          <div className="space-y-1.5"><Label htmlFor="assistant-max-snapshot">حداکثر کاراکتر HTML صفحه</Label><Input id="assistant-max-snapshot" dir="ltr" type="number" min={4000} max={30000} value={form.assistant?.maxSnapshotChars ?? 18000} onChange={(e) => set("assistant", { ...(form.assistant || {}), maxSnapshotChars: Number(e.target.value) })} /></div>
-          <div className="space-y-1.5"><Label htmlFor="assistant-max-text">حداکثر کاراکتر متن صفحه</Label><Input id="assistant-max-text" dir="ltr" type="number" min={1000} max={12000} value={form.assistant?.maxTextChars ?? 6000} onChange={(e) => set("assistant", { ...(form.assistant || {}), maxTextChars: Number(e.target.value) })} /></div>
+          <div className="space-y-1.5"><Label htmlFor="assistant-max-snapshot">حداکثر کاراکتر HTML صفحه</Label><Input id="assistant-max-snapshot" dir="ltr" type="number" min={4000} max={30000} value={form.assistant?.maxSnapshotChars ?? 8000} onChange={(e) => set("assistant", { ...(form.assistant || {}), maxSnapshotChars: Number(e.target.value) })} /></div>
+          <div className="space-y-1.5"><Label htmlFor="assistant-max-text">حداکثر کاراکتر متن صفحه</Label><Input id="assistant-max-text" dir="ltr" type="number" min={1000} max={12000} value={form.assistant?.maxTextChars ?? 3000} onChange={(e) => set("assistant", { ...(form.assistant || {}), maxTextChars: Number(e.target.value) })} /></div>
           <div className="space-y-1.5"><Label htmlFor="assistant-stt-provider">ارائه‌دهنده تبدیل گفتار به متن (اختیاری، OpenAI-compatible)</Label>
             <Select value={form.assistant?.sttProviderId || "__none__"} onValueChange={(v) => set("assistant", { ...(form.assistant || {}), sttProviderId: v === "__none__" ? "" : v })}>
               <SelectTrigger id="assistant-stt-provider" aria-label="ارائه‌دهنده تبدیل گفتار به متن"><SelectValue /></SelectTrigger>

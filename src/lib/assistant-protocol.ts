@@ -9,6 +9,8 @@ export interface AssistantPolicy {
   allowHtmlEdits: boolean;
   voiceInputEnabled: boolean;
   voiceReadAloudEnabled: boolean;
+  /** Strictly capture only elements/text currently visible in the viewport. */
+  visibleOnly: boolean;
   maxActionsPerTurn: number;
   maxStepsPerAction: number;
   timeoutMs: number;
@@ -26,12 +28,12 @@ export const ASSISTANT_LIMITS = {
   defaultTimeoutMs: 6000,
   minSnapshotChars: 4000,
   maxSnapshotChars: 30000,
-  defaultSnapshotChars: 18000,
+  defaultSnapshotChars: 8000,
   minTextChars: 1000,
   maxTextChars: 12000,
-  defaultTextChars: 6000,
-  maxControls: 70,
-  maxScrollables: 8,
+  defaultTextChars: 3000,
+  maxControls: 30,
+  maxScrollables: 5,
   maxSelectorChars: 300,
   maxStepValueChars: 4000,
   maxHtmlChars: 8000,
@@ -46,6 +48,7 @@ export const DEFAULT_ASSISTANT_POLICY: AssistantPolicy = {
   allowHtmlEdits: false,
   voiceInputEnabled: false,
   voiceReadAloudEnabled: false,
+  visibleOnly: true,
   maxActionsPerTurn: ASSISTANT_LIMITS.defaultMaxActionsPerTurn,
   maxStepsPerAction: ASSISTANT_LIMITS.defaultMaxStepsPerAction,
   timeoutMs: ASSISTANT_LIMITS.defaultTimeoutMs,
@@ -66,6 +69,7 @@ export function normalizeAssistantPolicy(input?: Partial<AssistantPolicy> | null
     allowHtmlEdits: p.allowHtmlEdits === true,
     voiceInputEnabled: p.voiceInputEnabled === true,
     voiceReadAloudEnabled: p.voiceReadAloudEnabled === true,
+    visibleOnly: p.visibleOnly !== false,
     maxActionsPerTurn: clampInt(p.maxActionsPerTurn, 1, ASSISTANT_LIMITS.maxActionsPerTurn, ASSISTANT_LIMITS.defaultMaxActionsPerTurn),
     maxStepsPerAction: clampInt(p.maxStepsPerAction, 1, ASSISTANT_LIMITS.maxStepsPerAction, ASSISTANT_LIMITS.defaultMaxStepsPerAction),
     timeoutMs: clampInt(p.timeoutMs, ASSISTANT_LIMITS.minTimeoutMs, ASSISTANT_LIMITS.maxTimeoutMs, ASSISTANT_LIMITS.defaultTimeoutMs),
@@ -387,14 +391,22 @@ export function validateActionPlan(
   return { ok: true, plan };
 }
 
-export function sanitizeDomSnapshot(raw: unknown, maxHtmlChars: number = ASSISTANT_LIMITS.defaultSnapshotChars): AssistantDomSnapshot | null {
+export function sanitizeDomSnapshot(
+  raw: unknown,
+  maxHtmlChars: number = ASSISTANT_LIMITS.defaultSnapshotChars,
+  opts: { maxTextChars?: number; visibleOnly?: boolean } = {},
+): AssistantDomSnapshot | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const viewportRaw = r.viewport && typeof r.viewport === "object" && !Array.isArray(r.viewport) ? (r.viewport as Record<string, unknown>) : {};
+  const visibleOnly = opts.visibleOnly === true;
+  const maxTextCap = clampInt(opts.maxTextChars, ASSISTANT_LIMITS.minTextChars, ASSISTANT_LIMITS.maxTextChars, ASSISTANT_LIMITS.defaultTextChars);
   const visibleHtml = safeText(r.visibleHtml, 20000);
-  const controls = cleanStringList(r.controls, ASSISTANT_LIMITS.maxControls, 400);
-  const scrollables = cleanStringList(r.scrollables, ASSISTANT_LIMITS.maxScrollables, 400);
-  const text = safeText(r.text, 12000);
+  let controls = cleanStringList(r.controls, ASSISTANT_LIMITS.maxControls, 240);
+  if (visibleOnly) controls = controls.filter((c) => !/\[offscreen\]/i.test(c));
+  let scrollables = cleanStringList(r.scrollables, ASSISTANT_LIMITS.maxScrollables, 240);
+  if (visibleOnly) scrollables = scrollables.filter((s) => !/\[offscreen\]/i.test(s));
+  const text = safeText(r.text, maxTextCap);
   if (!visibleHtml && controls.length === 0 && !text) return null;
   const htmlCap = clampInt(maxHtmlChars, 4000, 20000, ASSISTANT_LIMITS.defaultSnapshotChars);
   return {
@@ -446,9 +458,12 @@ export function sanitizeStepResults(raw: unknown, maxSteps: number = ASSISTANT_L
 }
 
 export function messageLooksLikePageAction(message: string): boolean {
-  const t = String(message || "").toLowerCase();
-  if (!t.trim()) return false;
-  return /(?:^|\s)(?:click|scroll|fill|type|select|choose|check|uncheck|open|close|toggle|remove|delete|hide|show|change|edit|set|replace|add|insert|inject|create|highlight|move|go to|switch|focus|clear|reset)(?:\s|$)/i.test(t);
+  const t = String(message || "").toLowerCase().trim();
+  if (!t) return false;
+  const english = /(?:^|\s)(?:click|scroll|fill|type|select|choose|check|uncheck|open|close|toggle|remove|delete|hide|show|change|edit|set|replace|add|insert|inject|create|highlight|move|go to|switch|focus|clear|reset)(?:\s|$)/i.test(t);
+  if (english) return true;
+  // Persian page-action verbs / phrases (click, scroll, fill, open, toggle, edit, remove, etc.)
+  return /(کلیک|اسکرول|پایین برو|بالا برو|برو پایین|برو بالا|پایین بکش|بالا بکش|پر کن|پرکن|تایپ کن|بنویس|وارد کن|انتخاب کن|تیک بزن|علامت بزن|باز کن|ببند|بسته کن|پنهان کن|مخفی کن|حذف کن|پاک کن|تغییر بده|عوض کن|تبدیل کن|اضافه کن|درج کن|تزریق کن|بذار|بگذار|قرار بده|برو به|فوکوس|ریست کن|پاکسازی|قرمز کن|آبی کن|سبز کن|زرد کن|رنگ کن|ویرایش کن|اصلاح کن|ثبت کن|ثبت نهایی|انجام بده|تایید کن|تأیید کن|لغو کن|بزن|بکش|html|اچ تی ام ال)/i.test(t);
 }
 
 // Extract and validate the structured assistant reply. Robust to providers

@@ -12,7 +12,7 @@ export interface AssistantPolicyInputs {
   voiceMinutesLimit?: number | null;
   widgetSettings: Pick<
     WidgetSettings,
-    "assistantActionsEnabled" | "assistantAllowHtmlEdits" | "assistantVoiceEnabled" | "assistantReadAloudEnabled"
+    "assistantActionsEnabled" | "assistantAllowHtmlEdits" | "assistantVisibleOnly" | "assistantVoiceEnabled" | "assistantReadAloudEnabled"
   >;
 }
 
@@ -26,11 +26,14 @@ export function resolveAssistantPolicy(inputs: AssistantPolicyInputs): Assistant
   const planAllowsVoice = voiceLimit !== 0; // -1 unlimited, >0 quota, 0 disabled
   const voiceInputEnabled = planAllowsVoice && widgetSettings.assistantVoiceEnabled === true;
   const voiceReadAloudEnabled = voiceInputEnabled && widgetSettings.assistantReadAloudEnabled !== false;
+  // Every layer can only tighten: the platform cap OR tenant opt-in enforces it.
+  const visibleOnly = cfg.visibleOnly !== false || widgetSettings.assistantVisibleOnly === true;
   return normalizeAssistantPolicy({
     actionsEnabled,
     allowHtmlEdits,
     voiceInputEnabled,
     voiceReadAloudEnabled,
+    visibleOnly,
     maxActionsPerTurn: cfg.maxActionsPerTurn,
     maxStepsPerAction: cfg.maxStepsPerAction,
     timeoutMs: cfg.timeoutMs,
@@ -47,7 +50,7 @@ export async function getEffectiveAssistantPolicy(
   tenantId: string,
   widgetSettings: Pick<
     WidgetSettings,
-    "assistantActionsEnabled" | "assistantAllowHtmlEdits" | "assistantVoiceEnabled" | "assistantReadAloudEnabled"
+    "assistantActionsEnabled" | "assistantAllowHtmlEdits" | "assistantVisibleOnly" | "assistantVoiceEnabled" | "assistantReadAloudEnabled"
   >,
   platformOverride?: PlatformSettings,
 ): Promise<AssistantPolicy> {

@@ -38,6 +38,8 @@ export interface WidgetSettings {
   // Page assistant (opt-in, plan-gated, and platform-capped).
   assistantActionsEnabled: boolean;
   assistantAllowHtmlEdits: boolean;
+  // Strict privacy/size control: only capture elements visible in the current viewport.
+  assistantVisibleOnly: boolean;
   assistantVoiceEnabled: boolean;
   assistantReadAloudEnabled: boolean;
   assistantVoiceLang: string;
@@ -63,6 +65,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   pageContextEnabled: false,
   assistantActionsEnabled: false,
   assistantAllowHtmlEdits: false,
+  assistantVisibleOnly: true,
   assistantVoiceEnabled: false,
   assistantReadAloudEnabled: true,
   assistantVoiceLang: "",
@@ -113,6 +116,7 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
     if (typeof obj.pageContextEnabled === "boolean") out.pageContextEnabled = obj.pageContextEnabled;
     if (typeof obj.assistantActionsEnabled === "boolean") out.assistantActionsEnabled = obj.assistantActionsEnabled;
     if (typeof obj.assistantAllowHtmlEdits === "boolean") out.assistantAllowHtmlEdits = obj.assistantAllowHtmlEdits;
+    if (typeof obj.assistantVisibleOnly === "boolean") out.assistantVisibleOnly = obj.assistantVisibleOnly;
     if (typeof obj.assistantVoiceEnabled === "boolean") out.assistantVoiceEnabled = obj.assistantVoiceEnabled;
     if (typeof obj.assistantReadAloudEnabled === "boolean") out.assistantReadAloudEnabled = obj.assistantReadAloudEnabled;
     if (typeof obj.assistantVoiceLang === "string" && /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?$/.test(obj.assistantVoiceLang.trim())) {
@@ -146,6 +150,7 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
   if (typeof patch.pageContextEnabled === "boolean") next.pageContextEnabled = patch.pageContextEnabled;
   if (typeof patch.assistantActionsEnabled === "boolean") next.assistantActionsEnabled = patch.assistantActionsEnabled;
   if (typeof patch.assistantAllowHtmlEdits === "boolean") next.assistantAllowHtmlEdits = patch.assistantAllowHtmlEdits;
+  if (typeof patch.assistantVisibleOnly === "boolean") next.assistantVisibleOnly = patch.assistantVisibleOnly;
   if (typeof patch.assistantVoiceEnabled === "boolean") next.assistantVoiceEnabled = patch.assistantVoiceEnabled;
   if (typeof patch.assistantReadAloudEnabled === "boolean") next.assistantReadAloudEnabled = patch.assistantReadAloudEnabled;
   if (typeof patch.assistantVoiceLang === "string") {

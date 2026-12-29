@@ -220,10 +220,11 @@ function serializeVisibleHtml(maxChars: number): { html: string; truncated: bool
   return { html: parts.join(" ").trim(), truncated: state.truncated };
 }
 
-function describeControl(el: Element, width: number, height: number): string | null {
+function describeControl(el: Element, width: number, height: number, visibleOnly = true): string | null {
   if (isExcluded(el) || isSensitiveInput(el) || isHiddenByStyle(el)) return null;
   const rect = el.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return null;
+  if (visibleOnly && !intersectsViewport(rect, width, height)) return null;
   const tag = el.tagName.toLowerCase();
   if (tag === "input") {
     const input = el as HTMLInputElement;
@@ -246,11 +247,11 @@ function describeControl(el: Element, width: number, height: number): string | n
   const attrs = buildAttrs(el, tag, false);
   const text = normalize(el instanceof HTMLElement ? el.innerText || el.textContent || "" : el.textContent || "");
   const inViewport = intersectsViewport(rect, width, height);
-  const offscreen = inViewport ? "" : " [offscreen]";
+  const offscreen = !visibleOnly && !inViewport ? " [offscreen]" : "";
   return `<${tag}${attrs ? ` ${attrs}` : ""}>${escapeHtml(truncate(text, 140))}</${tag}>${offscreen}`;
 }
 
-function describeScrollables(): string[] {
+function describeScrollables(visibleOnly = true): string[] {
   const out: string[] = [];
   const all = Array.from(document.body.querySelectorAll("*"));
   for (const el of all) {
@@ -263,6 +264,7 @@ function describeScrollables(): string[] {
     if (style.display === "none" || style.visibility === "hidden") continue;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
+    if (visibleOnly && !intersectsViewport(rect, window.innerWidth, window.innerHeight)) continue;
     const scrollsY = el.scrollHeight > el.clientHeight + 4 && /(auto|scroll|overlay)/.test(style.overflowY);
     const scrollsX = el.scrollWidth > el.clientWidth + 4 && /(auto|scroll|overlay)/.test(style.overflowX);
     if (!scrollsY && !scrollsX) continue;
@@ -337,7 +339,7 @@ export function captureVisibleScreenText(maxChars = 6000): string {
   return lines.join("\n").trim();
 }
 
-export function captureDomSnapshot(opts: { maxHtmlChars?: number; maxTextChars?: number } = {}): AssistantDomSnapshot {
+export function captureDomSnapshot(opts: { maxHtmlChars?: number; maxTextChars?: number; visibleOnly?: boolean } = {}): AssistantDomSnapshot {
   if (typeof window === "undefined" || typeof document === "undefined" || !document.body) {
     return {
       title: "",
@@ -352,8 +354,9 @@ export function captureDomSnapshot(opts: { maxHtmlChars?: number; maxTextChars?:
   }
   const width = window.innerWidth;
   const height = window.innerHeight;
-  const maxHtml = Math.max(4000, Math.min(20000, opts.maxHtmlChars ?? 18000));
-  const maxText = Math.max(1000, Math.min(12000, opts.maxTextChars ?? 6000));
+  const visibleOnly = opts.visibleOnly !== false;
+  const maxHtml = Math.max(4000, Math.min(20000, opts.maxHtmlChars ?? 8000));
+  const maxText = Math.max(1000, Math.min(12000, opts.maxTextChars ?? 3000));
   const { html, truncated } = serializeVisibleHtml(maxHtml);
   const controls: string[] = [];
   const seen = new Set<Element>();
@@ -361,7 +364,7 @@ export function captureDomSnapshot(opts: { maxHtmlChars?: number; maxTextChars?:
     if (controls.length >= ASSISTANT_LIMITS.maxControls) break;
     if (seen.has(el)) continue;
     seen.add(el);
-    const desc = describeControl(el, width, height);
+    const desc = describeControl(el, width, height, visibleOnly);
     if (desc) controls.push(desc);
   }
   const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
@@ -383,7 +386,7 @@ export function captureDomSnapshot(opts: { maxHtmlChars?: number; maxTextChars?:
       scrollY: Math.round(scrollTop),
       pageHeight: Math.round(pageHeight),
     },
-    scrollables: describeScrollables(),
+    scrollables: describeScrollables(visibleOnly),
     visibleHtml: html.slice(0, maxHtml),
     controls,
     text: captureVisibleScreenText(maxText),

@@ -109,6 +109,7 @@ export async function PATCH(req: Request) {
       const cur = { ...before.assistant };
       if (typeof a.actionsEnabled === "boolean") cur.actionsEnabled = a.actionsEnabled;
       if (typeof a.allowHtmlEdits === "boolean") cur.allowHtmlEdits = a.allowHtmlEdits;
+      if (typeof a.visibleOnly === "boolean") cur.visibleOnly = a.visibleOnly;
       const bounds: Record<string, [number, number]> = {
         maxActionsPerTurn: [1, 10],
         maxStepsPerAction: [1, 30],

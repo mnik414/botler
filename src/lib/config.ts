@@ -5,6 +5,8 @@ import { DEFAULT_CURRENCY, DEFAULT_INVOICE_EXPIRY_HOURS, DEFAULT_RECEIPT_MAX_SIZ
 export interface AssistantPlatformSettings {
   actionsEnabled: boolean;
   allowHtmlEdits: boolean;
+  /** Global hard cap: DOM snapshots may only contain the visible viewport. */
+  visibleOnly: boolean;
   maxActionsPerTurn: number;
   maxStepsPerAction: number;
   timeoutMs: number;
@@ -67,11 +69,12 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
   assistant: {
     actionsEnabled: false,
     allowHtmlEdits: false,
+    visibleOnly: true,
     maxActionsPerTurn: 4,
     maxStepsPerAction: 12,
     timeoutMs: 6000,
-    maxSnapshotChars: 18000,
-    maxTextChars: 6000,
+    maxSnapshotChars: 8000,
+    maxTextChars: 3000,
     sttProviderId: "",
     sttModel: "",
   },
@@ -132,6 +135,7 @@ export function normalizeAssistantPlatformSettings(input: unknown): AssistantPla
   return {
     actionsEnabled: o.actionsEnabled === true,
     allowHtmlEdits: o.allowHtmlEdits === true,
+    visibleOnly: o.visibleOnly !== false,
     maxActionsPerTurn: clampInt(o.maxActionsPerTurn, 1, 10, DEFAULT_SETTINGS.assistant.maxActionsPerTurn),
     maxStepsPerAction: clampInt(o.maxStepsPerAction, 1, 30, DEFAULT_SETTINGS.assistant.maxStepsPerAction),
     timeoutMs: clampInt(o.timeoutMs, 1000, 30000, DEFAULT_SETTINGS.assistant.timeoutMs),

@@ -19,6 +19,7 @@ import { toFa } from "@/lib/format";
 import { toast } from "sonner";
 import {
   DEFAULT_ASSISTANT_POLICY,
+  messageLooksLikePageAction,
   normalizeAssistantPolicy,
   type AssistantActionPlan,
   type AssistantDomSnapshot,
@@ -982,7 +983,11 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       }
     }
     try {
-      return captureDomSnapshot({ maxHtmlChars: policy.maxSnapshotChars, maxTextChars: policy.maxTextChars });
+      return captureDomSnapshot({
+        maxHtmlChars: policy.maxSnapshotChars,
+        maxTextChars: policy.maxTextChars,
+        visibleOnly: policy.visibleOnly,
+      });
     } catch {
       return null;
     }
@@ -1369,7 +1374,11 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     const assistantActive = !disablePageContext && (activePolicy.actionsEnabled || activePolicy.voiceInputEnabled || activePolicy.voiceReadAloudEnabled);
     let assistantPayload: Record<string, unknown> | undefined;
     if (assistantActive) {
-      const snapshot = activePolicy.actionsEnabled ? await requestAssistantSnapshot() : null;
+      // Only capture the DOM snapshot when the user is actually asking for a
+      // page action; informational questions stay lightweight.
+      const snapshot = activePolicy.actionsEnabled && messageLooksLikePageAction(text)
+        ? await requestAssistantSnapshot()
+        : null;
       assistantPayload = { voiceMode, ...(snapshot ? { snapshot } : {}) };
     }
 

@@ -56,6 +56,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [pageContextEnabled, setPageContextEnabled] = React.useState(false);
   const [assistantActionsEnabled, setAssistantActionsEnabled] = React.useState(false);
   const [assistantAllowHtmlEdits, setAssistantAllowHtmlEdits] = React.useState(false);
+  const [assistantVisibleOnly, setAssistantVisibleOnly] = React.useState(true);
   const [assistantVoiceEnabled, setAssistantVoiceEnabled] = React.useState(false);
   const [assistantReadAloudEnabled, setAssistantReadAloudEnabled] = React.useState(true);
   const [assistantVoiceLang, setAssistantVoiceLang] = React.useState("");
@@ -86,6 +87,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setPageContextEnabled(!!tenant.widgetSettings?.pageContextEnabled);
     setAssistantActionsEnabled(!!tenant.widgetSettings?.assistantActionsEnabled);
     setAssistantAllowHtmlEdits(!!tenant.widgetSettings?.assistantAllowHtmlEdits);
+    setAssistantVisibleOnly(tenant.widgetSettings?.assistantVisibleOnly !== false);
     setAssistantVoiceEnabled(!!tenant.widgetSettings?.assistantVoiceEnabled);
     setAssistantReadAloudEnabled(tenant.widgetSettings?.assistantReadAloudEnabled !== false);
     setAssistantVoiceLang(tenant.widgetSettings?.assistantVoiceLang || "");
@@ -133,7 +135,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           allowedDomains: domainsText,
           widgetSettings: {
             position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, avatar, bubbleText, logoUrl, fontFamily, fontUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
-            assistantActionsEnabled, assistantAllowHtmlEdits, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
+            assistantActionsEnabled, assistantAllowHtmlEdits, assistantVisibleOnly, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
           },
           identity: {
             enabled: identityEnabled,
@@ -477,6 +479,15 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                 </div>
               </div>
               <Switch checked={assistantActionsEnabled} onCheckedChange={setAssistantActionsEnabled} aria-label="فعال‌سازی اقدامات صفحه" />
+            </div>
+            <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <div className="text-sm font-medium">فقط بخش قابل مشاهده صفحه (Viewport Only)</div>
+                <div className="text-[11px] text-muted-foreground leading-5 mt-1">
+                  وقتی فعال باشد، فقط المان‌ها و متن‌های داخل محدوده دید کاربر به دستیار فرستاده می‌شود؛ المان‌های خارج از دید، کنترل‌ها و اسکرول‌های آفلاین حذف می‌شوند. اگر مدیر پلتفرم این محدودیت را سراسری فعال کرده باشد، همیشه اعمال می‌شود.
+                </div>
+              </div>
+              <Switch checked={assistantVisibleOnly} onCheckedChange={setAssistantVisibleOnly} aria-label="فقط بخش قابل مشاهده صفحه" />
             </div>
             <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
               <div>
