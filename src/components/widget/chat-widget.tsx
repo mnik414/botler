@@ -164,6 +164,8 @@ interface WidgetSessionInfo {
     quickQuestions: string[]; greeting: string; accentColor: string; fontFamily?: string; fontUrl?: string; pageContextEnabled?: boolean;
     assistantActionsEnabled?: boolean; assistantAllowHtmlEdits?: boolean; assistantVoiceEnabled?: boolean;
     assistantReadAloudEnabled?: boolean; assistantVoiceLang?: string;
+    aiChatterEnabled?: boolean; aiChatterFunny?: boolean; aiChatterInformative?: boolean;
+    aiChatterPersonalize?: boolean; aiChatterCooldownSec?: number;
   };
   verifiedIdentity?: {
     phone?: string;
@@ -2092,9 +2094,33 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       language: session?.tenant?.language || "fa",
       interactions: inter,
       actions: Array.isArray(inter.actions) ? inter.actions : undefined,
+      chatterCooldownMs: Math.max(15000, Math.min(600000, Math.round((settings.aiChatterCooldownSec || 90) * 1000))),
     });
     directAvatarRef.current = ctrl;
     if (hfPhaseRef.current !== "idle") ctrl.setPhase(hfPhaseRef.current);
+    let chatterCancelled = false;
+    if (settings.aiChatterEnabled && settings.avatar.interactions.idleChatter && (settings.aiChatterFunny || settings.aiChatterInformative)) {
+      fetch("/api/widget/chatter", {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tenantId,
+          identityToken: identityRef.current.token || "",
+          identityChecked: identityRef.current.checked === true,
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: any) => {
+          if (chatterCancelled || !data || data.enabled !== true || !Array.isArray(data.lines)) return;
+          const lines = data.lines
+            .map((x: any) => (typeof x === "string" ? x : x && typeof x.text === "string" ? x.text : ""))
+            .filter(Boolean)
+            .slice(0, 24);
+          ctrl.setChatterLines(lines);
+        })
+        .catch(() => {});
+    }
     const onCue = (ev: Event) => {
       const cue = (ev as CustomEvent).detail as AvatarCue | undefined;
       if (!cue) return;
@@ -2104,11 +2130,12 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     };
     window.addEventListener("botler:avatar-cue", onCue);
     return () => {
+      chatterCancelled = true;
       window.removeEventListener("botler:avatar-cue", onCue);
       try { ctrl.destroy(); } catch {}
       if (directAvatarRef.current === ctrl) directAvatarRef.current = null;
     };
-  }, [inIframe, isMascotLauncher, settings?.avatar, session?.tenant?.language, mascotPx]);
+  }, [inIframe, isMascotLauncher, settings?.avatar, settings?.aiChatterEnabled, settings?.aiChatterCooldownSec, session?.tenant?.language, tenantId, mascotPx]);
 
   useEffect(() => {
     if (directAvatarRef.current) directAvatarRef.current.setPhase(hfPhase === "transcribing" ? "thinking" : hfPhase);

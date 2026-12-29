@@ -21,6 +21,7 @@ import { randomBytes } from "crypto";
 import { detectAvatarPlayIntent } from "@/lib/avatar-intent";
 import { getVisitorIdentity } from "@/lib/widget-identity";
 import { decidePageAction, resolveDecisionProvider } from "@/lib/decision-provider";
+import { detectOperatorHandoffRequest } from "@/lib/handoff-intent";
 
 const MAX_HISTORY = 8;
 
@@ -349,9 +350,13 @@ export async function POST(req: Request) {
     const leadsAllowed = planFlags.leadCapture !== false;
     const bookingsAllowed = planFlags.bookings !== false;
 
+    // Explicit "connect me to an operator" text takes the exact same path as
+    // the widget's operator-connection button (no AI call, immediate handoff).
+    const textHandoffRequest = !hasAction && !isCommit && !assistantContinuation && !rawToolResult && detectOperatorHandoffRequest(message);
+
     // Interactive actions (guided flow buttons / pinned FAQ buttons) answer
     // deterministically from owner-curated knowledge — no LLM call, no guessing.
-    if (hasAction) {
+    if (hasAction || textHandoffRequest) {
       const releaseReserved = async () => {
         if (reservedMsg) { await releaseMessages(tenantId, 1).catch(() => {}); reservedMsg = false; }
         if (reservedConv) { await releaseConversations(tenantId, 1).catch(() => {}); reservedConv = false; }
@@ -363,8 +368,10 @@ export async function POST(req: Request) {
       let actionHandoff = false;
       let actions: any[] = [];
       let nextFlowState: any = null;
-      if (actionKind === "handoff") {
-        userText = "درخواست اتصال به اپراتور";
+      if (actionKind === "handoff" || textHandoffRequest) {
+        userText = textHandoffRequest && actionKind !== "handoff"
+          ? message.trim().slice(0, settings.limits.maxMessageLen)
+          : "درخواست اتصال به اپراتور";
         if (humanHandoffAllowed) {
           replyText = "درخواست شما ثبت شد و گفتگو به اپراتور انسانی منتقل شد؛ پاسخ اپراتور همین‌جا نمایش داده می‌شود.";
           actionHandoff = true;
@@ -447,7 +454,17 @@ export async function POST(req: Request) {
           },
         });
         if (!keepHandoff) {
-          await notifyTenant(tenantId, "handoff", "گفتگوی جدید نیازمند اپراتور است", actionKind === "handoff" ? "کاربر از دکمه «اتصال به اپراتور» درخواست گفتگو با پشتیبانی داد." : "کاربر از دکمه‌های مسیر گفتگو درخواست اتصال به اپراتور داد.", "/?view=operator");
+          await notifyTenant(
+            tenantId,
+            "handoff",
+            "گفتگوی جدید نیازمند اپراتور است",
+            actionKind === "handoff"
+              ? "کاربر از دکمه «اتصال به اپراتور» درخواست گفتگو با پشتیبانی داد."
+              : textHandoffRequest
+                ? "کاربر در گفتگو درخواست اتصال به اپراتور داد."
+                : "کاربر از دکمه‌های مسیر گفتگو درخواست اتصال به اپراتور داد.",
+            "/?view=operator"
+          );
         }
       } else {
         await db.conversation.update({

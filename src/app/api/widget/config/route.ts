@@ -111,6 +111,16 @@ export async function POST(req: Request) {
       capabilities: {
         voiceInputEnabled: policy.voiceInputEnabled === true,
       },
+      aiChatter: {
+        enabled: settings.aiChatterEnabled
+          && settings.launcherStyle === "mascot"
+          && settings.avatar.interactions.idleChatter
+          && (settings.aiChatterFunny || settings.aiChatterInformative),
+        funny: settings.aiChatterFunny,
+        informative: settings.aiChatterInformative,
+        personalize: settings.aiChatterPersonalize,
+        cooldownSec: settings.aiChatterCooldownSec,
+      },
     }));
   } catch (e) {
     return withCors(handleRouteError(e, "widget/config"));

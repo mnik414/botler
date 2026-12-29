@@ -35,6 +35,9 @@ export async function register() {
     runWidgetCleanup();
     const widgetCleanupTimer = setInterval(runWidgetCleanup, 6 * 60 * 60_000);
     (widgetCleanupTimer as any).unref?.();
+    // S3 backup cron scheduler (checks every minute; runs only when enabled).
+    const { startBackupScheduler } = await import("@/lib/backup");
+    startBackupScheduler();
   } catch (e) {
     console.error("[instrumentation] background scheduler failed", e);
   }

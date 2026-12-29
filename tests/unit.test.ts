@@ -14,6 +14,7 @@ import { safeEqual } from "../src/lib/safe-equal";
 import { parsePagination } from "../src/lib/pagination";
 import { expandFinglish } from "../src/lib/text";
 import { detectSocialIntent, looksLikeOffTopic } from "../src/lib/ai-engine";
+import { detectOperatorHandoffRequest } from "../src/lib/handoff-intent";
 import { validateFlowDefinition, travelRoleTemplate, flowNodeActions } from "../src/lib/flow-definition";
 import { findPlanByKey, requiresPaidCheckout } from "../src/lib/plans";
 import { parsePageContext, pageContextIsRelevant, pageContextAllowedForTenant, PAGE_CONTEXT_MAX_TEXT } from "../src/lib/page-context";
@@ -34,6 +35,10 @@ import { resolveAssistantPolicy } from "../src/lib/assistant-policy";
 import { buildSpeechSessionTranscript, collapseRepeatedSpeech, isSamsungAndroidBrowser, mergeSpeechBoundary, toSpeechText, normalizeSpeechLang } from "../src/lib/speech-transcript";
 import { buildWidgetSnippet, WIDGET_FILE, WIDGET_CONTENT_HASH } from "../src/lib/widget-snippet";
 import { parseWidgetSettings, mergeWidgetSettings } from "../src/lib/tenant-settings";
+import { parseChatterAiReply, personalizeChatterLines, sanitizeChatterText } from "../src/lib/widget-chatter";
+import { isValidCron, cronMatches } from "../src/lib/backup";
+import { rfc3986Encode, buildSignedS3Request } from "../src/lib/s3-client";
+import { homePathForRole } from "../src/lib/auth-routes";
 import { cleanWidgetRoutePath, normalizeWidgetRouteRules, WIDGET_ROUTE_RULES_MAX } from "../src/lib/widget-route-rules";
 import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings, normalizeLauncherSize, launcherMascotPx, scaledLauncherPx } from "../src/lib/avatar/config";
 import { detectAvatarPlayIntent } from "../src/lib/avatar-intent";
@@ -185,6 +190,31 @@ test("social intents are recognized naturally (including Finglish) without swall
   assert.equal(detectSocialIntent("رزرو میز میخوام"), null);
   assert.equal(looksLikeOffTopic("پایتخت فرانسه کجاست؟"), true);
   assert.equal(looksLikeOffTopic("قیمت رزرو ون چقدر است؟"), false);
+});
+
+test("explicit operator handoff requests are detected but ordinary support questions are not", () => {
+  for (const msg of [
+    "منو به اپراتور وصل کن",
+    "لطفاً من را به یک اپراتور انسانی وصل کنید",
+    "میخوام با پشتیبان صحبت کنم",
+    "با آدم واقعی حرف بزنم",
+    "اتصال به اپراتور",
+    "اپراتور میخوام",
+    "connect me to operator",
+    "I want to talk to a human",
+    "transfer me to a live agent",
+  ]) {
+    assert.equal(detectOperatorHandoffRequest(msg), true, msg);
+  }
+  for (const msg of [
+    "شماره پشتیبانی چنده؟",
+    "انسان هستی؟",
+    "ساعت کاری فروشگاه چیه؟",
+    "میخوام میز رزرو کنم",
+    "where is your support page?",
+  ]) {
+    assert.equal(detectOperatorHandoffRequest(msg), false, msg);
+  }
 });
 
 test("plan selection helpers resolve by code/slug and decide direct checkout", () => {
@@ -527,6 +557,19 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(legacy.avatar.preset, "playful");
   assert.equal(legacy.avatar.shadow, true);
   assert.equal(legacy.avatar.interactions.actions.length, AVATAR_ACTION_IDS.length);
+  assert.equal(legacy.aiChatterEnabled, false);
+  assert.equal(legacy.aiChatterFunny, true);
+  assert.equal(legacy.aiChatterInformative, true);
+  assert.equal(legacy.aiChatterPersonalize, false);
+  assert.equal(legacy.aiChatterCooldownSec, 90);
+  assert.equal(parseWidgetSettings(JSON.stringify({ aiChatterCooldownSec: 5 })).aiChatterCooldownSec, 15);
+  assert.equal(parseWidgetSettings(JSON.stringify({ aiChatterCooldownSec: 9999 })).aiChatterCooldownSec, 600);
+  const chatterSet = mergeWidgetSettings("{}", { aiChatterEnabled: true, aiChatterFunny: false, aiChatterInformative: true, aiChatterPersonalize: true, aiChatterCooldownSec: 180 });
+  assert.equal(chatterSet.aiChatterEnabled, true);
+  assert.equal(chatterSet.aiChatterFunny, false);
+  assert.equal(chatterSet.aiChatterInformative, true);
+  assert.equal(chatterSet.aiChatterPersonalize, true);
+  assert.equal(chatterSet.aiChatterCooldownSec, 180);
   // Returned objects must not share mutable defaults.
   legacy.avatar.interactions.actions.push("dance");
   assert.equal(parseWidgetSettings("{}").avatar.interactions.actions.filter((a) => a === "dance").length, 1);
@@ -606,6 +649,88 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(getAvatarColors("pip", "custom", "#123456").body, "#123456");
   assert.equal(getAvatarColors("pip", "custom", "not-a-color").body, "#b7a4ff");
   assert.equal(normalizeAvatarSettings({ palette: "aqua", character: "mochi" }).palette, "cream", "unknown palette falls back to the character default");
+});
+
+test("AI chatter output is sanitized and personalized safely", () => {
+  const parsed = parseChatterAiReply("```json\n{\"lines\":[\"{{name}} جان، امروز چه رژیمی بهتر از لبخند؟\",\"<script>bad</script>\",\"https://evil.test\",\"{{name}} جان، امروز چه رژیمی بهتر از لبخند؟\",\" {{unknown}} \"]}\n```", "funny");
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0], "{{name}} جان، امروز چه رژیمی بهتر از لبخند؟");
+  assert.equal(sanitizeChatterText("- ۱. سلام   دنیا"), "سلام دنیا");
+  assert.equal(sanitizeChatterText("x".repeat(300)).length, 130);
+  assert.equal(sanitizeChatterText("دارم شمارو نگاه می‌کنم!"), "");
+  assert.equal(sanitizeChatterText("I see your cursor."), "");
+  assert.equal(sanitizeChatterText("می‌بینمت، می‌دونم کجایی!"), "");
+  assert.equal(sanitizeChatterText("با چاقو میام سراغت"), "");
+  assert.equal(sanitizeChatterText("سلام! امروز چه خبر؟"), "سلام! امروز چه خبر؟");
+
+  const lines = [
+    { text: "{{name}} جان، {{days}} روز از {{plan}} مونده!", kind: "funny" as const },
+    { text: "{{plan}} عالیه!", kind: "informative" as const },
+    { text: "امروز هوا آفتابیه!", kind: "funny" as const },
+    { text: "امروز {{name}} قهرمانه!", kind: "funny" as const },
+  ];
+  const personalized = personalizeChatterLines(lines, { name: "مریم کولیوند", activePlan: { programName: "پروتکل ۳۰ روزه", daysRemaining: 21 } }, { personalize: true });
+  assert.equal(personalized.length, 4);
+  assert.ok(personalized[0].text.includes("مریم"));
+  assert.ok(personalized.some((l) => l.text.includes("۲۱") || l.text.includes("21")));
+  assert.ok(personalized.some((l) => l.text.includes("پروتکل ۳۰ روزه")));
+  assert.ok(personalized.every((l) => !l.text.includes("{{")));
+
+  const noIdentity = personalizeChatterLines(lines, null, { personalize: true });
+  assert.deepEqual(noIdentity.map((l) => l.text), ["امروز هوا آفتابیه!"]);
+  const notPersonalized = personalizeChatterLines(lines, { name: "مریم", activePlan: { programName: "پروتکل", daysRemaining: 10 } }, { personalize: false });
+  assert.deepEqual(notPersonalized.map((l) => l.text), ["امروز هوا آفتابیه!"]);
+});
+
+test("backup cron expressions match UTC schedules safely", () => {
+  assert.equal(isValidCron("0 3 * * *"), true);
+  assert.equal(isValidCron("*/15 0-6 * * 1-5"), true);
+  assert.equal(isValidCron("61 3 * * *"), false);
+  assert.equal(isValidCron("0 3 * *"), false);
+  assert.equal(isValidCron("not a cron"), false);
+  const daily = new Date("2026-12-29T03:00:00Z");
+  assert.equal(cronMatches("0 3 * * *", daily), true);
+  assert.equal(cronMatches("0 3 * * *", new Date("2026-12-29T03:01:00Z")), false);
+  assert.equal(cronMatches("0 3 * * *", new Date("2026-12-29T04:00:00Z")), false);
+  assert.equal(cronMatches("0 3 * * 0", new Date("2026-12-27T03:00:00Z")), true);
+  assert.equal(cronMatches("0 3 * * 0", new Date("2026-12-28T03:00:00Z")), false);
+  assert.equal(cronMatches("0 3 1 * *", new Date("2026-12-01T03:00:00Z")), true);
+});
+
+test("S3 SigV4 signing builds canonical requests for path-style and virtual-hosted endpoints", () => {
+  assert.equal(rfc3986Encode("a b+c"), "a%20b%2Bc");
+  const base = {
+    region: "us-east-1",
+    bucket: "my-bucket",
+    prefix: "backups/",
+    accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+    secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    endpoint: "",
+  };
+  const signed = buildSignedS3Request({
+    method: "PUT",
+    cfg: { ...base, forcePathStyle: false },
+    key: "backups/backup-20261229T030000Z-manual.tar.gz",
+    body: Buffer.from("hello"),
+    contentType: "application/gzip",
+    now: new Date("2026-12-29T03:00:00Z"),
+  });
+  assert.equal(signed.url.startsWith("https://my-bucket.s3.us-east-1.amazonaws.com/backups/"), true);
+  assert.ok(signed.headers.Authorization.startsWith("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261229/us-east-1/s3/aws4_request"));
+  assert.ok(signed.headers.Authorization.includes("SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date"));
+  assert.ok(signed.headers["x-amz-date"] === "20261229T030000Z");
+  const pathStyle = buildSignedS3Request({
+    method: "GET",
+    cfg: { ...base, endpoint: "https://storage.example.ir", forcePathStyle: true },
+    key: "",
+    query: { "list-type": "2", prefix: "backups/", "max-keys": "1000" },
+    now: new Date("2026-12-29T03:00:00Z"),
+  });
+  assert.ok(pathStyle.url.startsWith("https://storage.example.ir/my-bucket?"));
+  assert.ok(pathStyle.url.includes("list-type=2"));
+  assert.equal(homePathForRole("super_admin"), "/?view=admin");
+  assert.equal(homePathForRole("business_owner"), "/?view=dashboard");
+  assert.equal(homePathForRole("operator"), "/?view=operator");
 });
 
 test("route placement rules are normalized, clamped, merged and backward compatible", () => {

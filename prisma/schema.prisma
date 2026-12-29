@@ -112,6 +112,7 @@ model Tenant {
   identityConfig      TenantIdentityConfig?
   visitorIdentities   WidgetVisitorIdentity[]
   chatFlows           ChatFlow[]
+  chatterCache        WidgetChatterCache?
 
   @@index([businessType])
   @@index([category])
@@ -910,6 +911,37 @@ model WidgetIdentityNonce {
   jti       String   @id
   tenantId  String
   createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// Cached AI-generated idle chatter lines for the mascot (funny + informative).
+model WidgetChatterCache {
+  id          String   @id @default(cuid())
+  tenantId    String   @unique
+  linesJson   String   @default("[]")
+  fingerprint String   @default("")
+  source      String   @default("ai")
+  model       String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// History of S3 database backups (manual + scheduled cron runs).
+model BackupRun {
+  id         String    @id @default(cuid())
+  trigger    String    @default("manual") // manual | cron
+  status     String    @default("success") // success | failed
+  bucket     String    @default("")
+  key        String    @default("")
+  sizeBytes  Int       @default(0)
+  durationMs Int       @default(0)
+  error      String    @default("")
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  createdAt  DateTime  @default(now())
 
   @@index([createdAt])
 }

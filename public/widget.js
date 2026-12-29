@@ -1,7 +1,7 @@
-/*! Botler Widget Loader v3.1.6 — styles + animated mascot launcher + perch + four-corner smart placement + route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.1.7 — styles + animated mascot launcher + AI site-aware chatter + perch + four-corner smart placement + route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.1.6";
+  var VERSION = "3.1.7";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
@@ -22,7 +22,8 @@
     routeRules: [], routeConfigLoaded: false, activeRouteRule: null, routeHidden: false,
     placementResolved: false, placementHiding: false, placementSeq: 0, placementAbort: null,
     placementTimer: null, placementLoadTimer: null, placementResizeTimer: null, placementLastPath: "", placementHistoryHooked: false,
-    placementCacheMem: {}, greeted: false, helloPending: false, helloShown: false, stableViewportW: 0, stableViewportH: 0
+    placementCacheMem: {}, greeted: false, helloPending: false, helloShown: false, stableViewportW: 0, stableViewportH: 0,
+    aiChatterEnabled: false, chatterLines: [], chatterCooldownMs: 90000, chatterLoading: false, chatterLoaded: false, chatterSeq: 0
   };
   function addWindowEventListener(type, fn, opts) {
     try { w.addEventListener(type, fn, opts); } catch (e) { return; }
@@ -37,7 +38,7 @@
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-bdd5485532.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-2fa8e21a33.js";
   function normalizeLauncherSize(v) {
     var n = typeof v === "number" ? v : Number(v);
     if (!isFinite(n)) return 100;
@@ -166,6 +167,7 @@
           state.iframe.contentWindow.postMessage({ type: "assistant:identity", identityToken: tok, identityChecked: true }, baseOrigin());
         } catch (e) {}
       }
+      if (changed && state.aiChatterEnabled && state.chatterLoaded) requestChatterLines();
       return tok;
     }).catch(function () {
       state.identityChecked = false;
@@ -175,6 +177,50 @@
     state.identityPromise = p;
     p.then(function () { state.identityPromise = null; }, function () { state.identityPromise = null; });
     return p;
+  }
+  function requestChatterLines() {
+    if (state.destroyed || !state.aiChatterEnabled || !state.tenantId) return;
+    var seq = ++state.chatterSeq;
+    state.chatterLoading = true;
+    var start = function (tok, checked) {
+      if (state.destroyed || seq !== state.chatterSeq) { if (seq === state.chatterSeq) state.chatterLoading = false; return; }
+      try {
+        fetch(state.base + "/api/widget/chatter", {
+          method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit",
+          body: JSON.stringify({ tenantId: state.tenantId, identityToken: tok || "", identityChecked: checked === true })
+        }).then(function (res) { return res && res.ok ? res.json() : null; }).then(function (data) {
+          if (state.destroyed || seq !== state.chatterSeq) return;
+          state.chatterLoading = false;
+          state.chatterLoaded = true;
+          if (!data || data.enabled !== true || !Array.isArray(data.lines)) {
+            state.chatterLines = [];
+            if (state.avatar && typeof state.avatar.setChatterLines === "function") state.avatar.setChatterLines([]);
+            return;
+          }
+          var lines = [];
+          for (var i = 0; i < data.lines.length && lines.length < 24; i++) {
+            var item = data.lines[i];
+            var text = item && typeof item === "object" && typeof item.text === "string" ? item.text : (typeof item === "string" ? item : "");
+            text = text.replace(/\s+/g, " ").trim().slice(0, 160);
+            if (text) lines.push(text);
+          }
+          state.chatterLines = lines;
+          if (typeof data.cooldownSec === "number" && isFinite(data.cooldownSec)) {
+            state.chatterCooldownMs = Math.max(15000, Math.min(600000, Math.round(data.cooldownSec * 1000)));
+          }
+          if (state.avatar && typeof state.avatar.setChatterLines === "function") state.avatar.setChatterLines(lines);
+        }).catch(function () {
+          if (seq === state.chatterSeq) { state.chatterLoading = false; state.chatterLoaded = true; }
+        });
+      } catch (e) {
+        if (seq === state.chatterSeq) state.chatterLoading = false;
+      }
+    };
+    if (state.identityEnabled && state.identityEndpoint) {
+      refreshIdentityToken().then(function (tok) { start(tok, state.identityChecked); }).catch(function () { start("", false); });
+    } else {
+      start("", false);
+    }
   }
   function flushWidgetEvents() {
     if (state.eventTimer) { clearTimeout(state.eventTimer); state.eventTimer = null; }
@@ -537,6 +583,8 @@
         language: state.language || "fa",
         interactions: inter,
         actions: Array.isArray(inter.actions) ? inter.actions.slice(0, 12) : undefined,
+        chatterLines: state.aiChatterEnabled && Array.isArray(state.chatterLines) ? state.chatterLines.slice(0, 24) : [],
+        chatterCooldownMs: state.chatterCooldownMs || 90000,
         entrance: !state.mascotEntered && !(state.smartEnabled && !state.placementResolved),
         onPoke: function (count) { trackWidgetEvent("mascot_poke", { count: count, style: state.launcherStyle }); },
         onAction: function (action) { trackWidgetEvent("mascot_action", { action: action, style: state.launcherStyle }); }
@@ -1015,6 +1063,22 @@
       state.identityEndpoint = "";
     }
     if (cfg.capabilities && typeof cfg.capabilities.voiceInputEnabled === "boolean") state.voiceAllowed = cfg.capabilities.voiceInputEnabled;
+    var chatterCfg = cfg.aiChatter && typeof cfg.aiChatter === "object" ? cfg.aiChatter : null;
+    var nextChatterEnabled = !!(chatterCfg && chatterCfg.enabled === true);
+    if (chatterCfg && typeof chatterCfg.cooldownSec === "number" && isFinite(chatterCfg.cooldownSec)) {
+      state.chatterCooldownMs = Math.max(15000, Math.min(600000, Math.round(chatterCfg.cooldownSec * 1000)));
+    }
+    var chatterToggled = nextChatterEnabled !== state.aiChatterEnabled;
+    state.aiChatterEnabled = nextChatterEnabled;
+    if (!nextChatterEnabled) {
+      state.chatterSeq++;
+      state.chatterLines = [];
+      state.chatterLoading = false;
+      state.chatterLoaded = false;
+      if (state.avatar && typeof state.avatar.setChatterLines === "function") state.avatar.setChatterLines([]);
+    } else if (chatterToggled || !state.chatterLoaded) {
+      requestChatterLines();
+    }
     if (cfg.avatar && typeof cfg.avatar === "object" && !Array.isArray(cfg.avatar)) state.avatarConfig = cfg.avatar;
     if (typeof cfg.avatarAsset === "string" && /^\/widget-avatar-[a-f0-9]{10}\.js$/.test(cfg.avatarAsset)) state.avatarAsset = cfg.avatarAsset;
     else if (state.launcherStyle === "mascot" && !state.avatar) state.avatarAsset = "";

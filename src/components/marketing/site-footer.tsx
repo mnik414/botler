@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { BotlerLogo } from "@/components/brand/botler-logo";
 import { PLATFORM_NAME, PLATFORM_NAME_EN, SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_ADDRESS } from "@/lib/branding";
+import { getServerSession } from "@/lib/server-session";
+import { homePathForRole } from "@/lib/auth-routes";
 
 const PRODUCT_LINKS = [
   { href: "/features", label: "امکانات" },
@@ -21,7 +23,10 @@ const LEGAL_LINKS = [
   { href: "/terms", label: "قوانین و شرایط استفاده" },
 ];
 
-export function SiteFooter() {
+export async function SiteFooter() {
+  const session = await getServerSession();
+  const panelPath = session ? homePathForRole(session.role) : "/login";
+  const panelLabel = session?.role === "super_admin" ? "پنل مدیریت" : session?.role === "operator" ? "پنل اپراتور" : "داشبورد من";
   return (
     <footer className="border-t bg-muted/30 mt-auto">
       <div className="container mx-auto max-w-6xl px-4 py-10 grid gap-8 md:grid-cols-4">
@@ -52,8 +57,16 @@ export function SiteFooter() {
             <li>نشانی: {SUPPORT_ADDRESS}</li>
           </ul>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Link href="/signup" className="inline-flex items-center rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90">ساخت منشی رایگان</Link>
-            <Link href="/login" className="inline-flex items-center rounded-lg border px-3 py-2 text-xs font-medium hover:bg-accent">ورود به پنل</Link>
+            {session ? (
+              <Link href={panelPath} className="inline-flex items-center rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90">
+                {panelLabel}{session.name ? ` — ${session.name}` : ""}
+              </Link>
+            ) : (
+              <>
+                <Link href="/signup" className="inline-flex items-center rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90">ساخت منشی رایگان</Link>
+                <Link href="/login" className="inline-flex items-center rounded-lg border px-3 py-2 text-xs font-medium hover:bg-accent">ورود به پنل</Link>
+              </>
+            )}
           </div>
         </div>
       </div>

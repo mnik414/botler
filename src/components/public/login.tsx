@@ -87,7 +87,8 @@ export function LoginPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (usePasswordForm) {
-      if (!email || !password) { toast.error("ایمیل و رمز عبور را وارد کنید"); return; }
+      if (!email) { toast.error("ایمیل را وارد کنید"); return; }
+      if (!password && !smsEnabled && !phoneSetup) { toast.error("ایمیل و رمز عبور را وارد کنید"); return; }
       if (requires2fa && !recoveryMode && totp.length !== 6) { toast.error("کد ۶ رقمی ورود دو مرحله‌ای را وارد کنید"); return; }
       if (requires2fa && recoveryMode && totp.trim().length < 8) { toast.error("کد بازیابی ۸ کاراکتری را وارد کنید"); return; }
       if (phoneSetup && !loginPhone.trim()) { toast.error("شماره موبایل خود را وارد کنید"); return; }
@@ -282,6 +283,9 @@ export function LoginPage() {
                           <Lock className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                           <Input id="password" type="password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="pr-9 text-left" autoComplete="current-password" />
                         </div>
+                        {smsEnabled && (smsMode === "password_sms" || smsMode === "password_or_sms") && (
+                          <p className="text-[11px] text-muted-foreground">حساب قدیمی بدون رمز عبور دارید؟ رمز را خالی بگذارید تا با شماره موبایل و کد پیامکی وارد شوید.</p>
+                        )}
                       </div>
                       {phoneSetup && (
                         <div className="space-y-2">

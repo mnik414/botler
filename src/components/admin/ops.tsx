@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { AdminBackupSettings } from "./backup-settings";
 import {
   Users, Search, RefreshCw, ShieldCheck, KeyRound, Ban, RotateCcw, Trash2, Activity, Settings,
   AlertTriangle, Play, CheckCircle2, XCircle, Clock, Database, Server, HardDrive, FileText,
@@ -377,6 +378,8 @@ export function AdminSettings() {
           ))}
         </div>
       </SectionCard>
+
+      <AdminBackupSettings />
 
       <SectionCard title="ویژگی‌ها (Feature Flags)" description="قابلیت‌های اختیاری پلتفرم">
         <div className="grid sm:grid-cols-3 gap-3">

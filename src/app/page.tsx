@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { getPlatformSettings } from "@/lib/config";
 import { planToSnapshot, type PlanSnapshot } from "@/lib/plans";
 import { HomeApp } from "@/components/app/home-app";
+import { getServerSession } from "@/lib/server-session";
+import { homePathForRole } from "@/lib/auth-routes";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { HomeContent } from "@/components/marketing/home-content";
 import { JsonLd } from "@/components/marketing/json-ld";
@@ -52,6 +54,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   if (view === "pricing") redirect("/pricing");
   if (view === "marketplace") redirect("/marketplace");
   if (view === "landing") redirect("/");
+  if (view === "login" || view === "signup") {
+    const session = await getServerSession();
+    if (session) redirect(homePathForRole(session.role));
+  }
   const needsSpa = !!(view || first(sp.embed) || first(sp.ref) || first(sp.tenant) || first(sp.business) || sp.invoice);
   if (needsSpa) return <HomeApp />;
 

@@ -70,6 +70,11 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [assistantVoiceEnabled, setAssistantVoiceEnabled] = React.useState(false);
   const [assistantReadAloudEnabled, setAssistantReadAloudEnabled] = React.useState(true);
   const [assistantVoiceLang, setAssistantVoiceLang] = React.useState("");
+  const [aiChatterEnabled, setAiChatterEnabled] = React.useState(false);
+  const [aiChatterFunny, setAiChatterFunny] = React.useState(true);
+  const [aiChatterInformative, setAiChatterInformative] = React.useState(true);
+  const [aiChatterPersonalize, setAiChatterPersonalize] = React.useState(false);
+  const [aiChatterCooldownSec, setAiChatterCooldownSec] = React.useState(90);
   const [saving, setSaving] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
 
@@ -102,6 +107,12 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setAssistantVoiceEnabled(!!tenant.widgetSettings?.assistantVoiceEnabled);
     setAssistantReadAloudEnabled(tenant.widgetSettings?.assistantReadAloudEnabled !== false);
     setAssistantVoiceLang(tenant.widgetSettings?.assistantVoiceLang || "");
+    setAiChatterEnabled(tenant.widgetSettings?.aiChatterEnabled === true);
+    setAiChatterFunny(tenant.widgetSettings?.aiChatterFunny !== false);
+    setAiChatterInformative(tenant.widgetSettings?.aiChatterInformative !== false);
+    setAiChatterPersonalize(tenant.widgetSettings?.aiChatterPersonalize === true);
+    const cooldown = Number(tenant.widgetSettings?.aiChatterCooldownSec);
+    setAiChatterCooldownSec(Number.isFinite(cooldown) ? Math.max(15, Math.min(600, Math.round(cooldown))) : 90);
   }, [tenant]);
 
   if (loading) return <LoadingBlock lines={4} />;
@@ -163,6 +174,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           widgetSettings: {
             position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, routeRules: nextRouteRules, avatar, bubbleText, logoUrl, fontFamily, fontUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
             assistantActionsEnabled, assistantAllowHtmlEdits, assistantVisibleOnly, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
+            aiChatterEnabled, aiChatterFunny, aiChatterInformative, aiChatterPersonalize, aiChatterCooldownSec,
           },
           identity: {
             enabled: identityEnabled,
@@ -388,8 +400,93 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
             )}
           </div>
           {launcherStyle === "mascot" ? (
-            <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5">
-              <AvatarSettingsPanel avatar={avatar} onChange={setAvatar} launcherSize={launcherSize} />
+            <div className="space-y-4">
+              <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5">
+                <AvatarSettingsPanel avatar={avatar} onChange={setAvatar} launcherSize={launcherSize} />
+              </div>
+              <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5 space-y-4" data-ai-chatter-panel>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <Sparkles className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold">گفتارهای هوشمند کاراکتر</div>
+                      <div className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+                        وقتی فعال باشد، کاراکتر به‌جای جمله‌های ثابت، گاهی شوخی‌های کوتاهِ مرتبط با کسب‌وکار شما یا نکته‌های مفید از پایگاه دانش‌تان را می‌گوید. محتوا با هوش مصنوعی ساخته و برای شما ذخیره می‌شود تا هزینه اضافه نداشته باشد.
+                      </div>
+                    </div>
+                  </div>
+                  <Switch
+                    checked={aiChatterEnabled}
+                    onCheckedChange={setAiChatterEnabled}
+                    aria-label="فعال‌سازی گفتارهای هوشمند کاراکتر"
+                    data-ai-chatter-enabled={aiChatterEnabled ? "on" : "off"}
+                  />
+                </div>
+                {aiChatterEnabled && (
+                  <div className="space-y-3 border-t pt-4">
+                    <div className="grid sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setAiChatterFunny((v) => !v)}
+                        aria-pressed={aiChatterFunny}
+                        className={`text-right rounded-xl border p-3 transition ${aiChatterFunny ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "hover:border-primary/40 hover:bg-muted/30"}`}
+                      >
+                        <span className="block text-xs font-semibold">جوک و سلام‌های بامزه</span>
+                        <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">شوخی‌ها و احوالپرسی‌های کوتاه و هم‌حوزه با کسب‌وکار شما (مثلاً درباره رژیم، سفر یا فروشگاه)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiChatterInformative((v) => !v)}
+                        aria-pressed={aiChatterInformative}
+                        className={`text-right rounded-xl border p-3 transition ${aiChatterInformative ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "hover:border-primary/40 hover:bg-muted/30"}`}
+                      >
+                        <span className="block text-xs font-semibold">نکته‌های مفید از پایگاه دانش</span>
+                        <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">اطلاعات واقعی و کوتاه از دانش ثبت‌شده شما (ساعت کاری، خدمات، نکات کاربردی)</span>
+                      </button>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="ai-chatter-cooldown" className="text-xs">فاصله بین حرف‌های هوشمند</Label>
+                        <select
+                          id="ai-chatter-cooldown"
+                          value={aiChatterCooldownSec}
+                          onChange={(e) => setAiChatterCooldownSec(Math.max(15, Math.min(600, Number(e.target.value) || 90)))}
+                          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        >
+                          <option value={30}>پرانرژی — هر ۳۰ ثانیه</option>
+                          <option value={90}>متعادل — هر ۹۰ ثانیه (پیشنهادی)</option>
+                          <option value={180}>آرام — هر ۳ دقیقه</option>
+                          <option value={300}>خیلی آرام — هر ۵ دقیقه</option>
+                        </select>
+                      </div>
+                      <div className="flex items-start justify-between gap-3 rounded-xl border bg-background/60 p-3">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold">شخصی‌سازی با اطلاعات کاربر سایت</div>
+                          <div className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+                            اگر سایت شما از طریق API احراز هویت، نام کاربر (و برنامه فعالش) را به ویجت بدهد، بعضی سلام‌ها با نام او ساخته می‌شوند. فقط برای کاربر تأییدشده.
+                          </div>
+                        </div>
+                        <Switch
+                          checked={aiChatterPersonalize}
+                          onCheckedChange={setAiChatterPersonalize}
+                          aria-label="شخصی‌سازی گفتارها با اطلاعات کاربر"
+                        />
+                      </div>
+                    </div>
+                    {!avatar.interactions.idleChatter && (
+                      <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-[11px] leading-5 text-amber-800">
+                        <Info className="size-3.5 shrink-0 mt-0.5" />
+                        <span>برای شنیدن این جمله‌ها، گزینه «وراجی گاه‌به‌گاه» را در تنظیمات رفتار کاراکتر بالا هم روشن کنید.</span>
+                      </div>
+                    )}
+                    {aiChatterEnabled && !aiChatterFunny && !aiChatterInformative && (
+                      <div className="text-[11px] text-destructive">حداقل یکی از دو نوع گفتار (بامزه یا نکته مفید) را انتخاب کنید.</div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           ) : (
             <div className="flex items-start gap-2.5 rounded-xl border bg-muted/30 p-3 text-xs leading-6 text-muted-foreground">

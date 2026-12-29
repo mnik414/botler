@@ -40,6 +40,10 @@ export interface AvatarMountOptions {
   volume?: number;
   interactions?: Partial<AvatarInteractions>;
   actions?: AvatarActionId[];
+  // AI-generated site-aware chatter lines; when present they replace the
+  // built-in static mutter pool (with cooldown control).
+  chatterLines?: string[];
+  chatterCooldownMs?: number;
   showShadow?: boolean;
   reducedMotion?: boolean;
   entrance?: boolean;
@@ -57,6 +61,7 @@ export interface AvatarController {
   playAction(action: AvatarActionId): boolean;
   speak(text: string): void;
   say(text: string, ms?: number): void;
+  setChatterLines(lines: string[]): void;
   unlockAudio(): void;
   startDrag(clientX: number, clientY: number): void;
   moveDrag(clientX: number, clientY: number): void;
@@ -131,7 +136,7 @@ const SHAPES: Record<string, string> = {
 
 const LINES = {
   fa: {
-    mutter: ["وقت میان‌وعده‌ست؟", "دارم شمارو نگاه می‌کنم!", "پیش من بیا!", "لا لا لا. دارم کار می‌کنم.", "چه گوشه دنجی!"],
+    mutter: ["وقت میان‌وعده‌ست؟", "چه روز قشنگی برای یه گفتگوی خوب!", "پیش من بیا!", "لا لا لا. دارم کار می‌کنم.", "چه گوشه دنجی!"],
     pokes: ["باز هم بزن!", "های! اینجا داره قلقلک می‌شه.", "این انگشت شماست؟"],
     grumpy: "پنج بار زدی! خیلی زیاده!",
     again: ["دوباره! دوباره!", "پرواز کردم! کوتاه بود ولی خوب بود.", "فرودم چطور بود؟"],
@@ -141,7 +146,7 @@ const LINES = {
     hello: "سلام! من اینجام!",
   },
   en: {
-    mutter: ["Snack time yet?", "I see your cursor.", "Psst. Come say hi.", "La la la. Being a button.", "What a nice corner."],
+    mutter: ["Snack time yet?", "What a nice day for a chat!", "Psst. Come say hi.", "La la la. Being a button.", "What a nice corner."],
     pokes: ["Boop received.", "Hey! That tickles.", "Yes, this is my nose. Probably."],
     grumpy: "Five boops! That is a lot of boops.",
     again: ["Again! Again!", "I can fly! Briefly.", "Did I stick the landing?"],
@@ -414,6 +419,16 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   let isOpen = false;
   let hidden = false;
   let destroyed = false;
+  let dynamicChatter: string[] = [];
+  let chatterQueue: string[] = [];
+  let chatterCooldownMs = 0;
+  let lastChatterAt = 0;
+  let lastChatterText = "";
+  let chatterTimer = 0;
+  let chatterPrimed = false;
+  chatterCooldownMs = Math.max(0, Math.min(600_000, Number(options.chatterCooldownMs) || 0));
+  dynamicChatter = sanitizeChatterLines(options.chatterLines);
+  chatterQueue = [...dynamicChatter];
 
   let sq = 0;
   let sqv = 0;
@@ -670,6 +685,51 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   }
   function sayLocal(text: string, ms = 2000) {
     say(text, ms);
+  }
+  function sanitizeChatterLines(input: unknown): string[] {
+    if (!Array.isArray(input)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of input) {
+      if (typeof item !== "string") continue;
+      const text = item.replace(/\s+/g, " ").trim().slice(0, 160);
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      out.push(text);
+      if (out.length >= 24) break;
+    }
+    return out;
+  }
+  function shuffledLines(lines: string[]): string[] {
+    const out = [...lines];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+  function nextChatterLine(): string | null {
+    if (!dynamicChatter.length) return null;
+    if (chatterCooldownMs > 0 && Date.now() - lastChatterAt < chatterCooldownMs) return null;
+    if (!chatterQueue.length) {
+      chatterQueue = shuffledLines(dynamicChatter);
+      if (chatterQueue.length > 1 && chatterQueue[0] === lastChatterText) chatterQueue.push(chatterQueue.shift() as string);
+    }
+    const text = chatterQueue.shift() || "";
+    if (!text) return null;
+    lastChatterAt = Date.now();
+    lastChatterText = text;
+    return text;
+  }
+  // Dynamic AI chatter replaces the static mutter pool entirely; cooldown
+  // simply skips the bubble so the character never becomes noisy.
+  function sayChatter(ms: number): boolean {
+    if (!allowChatter) return false;
+    if (!dynamicChatter.length) { sayLocal(pick(lines.mutter), ms); return true; }
+    const text = nextChatterLine();
+    if (!text) return false;
+    sayLocal(text, ms);
+    return true;
   }
 
   // ── particles ──────────────────────────────────────────────────────────
@@ -1159,7 +1219,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     else if (r < 0.4) void hopInPlace(34, 0.34);
     else if (r < 0.52) { twitch = 26; twitchSide = Math.random() < 0.5 ? 0 : 1; }
     else if (lively && r < 0.62) void hopInPlace(70, 0.62, 360);
-    else if (lively && r < 0.74 && allowChatter) sayLocal(pick(lines.mutter), 2100);
+    else if (lively && r < 0.74 && allowChatter) sayChatter(2100);
     else if (lively && r < 0.9 && roarMode !== "dock" && !isOpen) roamSomewhere();
   }
   function roamSomewhere() {
@@ -1600,7 +1660,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       vel = { x: side === "left" ? 34 : -34, y: 0 };
       clearTimer(introTimer);
       introTimer = setTimer(() => {
-        if (!destroyed && mode2 === "rest" && !isOpen && !busyAction && !recording) sayLocal(pick(lines.mutter), 2200);
+        if (!destroyed && mode2 === "rest" && !isOpen && !busyAction && !recording) sayChatter(2200);
       }, 1700);
     } else {
       homeNow();
@@ -1766,7 +1826,14 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     wake(true);
     setMood("happy", 0);
     waving = 2.4;
-    if (!isOpen) sayLocal(lines.hello, 2200);
+    if (!isOpen) {
+      if (dynamicChatter.length) {
+        const text = nextChatterLine();
+        if (text) sayLocal(text, 2200);
+      } else {
+        sayLocal(lines.hello, 2200);
+      }
+    }
   }
 
   last = nowMs();
@@ -1826,6 +1893,27 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     },
     speak,
     say(text: string, ms?: number) { say(text, ms); },
+    setChatterLines(input: string[]) {
+      if (destroyed) return;
+      dynamicChatter = sanitizeChatterLines(input);
+      chatterQueue = [...dynamicChatter];
+      lastChatterText = "";
+      if (!dynamicChatter.length) {
+        clearTimer(chatterTimer);
+        chatterTimer = 0;
+        return;
+      }
+      if (!chatterPrimed) {
+        chatterPrimed = true;
+        clearTimer(chatterTimer);
+        chatterTimer = setTimer(() => {
+          chatterTimer = 0;
+          if (destroyed || isPortrait || asleep || recording || thinking || phaseTalking || talkPlan || busyAction || drag || mode2 !== "rest" || spot !== "home") return;
+          if (isFixed && (hidden || isOpen)) return;
+          sayChatter(2300);
+        }, 3200);
+      }
+    },
     unlockAudio,
     startDrag: beginDrag,
     moveDrag,
@@ -1856,6 +1944,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       clearTimer(idleTimer);
       clearTimer(introTimer);
       clearTimer(moodTimer);
+      clearTimer(chatterTimer);
       for (const fn of cleanupFns) { try { fn(); } catch { /* ignore */ } }
       cleanupFns = [];
       if (resizeObs) { try { resizeObs.disconnect(); } catch { /* ignore */ } resizeObs = null; }

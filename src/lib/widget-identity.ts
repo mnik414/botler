@@ -173,6 +173,7 @@ function allowedAudience(): string {
 export async function verifyIdentityToken(
   tenantId: string,
   token: string,
+  opts: { consumeNonce?: boolean } = {},
 ): Promise<VerifiedCustomerIdentity | null> {
   if (!token || typeof token !== "string" || token.length > 6000) return null;
   const config = await db.tenantIdentityConfig
@@ -215,14 +216,18 @@ export async function verifyIdentityToken(
   const jti = typeof claims.jti === "string" ? claims.jti.trim().slice(0, 120) : "";
   if (!jti) return null;
 
-  // Single-use nonce protection for the short-lived assertion.
-  try {
-    await db.widgetIdentityNonce.deleteMany({
-      where: { createdAt: { lt: new Date(Date.now() - 60 * 60_000) } },
-    });
-    await db.widgetIdentityNonce.create({ data: { jti, tenantId } });
-  } catch {
-    return null;
+  // Single-use nonce protection for the short-lived assertion. Read-only
+  // callers (e.g. chatter personalization) can verify without consuming the
+  // nonce so the same assertion still works for the chat session.
+  if (opts.consumeNonce !== false) {
+    try {
+      await db.widgetIdentityNonce.deleteMany({
+        where: { createdAt: { lt: new Date(Date.now() - 60 * 60_000) } },
+      });
+      await db.widgetIdentityNonce.create({ data: { jti, tenantId } });
+    } catch {
+      return null;
+    }
   }
 
   let activePlan: VerifiedCustomerIdentity["activePlan"];

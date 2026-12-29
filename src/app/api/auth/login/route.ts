@@ -30,7 +30,11 @@ export async function POST(req: Request) {
     const body = await parseJsonLimited<any>(req, 8 * 1024);
     const email = typeof body.email === "string" ? body.email.toLowerCase().trim() : "";
     const password = typeof body.password === "string" ? body.password : "";
-    if (!email || !password) return NextResponse.json({ error: "ایمیل و رمز عبور را وارد کنید" }, { status: 400 });
+    const smsAuth = await getActiveSmsAuth();
+    // When SMS login is available, a blank password is allowed so legacy
+    // accounts created without a password can verify via phone/SMS instead of
+    // hitting a dead-end validation or credentials error.
+    if (!email || (!password && !smsAuth)) return NextResponse.json({ error: "ایمیل و رمز عبور را وارد کنید" }, { status: 400 });
 
     const comboKey = `login-combo:${ip}:${email.slice(0, 200)}`;
     const comboLimit = await rateLimitDurable(comboKey, 8, 15 * 60_000);
@@ -39,19 +43,28 @@ export async function POST(req: Request) {
     }
 
     const user = await db.user.findUnique({ where: { email }, include: { tenant: true } });
-    if (!user || !user.passwordHash || user.deletedAt) {
-      await bcrypt.compare(password, DUMMY_PASSWORD_HASH).catch(() => {});
+    if (!user || user.deletedAt) {
+      await bcrypt.compare(password || "", DUMMY_PASSWORD_HASH).catch(() => {});
       await new Promise((r) => setTimeout(r, 250));
       return NextResponse.json({ error: "ایمیل یا رمز عبور اشتباه است" }, { status: 401 });
     }
-    const valid = await bcrypt.compare(password, user.passwordHash);
-    if (!valid) {
-      await new Promise((r) => setTimeout(r, 250));
-      return NextResponse.json({ error: "ایمیل یا رمز عبور اشتباه است" }, { status: 401 });
+    const passwordless = !user.passwordHash;
+    if (passwordless) {
+      if (!smsAuth) {
+        return NextResponse.json(
+          { error: "برای این حساب هنوز رمز عبور تنظیم نشده است؛ از «رمز عبور را فراموش کردید؟» برای تنظیم رمز استفاده کنید.", code: "PASSWORD_NOT_SET" },
+          { status: 403 },
+        );
+      }
+    } else {
+      const valid = await bcrypt.compare(password, user.passwordHash);
+      if (!valid) {
+        await new Promise((r) => setTimeout(r, 250));
+        return NextResponse.json({ error: "ایمیل یا رمز عبور اشتباه است" }, { status: 401 });
+      }
     }
 
-    const smsAuth = await getActiveSmsAuth();
-    if (smsAuth?.loginMode === "sms_only") {
+    if (smsAuth?.loginMode === "sms_only" && !passwordless) {
       return NextResponse.json(
         { error: "ورود با رمز عبور غیرفعال است؛ با کد پیامکی وارد شوید", code: "SMS_LOGIN_REQUIRED" },
         { status: 403 },
@@ -79,7 +92,10 @@ export async function POST(req: Request) {
     }
 
     // Default mode after activating SMS: password first, then SMS code (multi-step).
-    if (smsAuth?.loginMode === "password_sms") {
+    // Legacy accounts without a password always use phone/SMS verification
+    // (and are asked to register + verify a phone if none is stored).
+    const requiresSms = !!smsAuth && (smsAuth.loginMode === "password_sms" || passwordless);
+    if (requiresSms) {
       const smsLimit = await rateLimitDurable(`sms-2fa:${user.id}`, 5, 10 * 60_000);
       if (!smsLimit.ok) {
         return tooManyRequests(smsLimit.retryAfterSec, "تعداد ارسال کد پیامکی برای این حساب بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.");

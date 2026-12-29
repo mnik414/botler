@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useApp } from "@/store/app-store";
 import { api } from "@/lib/api-client";
+import { homeViewForRole } from "@/lib/auth-routes";
 import { PublicShell } from "@/components/public/public-shell";
 import { MarketplacePage } from "@/components/public/marketplace";
 import { PricingPage } from "@/components/public/pricing";
@@ -113,6 +114,15 @@ export function HomeApp() {
     window.addEventListener("auth:unauthorized", onUnauthorized);
     return () => window.removeEventListener("auth:unauthorized", onUnauthorized);
   }, []);
+
+  // Already-authenticated users should never see login/signup again; send
+  // them straight to their role's panel (dashboard / admin / operator).
+  useEffect(() => {
+    if (booting) return;
+    if (session && (view === "login" || view === "signup")) {
+      setView(homeViewForRole(session.role));
+    }
+  }, [booting, session, view, setView]);
 
   // The public site promotes Botler's own assistant, never a customer business.
   useEffect(() => {

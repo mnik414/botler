@@ -1,7 +1,7 @@
 "use client";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Session } from "@/lib/api-client";
+import { csrfHeader, type Session } from "@/lib/api-client";
 
 export type View =
   | "landing"
@@ -112,7 +112,7 @@ export const useApp = create<AppState>()(
         }),
       logout: async () => {
         try {
-          await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+          await fetch("/api/auth/logout", { method: "POST", credentials: "include", headers: csrfHeader() });
         } catch {}
         set({ session: null, view: "landing", activeTenantId: null, activeTenantSlug: null, dashboardTab: "overview", adminTab: "overview" });
         if (typeof window !== "undefined") window.location.replace("/");

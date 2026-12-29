@@ -323,8 +323,16 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
         where: { id: conversation.id },
         data: { confidence: result.confidence, messageCount: { increment: 2 }, updatedAt: new Date(), status: "handoff", handoffAt: conversation.handoffAt || new Date(), operatorUnread: { increment: 1 } },
       });
-      await db.unansweredQuestion.create({ data: { tenantId, conversationId: conversation.id, question: String(parsed.text).slice(0, 500), reason: "low_confidence" } });
-      await notifyTenant(tenantId, "handoff", "گفتگوی کانال نیازمند اپراتور است", `کانال ${platform}`, "/?view=operator");
+      if (result.guard !== "handoff_request") {
+        await db.unansweredQuestion.create({ data: { tenantId, conversationId: conversation.id, question: String(parsed.text).slice(0, 500), reason: "low_confidence" } });
+      }
+      await notifyTenant(
+        tenantId,
+        "handoff",
+        "گفتگوی کانال نیازمند اپراتور است",
+        result.guard === "handoff_request" ? `کاربر در کانال ${platform} درخواست اتصال به اپراتور داد.` : `کانال ${platform}`,
+        "/?view=operator"
+      );
     } else {
       await db.conversation.update({
         where: { id: conversation.id },

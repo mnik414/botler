@@ -47,6 +47,16 @@ export interface WidgetSettings {
   assistantVoiceEnabled: boolean;
   assistantReadAloudEnabled: boolean;
   assistantVoiceLang: string;
+  // AI-generated idle chatter for the mascot, grounded in business knowledge
+  // (funny site-aware lines + short informative facts). Off by default.
+  aiChatterEnabled: boolean;
+  aiChatterFunny: boolean;
+  aiChatterInformative: boolean;
+  // Let verified site-API customer data (e.g. first name, active program)
+  // personalize the chatter when available.
+  aiChatterPersonalize: boolean;
+  // Minimum seconds between AI chatter bubbles (anti-annoyance control).
+  aiChatterCooldownSec: number;
 }
 
 export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
@@ -74,7 +84,22 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   assistantVoiceEnabled: false,
   assistantReadAloudEnabled: true,
   assistantVoiceLang: "",
+  aiChatterEnabled: false,
+  aiChatterFunny: true,
+  aiChatterInformative: true,
+  aiChatterPersonalize: false,
+  aiChatterCooldownSec: 90,
 };
+
+export const AI_CHATTER_COOLDOWN_MIN = 15;
+export const AI_CHATTER_COOLDOWN_MAX = 600;
+export const AI_CHATTER_COOLDOWN_DEFAULT = 90;
+
+export function normalizeChatterCooldown(value: unknown, fallback = AI_CHATTER_COOLDOWN_DEFAULT): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(AI_CHATTER_COOLDOWN_MIN, Math.min(AI_CHATTER_COOLDOWN_MAX, Math.round(n)));
+}
 
 function safeJson<T>(raw: string | null | undefined, fallback: T): T {
   try {
@@ -128,6 +153,11 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
     if (typeof obj.assistantVoiceLang === "string" && /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?$/.test(obj.assistantVoiceLang.trim())) {
       out.assistantVoiceLang = obj.assistantVoiceLang.trim().slice(0, 16);
     }
+    if (typeof obj.aiChatterEnabled === "boolean") out.aiChatterEnabled = obj.aiChatterEnabled;
+    if (typeof obj.aiChatterFunny === "boolean") out.aiChatterFunny = obj.aiChatterFunny;
+    if (typeof obj.aiChatterInformative === "boolean") out.aiChatterInformative = obj.aiChatterInformative;
+    if (typeof obj.aiChatterPersonalize === "boolean") out.aiChatterPersonalize = obj.aiChatterPersonalize;
+    if (obj.aiChatterCooldownSec !== undefined) out.aiChatterCooldownSec = normalizeChatterCooldown(obj.aiChatterCooldownSec);
     if (obj.avatar && typeof obj.avatar === "object" && !Array.isArray(obj.avatar)) {
       out.avatar = normalizeAvatarSettings(obj.avatar);
     }
@@ -164,6 +194,11 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
     const lang = patch.assistantVoiceLang.trim();
     next.assistantVoiceLang = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?$/.test(lang) ? lang.slice(0, 16) : "";
   }
+  if (typeof patch.aiChatterEnabled === "boolean") next.aiChatterEnabled = patch.aiChatterEnabled;
+  if (typeof patch.aiChatterFunny === "boolean") next.aiChatterFunny = patch.aiChatterFunny;
+  if (typeof patch.aiChatterInformative === "boolean") next.aiChatterInformative = patch.aiChatterInformative;
+  if (typeof patch.aiChatterPersonalize === "boolean") next.aiChatterPersonalize = patch.aiChatterPersonalize;
+  if (patch.aiChatterCooldownSec !== undefined) next.aiChatterCooldownSec = normalizeChatterCooldown(patch.aiChatterCooldownSec, cur.aiChatterCooldownSec);
   if (patch.avatar && typeof patch.avatar === "object" && !Array.isArray(patch.avatar)) {
     next.avatar = normalizeAvatarSettings(patch.avatar, cur.avatar);
   }
