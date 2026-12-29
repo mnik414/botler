@@ -3,10 +3,10 @@
 import { LAUNCHER_STYLES, type LauncherStyle } from "@/lib/avatar/config";
 
 export const WIDGET_VERSION = "3.1.6";
-export const WIDGET_CONTENT_HASH = "ad0cd69949";
-export const WIDGET_FILE = `widget-ad0cd69949.js`;
+export const WIDGET_CONTENT_HASH = "7dc4a9c867";
+export const WIDGET_FILE = `widget-7dc4a9c867.js`;
 // Legacy content-hashed loader URLs that customers may already have installed.
-export const LEGACY_WIDGET_FILES = ["widget-c62f91e81d.js","widget-05489a9749.js","widget-9efbdece70.js","widget-7984c7e6a1.js","widget-2a110963f9.js","widget-eec81eaaf4.js","widget-517d840926.js","widget-1d46821a73.js","widget-cb02be1ab3.js","widget-a396ac8b03.js","widget-3c96a1c87a.js","widget-ba0ca711ac.js","widget-08f7744f6f.js","widget-1ca970c7ee.js","widget-cfc11b7d3d.js","widget-cda450b711.js","widget-f7e63dbd3e.js","widget-dd00c992d1.js","widget-bf73955b28.js","widget-b016bed5b2.js","widget-11fda63565.js"];
+export const LEGACY_WIDGET_FILES = ["widget-c62f91e81d.js","widget-05489a9749.js","widget-9efbdece70.js","widget-7984c7e6a1.js","widget-2a110963f9.js","widget-eec81eaaf4.js","widget-517d840926.js","widget-1d46821a73.js","widget-cb02be1ab3.js","widget-a396ac8b03.js","widget-3c96a1c87a.js","widget-ba0ca711ac.js","widget-08f7744f6f.js","widget-1ca970c7ee.js","widget-cfc11b7d3d.js","widget-cda450b711.js","widget-f7e63dbd3e.js","widget-dd00c992d1.js","widget-bf73955b28.js","widget-b016bed5b2.js","widget-11fda63565.js","widget-ad0cd69949.js"];
 
 export interface WidgetSnippetOptions {
   origin: string;

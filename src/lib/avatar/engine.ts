@@ -524,6 +524,10 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     bottomAnchor = true;
     anchor.style.top = "auto";
     anchor.style.bottom = `calc(${off}px + env(safe-area-inset-bottom,0px))`;
+    // Drop the old Y translation BEFORE measuring. Leaving it in place while
+    // reading getBoundingClientRect() double-counts the previous top offset,
+    // corrupting pos.y and making the shadow disappear after a jump/resize.
+    anchor.style.transform = `translate3d(${pos.x.toFixed(2)}px,0,0)`;
     syncPhysicalPos();
   }
   function releaseBottomAnchor() {
@@ -1273,10 +1277,13 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   function placeShadow() {
     if (!ground || !showShadow) return;
     const box = readAnchorBox();
-    const h = clamp((floor() - pos.y - off) / 260, 0, 1);
+    // While bottom-anchored the mascot is resting on its floor; any old
+    // physics coordinate is irrelevant and must never hide the shadow.
+    const h = bottomAnchor ? 0 : clamp((floor() - pos.y - off) / 260, 0, 1);
     ground.style.transform = `translate3d(${box.x.toFixed(2)}px,0,0) scale(${(1 - h * 0.5).toFixed(3)})`;
     const hovering = !!(dockPoint && !perchPoint && homeSpot().y < floor() - 48);
-    const hiddenByState = perchPoint || dockTop || hovering || (isFixed && hidden) || pos.y > floor() + 8;
+    const belowFloor = !bottomAnchor && pos.y > floor() + 8;
+    const hiddenByState = perchPoint || dockTop || hovering || (isFixed && hidden) || belowFloor;
     ground.style.opacity = hiddenByState ? "0" : String(clamp(1 - h * 0.8, 0, 1));
   }
   function placeSay() {
