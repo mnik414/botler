@@ -131,6 +131,8 @@ model User {
   avatarUrl        String    @default("")
   tokenVersion     Int       @default(0) // bump to invalidate all existing JWTs
   emailVerifiedAt  DateTime?
+  phone            String    @default("")
+  phoneVerifiedAt  DateTime?
   twoFactorSecret  String    @default("") // encrypted TOTP secret
   twoFactorEnabled Boolean   @default(false)
   deletedAt        DateTime?
@@ -146,6 +148,25 @@ model User {
 
   @@index([tenantId])
   @@index([role])
+  @@index([phone])
+}
+
+// Short-lived SMS OTP challenges for login / login 2FA / phone setup.
+model SmsOtpChallenge {
+  id         String    @id @default(cuid())
+  userId     String?
+  phone      String
+  purpose    String // login_2fa | sms_login | setup_phone
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  ip         String    @default("")
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([phone, createdAt])
+  @@index([expiresAt])
 }
 
 // ────────────────────────────────────────────────────────────

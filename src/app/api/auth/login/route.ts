@@ -3,10 +3,18 @@ import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import { clientIp, rateLimit, rateLimitDurable, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
-import { issueSessionForUser, setAuthCookies } from "@/lib/session";
 import { decryptSecret, verifyTotp } from "@/lib/crypto";
 import { logger } from "@/lib/logger";
 import { writeAudit } from "@/lib/audit";
+import { finishLogin } from "@/lib/login-flow";
+import {
+  createSmsChallenge,
+  getActiveSmsAuth,
+  isPhoneAssignedToOtherUser,
+  maskSmsPhone,
+  normalizeSmsPhone,
+  sendSmsOtp,
+} from "@/lib/sms-auth";
 
 const DUMMY_PASSWORD_HASH = "$2b$12$t2IIkOpzlh.ZbAxothK/j./mnELYB65i8NCUmebqUJDgxofIlutPC";
 
@@ -42,6 +50,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "ایمیل یا رمز عبور اشتباه است" }, { status: 401 });
     }
 
+    const smsAuth = await getActiveSmsAuth();
+    if (smsAuth?.loginMode === "sms_only") {
+      return NextResponse.json(
+        { error: "ورود با رمز عبور غیرفعال است؛ با کد پیامکی وارد شوید", code: "SMS_LOGIN_REQUIRED" },
+        { status: 403 },
+      );
+    }
+
     // 2FA check (optional for all roles, including super_admin)
     if (user.twoFactorEnabled && user.twoFactorSecret) {
       const code = typeof body.totp === "string" ? body.totp.trim() : "";
@@ -62,29 +78,59 @@ export async function POST(req: Request) {
       }
     }
 
-    const { token, csrf } = await issueSessionForUser(user, req);
-    await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }).catch(() => {});
+    // Default mode after activating SMS: password first, then SMS code (multi-step).
+    if (smsAuth?.loginMode === "password_sms") {
+      const smsLimit = await rateLimitDurable(`sms-2fa:${user.id}`, 5, 10 * 60_000);
+      if (!smsLimit.ok) {
+        return tooManyRequests(smsLimit.retryAfterSec, "تعداد ارسال کد پیامکی برای این حساب بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.");
+      }
+      let phone = user.phone ? normalizeSmsPhone(user.phone) : "";
+      const isSetup = !phone;
+      if (isSetup) {
+        const rawPhone = typeof body.phone === "string" ? body.phone.trim() : "";
+        if (!rawPhone) {
+          return NextResponse.json(
+            { error: "برای ورود باید شماره موبایل خود را ثبت و تأیید کنید", code: "PHONE_REQUIRED", requiresPhone: true },
+            { status: 401 },
+          );
+        }
+        phone = normalizeSmsPhone(rawPhone);
+        if (!phone) {
+          return NextResponse.json({ error: "شماره موبایل معتبر ایران وارد کنید" }, { status: 400 });
+        }
+        if (await isPhoneAssignedToOtherUser(phone, user.id)) {
+          return NextResponse.json({ error: "این شماره موبایل قابل استفاده نیست" }, { status: 400 });
+        }
+      }
+      const challenge = await createSmsChallenge({
+        userId: user.id,
+        phone,
+        purpose: isSetup ? "setup_phone" : "login_2fa",
+        ip,
+      });
+      const sent = await sendSmsOtp(phone, challenge.code);
+      if (!sent.ok) {
+        await db.smsOtpChallenge.updateMany({
+          where: { id: challenge.challengeId },
+          data: { consumedAt: new Date() },
+        }).catch(() => {});
+        return NextResponse.json(
+          { error: `ارسال کد پیامکی ناموفق بود${sent.error ? `: ${sent.error}` : ""}` },
+          { status: 503 },
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        requiresSms: true,
+        code: "SMS_REQUIRED",
+        challengeId: challenge.challengeId,
+        phoneMasked: maskSmsPhone(phone),
+        isSetup,
+        message: isSetup ? "کد تأیید به شماره موبایل ارسال شد" : "کد ورود به شماره موبایل شما ارسال شد",
+      });
+    }
 
-    const response = NextResponse.json({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      avatarUrl: user.avatarUrl,
-      emailVerified: !!user.emailVerifiedAt,
-      twoFactorEnabled: user.twoFactorEnabled,
-      tenant: user.tenant
-        ? {
-            id: user.tenant.id,
-            slug: user.tenant.slug,
-            name: user.tenant.name,
-            businessType: user.tenant.businessType,
-            accentColor: user.tenant.accentColor,
-            status: user.tenant.status,
-          }
-        : null,
-    });
-    setAuthCookies(response, token, csrf);
+    const response = await finishLogin(user.id, req);
     logger.info("login success", { userId: user.id, role: user.role });
     return response;
   } catch (e) {

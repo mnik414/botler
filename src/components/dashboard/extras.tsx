@@ -308,12 +308,54 @@ export function SecurityTab() {
   const [code, setCode] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [myPhone, setMyPhone] = React.useState("");
+  const [myPhoneVerified, setMyPhoneVerified] = React.useState(false);
+  const [newPhone, setNewPhone] = React.useState("");
+  const [phoneChallenge, setPhoneChallenge] = React.useState("");
+  const [phoneMasked, setPhoneMasked] = React.useState("");
+  const [phoneCode, setPhoneCode] = React.useState("");
+  const [phoneBusy, setPhoneBusy] = React.useState(false);
   const load = React.useCallback(async () => {
     try {
-      const [s, list] = await Promise.all([api<{ enabled: boolean; recoveryCodesRemaining?: number }>("/api/auth/2fa"), api<any[]>("/api/auth/sessions")]);
+      const [s, list, me] = await Promise.all([
+        api<{ enabled: boolean; recoveryCodesRemaining?: number }>("/api/auth/2fa"),
+        api<any[]>("/api/auth/sessions"),
+        api<{ phone?: string | null; phoneVerified?: boolean }>("/api/auth/me"),
+      ]);
       setStatus(s); setSessions(list);
+      setMyPhone(me.phone || "");
+      setMyPhoneVerified(me.phoneVerified === true);
     } catch {}
   }, []);
+  const requestPhoneChange = async () => {
+    if (!newPhone.trim()) { toast.error("شماره موبایل جدید را وارد کنید"); return; }
+    setPhoneBusy(true);
+    try {
+      const r = await api<{ challengeId: string; phoneMasked?: string; message?: string }>("/api/auth/phone", {
+        method: "POST",
+        body: JSON.stringify({ action: "request", phone: newPhone.trim() }),
+      });
+      setPhoneChallenge(r.challengeId);
+      setPhoneMasked(r.phoneMasked || "");
+      setPhoneCode("");
+      toast.info(r.message || "کد تأیید ارسال شد.");
+    } catch (e: any) { toast.error(e.data?.error || e.message || "ارسال کد ناموفق بود"); }
+    finally { setPhoneBusy(false); }
+  };
+  const verifyPhoneChange = async () => {
+    if (phoneCode.length !== 6) { toast.error("کد ۶ رقمی را وارد کنید"); return; }
+    setPhoneBusy(true);
+    try {
+      await api("/api/auth/phone", {
+        method: "POST",
+        body: JSON.stringify({ action: "verify", challengeId: phoneChallenge, code: phoneCode }),
+      });
+      toast.success("شماره موبایل تأیید و ذخیره شد.");
+      setPhoneChallenge(""); setPhoneCode(""); setNewPhone("");
+      load();
+    } catch (e: any) { toast.error(e.data?.error || e.message || "کد نامعتبر است"); }
+    finally { setPhoneBusy(false); }
+  };
   React.useEffect(() => { load(); }, [load]);
   const begin = async () => { setBusy(true); try { const r = await api<any>("/api/auth/2fa", { method: "POST", body: JSON.stringify({ action: "begin" }) }); setSetup(r); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } };
   const enable = async () => { if (code.length !== 6) { toast.error("کد ۶ رقمی را وارد کنید"); return; } setBusy(true); try { const r = await api<any>("/api/auth/2fa", { method: "POST", body: JSON.stringify({ action: "enable", code }) }); toast.success("ورود دو مرحله‌ای فعال شد."); setSetup(null); setCode(""); if (r.recoveryCodes?.length) setRecoveryCodes(r.recoveryCodes); load(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } };
@@ -322,6 +364,37 @@ export function SecurityTab() {
   const revokeOthers = async () => { try { await api("/api/auth/sessions", { method: "DELETE" }); load(); toast.success("سایر نشست‌ها باطل شدند."); } catch (e: any) { toast.error(e.message); } };
   return (
     <div className="space-y-4">
+      <SectionCard title="شماره موبایل" description="برای ورود پیامکی و تأیید هویت دو مرحله‌ای">
+        <div className="space-y-3 max-w-lg">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-muted-foreground">شماره ثبت‌شده:</span>
+            {myPhone ? (
+              <>
+                <span dir="ltr" className="font-medium">{toFa(myPhone)}</span>
+                <Badge variant="outline" className={myPhoneVerified ? "text-emerald-700 border-emerald-500/30" : "text-amber-700 border-amber-500/30"}>
+                  {myPhoneVerified ? "تأییدشده" : "تأییدنشده"}
+                </Badge>
+              </>
+            ) : <Badge variant="outline">ثبت نشده</Badge>}
+          </div>
+          {!phoneChallenge ? (
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input dir="ltr" inputMode="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="09121234567" />
+              <Button onClick={requestPhoneChange} disabled={phoneBusy} className="shrink-0">{phoneBusy ? "در حال ارسال…" : myPhone ? "تغییر شماره موبایل" : "ثبت شماره موبایل"}</Button>
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-lg border p-3">
+              <p className="text-xs text-muted-foreground">کد ۶ رقمی ارسال‌شده به <span dir="ltr">{phoneMasked}</span> را وارد کنید.</p>
+              <div className="flex gap-2">
+                <Input dir="ltr" inputMode="numeric" maxLength={6} value={phoneCode} onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="123456" className="text-left font-mono tracking-widest" />
+                <Button onClick={verifyPhoneChange} disabled={phoneBusy}>تأیید شماره</Button>
+                <Button variant="outline" onClick={() => { setPhoneChallenge(""); setPhoneCode(""); }}>لغو</Button>
+              </div>
+            </div>
+          )}
+          <p className="text-[11px] text-muted-foreground">این شماره برای ورود پیامکی (کد یک‌بارمصرف) استفاده می‌شود و فقط پس از تأیید کد ذخیره می‌گردد.</p>
+        </div>
+      </SectionCard>
       <SectionCard title="ورود دو مرحله‌ای (2FA)" description="با اپ Authenticator (Google Authenticator / Authy) کد ۶ رقمی تولید کنید">
         {recoveryCodes.length > 0 && (
           <div className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 space-y-2">

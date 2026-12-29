@@ -24,6 +24,7 @@ interface OperatorUser {
   email: string;
   name: string;
   role: string;
+  phone?: string;
   createdAt: string;
   avatarUrl?: string | null;
 }
@@ -45,16 +46,19 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [resetUser, setResetUser] = React.useState<OperatorUser | null>(null);
   const [resetPass, setResetPass] = React.useState("");
+  const [resetPhone, setResetPhone] = React.useState("");
   const [resetBusy, setResetBusy] = React.useState(false);
 
   // Add-operator form
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
+  const [phone, setPhone] = React.useState("");
   const [password, setPassword] = React.useState("");
 
   const resetForm = () => {
     setName("");
     setEmail("");
+    setPhone("");
     setPassword("");
   };
 
@@ -74,6 +78,7 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
         body: JSON.stringify({
           name: name.trim(),
           email: email.trim(),
+          phone: phone.trim(),
           password,
           role: "operator",
         }),
@@ -91,12 +96,21 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
 
   const resetPassword = async () => {
     if (!resetUser) return;
-    if (resetPass.length < 8) { toast.error("رمز عبور باید حداقل ۸ کاراکتر باشد"); return; }
+    if (resetPass && resetPass.length < 8) { toast.error("رمز عبور باید حداقل ۸ کاراکتر باشد"); return; }
+    if (!resetPass && !resetPhone.trim()) { toast.error("رمز عبور یا شماره موبایل را وارد کنید"); return; }
     setResetBusy(true);
     try {
-      await api(`/api/tenants/${tenantId}/operators`, { method: "PATCH", body: JSON.stringify({ userId: resetUser.id, password: resetPass }) });
-      toast.success("رمز عبور کاربر تغییر کرد و نشست‌های او باطل شد.");
-      setResetUser(null); setResetPass("");
+      await api(`/api/tenants/${tenantId}/operators`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          userId: resetUser.id,
+          ...(resetPass ? { password: resetPass } : {}),
+          phone: resetPhone.trim(),
+        }),
+      });
+      toast.success("اطلاعات کاربر به‌روزرسانی شد.");
+      setResetUser(null); setResetPass(""); setResetPhone("");
+      reload();
     } catch (e: any) { toast.error(e.message || "خطا"); } finally { setResetBusy(false); }
   };
 
@@ -174,6 +188,16 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
                   />
                 </div>
                 <div className="space-y-1.5">
+                  <Label>شماره موبایل (برای ورود پیامکی)</Label>
+                  <Input
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="09121234567"
+                    dir="ltr"
+                    inputMode="tel"
+                  />
+                </div>
+                <div className="space-y-1.5">
                   <Label>گذرواژه *</Label>
                   <Input
                     type="password"
@@ -185,7 +209,7 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
                   />
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  اپراتور با ایمیل و گذرواژه بالا می‌تواند وارد پنل اپراتور شود.
+                  اپراتور با ایمیل و گذرواژه بالا می‌تواند وارد پنل اپراتور شود. اگر ورود پیامکی فعال باشد، برای ورود به شماره موبایل تأییدشده نیاز دارد.
                 </p>
               </div>
               <DialogFooter>
@@ -255,7 +279,7 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
                       </TableCell>
                       <TableCell>
                         {!isOwner && (
-                          <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" title="تغییر رمز عبور" onClick={() => { setResetUser(u); setResetPass(""); }}>
+                          <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" title="ویرایش کاربر / تغییر رمز عبور" onClick={() => { setResetUser(u); setResetPass(""); setResetPhone(u.phone || ""); }}>
                             <KeyRound className="size-3.5" />
                           </Button>
                         )}
@@ -285,13 +309,23 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
       <Dialog open={!!resetUser} onOpenChange={(o) => { if (!o) setResetUser(null); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>تغییر رمز عبور {resetUser?.name}</DialogTitle>
-            <DialogDescription>رمز عبور جدید (حداقل ۸ کاراکتر) وارد کنید؛ همه نشست‌های این کاربر باطل می‌شوند.</DialogDescription>
+            <DialogTitle>ویرایش کاربر {resetUser?.name}</DialogTitle>
+            <DialogDescription>شماره موبایل و/یا رمز عبور جدید را وارد کنید. تغییر رمز همه نشست‌های این کاربر را باطل می‌کند.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-2"><Label>رمز عبور جدید</Label><Input dir="ltr" type="password" value={resetPass} onChange={(e) => setResetPass(e.target.value)} /></div>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label>شماره موبایل</Label>
+              <Input dir="ltr" inputMode="tel" value={resetPhone} onChange={(e) => setResetPhone(e.target.value)} placeholder="09121234567" />
+              <p className="text-[11px] text-muted-foreground">خالی بگذارید تا شماره فعلی حذف شود.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label>رمز عبور جدید (اختیاری)</Label>
+              <Input dir="ltr" type="password" value={resetPass} onChange={(e) => setResetPass(e.target.value)} placeholder="برای عدم تغییر خالی بگذارید" />
+            </div>
+          </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setResetUser(null)}>انصراف</Button>
-            <Button onClick={resetPassword} disabled={resetBusy}>{resetBusy ? "در حال ذخیره…" : "تغییر رمز"}</Button>
+            <Button onClick={resetPassword} disabled={resetBusy}>{resetBusy ? "در حال ذخیره…" : "ذخیره"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

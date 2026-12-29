@@ -33,6 +33,7 @@ import {
   Mail,
   User,
   Lock,
+  Phone,
   PartyPopper,
   Loader2,
   type LucideIcon,
@@ -70,6 +71,7 @@ interface FormState {
   ownerEmail: string;
   ownerName: string;
   ownerPassword: string;
+  ownerPhone: string;
 }
 
 const INITIAL: FormState = {
@@ -84,6 +86,7 @@ const INITIAL: FormState = {
   ownerEmail: "",
   ownerName: "",
   ownerPassword: "",
+  ownerPhone: "",
 };
 
 export function SignupPage() {
@@ -97,6 +100,7 @@ export function SignupPage() {
   const [redirectingToCheckout, setRedirectingToCheckout] = useState(false);
   const [checkoutPlanName, setCheckoutPlanName] = useState("");
   const [currency, setCurrency] = useState("toman");
+  const [smsLoginEnabled, setSmsLoginEnabled] = useState(false);
 
   // Phone validation (Iranian phone-like)
   const phoneValid = (v: string) => /^[\d۰-۹\-+\s()]{7,}$/.test(toEnDigits(v));
@@ -117,12 +121,13 @@ export function SignupPage() {
       try {
         const [planData, settings] = await Promise.all([
           api<Plan[]>("/api/plans"),
-          api<{ currency: string }>("/api/public/settings").catch(() => ({ currency: "toman" })),
+          api<{ currency: string; smsLoginEnabled?: boolean }>("/api/public/settings").catch(() => ({ currency: "toman", smsLoginEnabled: false })),
         ]);
         const selfServe = planData.filter((p) => p.selfServe !== false && p.isActive !== false && p.isPublic !== false);
         const usable = selfServe.length ? selfServe : planData;
         setPlans(usable);
         setCurrency(settings.currency || "toman");
+        setSmsLoginEnabled(settings.smsLoginEnabled === true);
         const fromUrl = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("plan") || "" : "";
         const chosen = findPlanByKey(usable, fromUrl);
         if (chosen) setForm((f) => f.planCode ? f : { ...f, planCode: chosen.code });
@@ -142,7 +147,7 @@ export function SignupPage() {
     if (step === 2) return form.name.trim().length >= 2 && phoneValid(form.phone);
     // Empty planCode is a valid explicit choice: start the free trial only.
     if (step === 3) return true;
-    if (step === 4) return emailValid(form.ownerEmail) && form.ownerName.trim().length >= 2 && form.ownerPassword.length >= 8;
+    if (step === 4) return emailValid(form.ownerEmail) && form.ownerName.trim().length >= 2 && form.ownerPassword.length >= 8 && (form.ownerPhone ? phoneValid(form.ownerPhone) : !smsLoginEnabled);
     return false;
   };
 
@@ -163,6 +168,14 @@ export function SignupPage() {
       toast.error("رمز عبور باید حداقل ۸ کاراکتر باشد");
       return;
     }
+    if (form.ownerPhone && !phoneValid(form.ownerPhone)) {
+      toast.error("شماره موبایل معتبر وارد کنید");
+      return;
+    }
+    if (smsLoginEnabled && !form.ownerPhone.trim()) {
+      toast.error("وارد کردن شماره موبایل برای ورود پیامکی الزامی است");
+      return;
+    }
     setSubmitting(true);
     try {
       const created = await api<{ tenant?: { id?: string }; checkoutInvoiceId?: string | null }>("/api/tenants", {
@@ -179,6 +192,7 @@ export function SignupPage() {
           ownerEmail: form.ownerEmail.toLowerCase(),
           ownerName: form.ownerName,
           ownerPassword: form.ownerPassword,
+          ...(form.ownerPhone.trim() ? { ownerPhone: toEnDigits(form.ownerPhone) } : {}),
           ...(referralCode ? { referralCode } : {}),
         }),
       });
@@ -193,6 +207,12 @@ export function SignupPage() {
           ? "حساب شما ساخته شد! در حال انتقال به صفحه پرداخت…"
           : "منشی شما ساخته شد! در حال ورود…"
       );
+      // When SMS login is active, do not auto-login: the user must complete the SMS step.
+      if (smsLoginEnabled) {
+        toast.info("حساب ساخته شد؛ برای ورود، رمز عبور و کد پیامکی را وارد کنید.");
+        timerRef.current = setTimeout(() => setView("login"), 1600);
+        return;
+      }
       // Auto-login with user's password
       try {
         const session = await api<Session>("/api/auth/login", {
@@ -639,6 +659,25 @@ export function SignupPage() {
                         <p className="text-[11px] text-destructive">ایمیل معتبر وارد کنید</p>
                       )}
                     </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="ownerPhone">شماره موبایل {smsLoginEnabled ? "*" : "(برای ورود پیامکی)"}</Label>
+                    <div className="relative">
+                      <Phone className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                      <Input
+                        id="ownerPhone"
+                        dir="ltr"
+                        inputMode="tel"
+                        value={form.ownerPhone}
+                        onChange={(e) => update("ownerPhone", e.target.value)}
+                        placeholder="09121234567"
+                        className="pr-9 text-left"
+                        autoComplete="tel"
+                      />
+                    </div>
+                    {form.ownerPhone && !phoneValid(form.ownerPhone) && (
+                      <p className="text-[11px] text-destructive">شماره موبایل معتبر وارد کنید</p>
+                    )}
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="ownerPassword">رمز عبور *</Label>

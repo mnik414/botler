@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { parseJsonLimited } from "@/lib/http";
 import { db } from "@/lib/db";
 import { getBusinessType } from "@/lib/business-types";
-import { buildChunks } from "@/lib/ai-engine";
+import { buildChunks, normalizePhone } from "@/lib/ai-engine";
 import { isResponse, requireRole } from "@/lib/auth";
+import { getActiveSmsAuth, isPhoneAssignedToOtherUser } from "@/lib/sms-auth";
 import { clientIp, rateLimit, rateLimitDurable, tooManyRequests } from "@/lib/rate-limit";
 import { createOneTimeToken } from "@/lib/accounts";
 import { sendMail, appBaseUrl } from "@/lib/mailer";
@@ -99,6 +100,7 @@ export async function POST(req: Request) {
       ownerEmail,
       ownerName,
       ownerPassword,
+      ownerPhone = "",
       referralCode,
     } = body;
 
@@ -116,6 +118,18 @@ export async function POST(req: Request) {
     }
     const existingUser = await db.user.findUnique({ where: { email: ownerEmail.toLowerCase().trim() }, select: { id: true } });
     if (existingUser) return NextResponse.json({ error: "این ایمیل قبلاً ثبت شده است" }, { status: 409 });
+    let ownerPhoneNormalized = "";
+    if (typeof ownerPhone === "string" && ownerPhone.trim()) {
+      ownerPhoneNormalized = normalizePhone(ownerPhone);
+      if (!ownerPhoneNormalized) return NextResponse.json({ error: "شماره موبایل معتبر ایران وارد کنید" }, { status: 400 });
+      if (await isPhoneAssignedToOtherUser(ownerPhoneNormalized)) {
+        return NextResponse.json({ error: "این شماره موبایل قبلاً ثبت شده است" }, { status: 409 });
+      }
+    }
+    const smsAuth = await getActiveSmsAuth().catch(() => null);
+    if (smsAuth && !ownerPhoneNormalized) {
+      return NextResponse.json({ error: "با فعال بودن ورود پیامکی، وارد کردن شماره موبایل مالک الزامی است" }, { status: 400 });
+    }
 
     const bt = getBusinessType(businessType);
     const settingsForSignup = await getPlatformSettings();
@@ -195,6 +209,7 @@ export async function POST(req: Request) {
           role: "business_owner",
           tenantId: tenant.id,
           passwordHash,
+          phone: ownerPhoneNormalized,
         },
       });
 

@@ -3,13 +3,14 @@ import { db } from "@/lib/db";
 import { isResponse, requireRole } from "@/lib/auth";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { getPlatformSettings, savePlatformSettings } from "@/lib/config";
+import { getSmsAuthSettingsView, saveSmsAuthSettings } from "@/lib/sms-auth";
 import { writeAudit } from "@/lib/audit";
 
 export async function GET(req: Request) {
   try {
     const auth = await requireRole(req, ["super_admin"]);
     if (isResponse(auth)) return auth;
-    const [settings, plans, providers] = await Promise.all([
+    const [settings, plans, providers, smsAuth] = await Promise.all([
       getPlatformSettings(),
       db.plan.findMany({ orderBy: [{ sortOrder: "asc" }, { priceMonthly: "asc" }], select: { id: true, code: true, slug: true, name: true, priceMonthly: true } }),
       db.aiProvider.findMany({
@@ -17,8 +18,9 @@ export async function GET(req: Request) {
         select: { id: true, name: true, type: true, model: true, isActive: true, isGlobal: true, tenant: { select: { name: true } } },
         take: 200,
       }),
+      getSmsAuthSettingsView(),
     ]);
-    return NextResponse.json({ settings, plans, providers });
+    return NextResponse.json({ settings, plans, providers, smsAuth });
   } catch (e) {
     return handleRouteError(e, "admin/settings GET");
   }
@@ -30,6 +32,15 @@ export async function PATCH(req: Request) {
     if (isResponse(auth)) return auth;
     const body = await parseJsonLimited<any>(req, 32 * 1024);
     const before = await getPlatformSettings();
+    const beforeSmsAuth = await getSmsAuthSettingsView();
+    let smsAuthAfter: Awaited<ReturnType<typeof getSmsAuthSettingsView>> | null = null;
+    if (body.smsAuth && typeof body.smsAuth === "object" && !Array.isArray(body.smsAuth)) {
+      try {
+        smsAuthAfter = await saveSmsAuthSettings(body.smsAuth as Record<string, unknown>);
+      } catch (e: any) {
+        return NextResponse.json({ error: e instanceof Error ? e.message : "تنظیمات پیامک نامعتبر است" }, { status: 400 });
+      }
+    }
     const patch: any = {};
     if (typeof body.platformName === "string" && body.platformName.trim()) patch.platformName = body.platformName.trim().slice(0, 100);
     if (typeof body.supportEmail === "string") patch.supportEmail = body.supportEmail.trim().slice(0, 200);
@@ -165,8 +176,13 @@ export async function PATCH(req: Request) {
     }
     await savePlatformSettings(patch);
     const after = await getPlatformSettings();
-    await writeAudit({ req, actor: auth, action: "admin.settings_updated", targetType: "platform_settings", targetId: "global", before, after });
-    return NextResponse.json({ ok: true, settings: after });
+    const afterSmsAuth = smsAuthAfter || await getSmsAuthSettingsView();
+    await writeAudit({
+      req, actor: auth, action: "admin.settings_updated", targetType: "platform_settings", targetId: "global",
+      before: { ...before, smsAuth: beforeSmsAuth },
+      after: { ...after, smsAuth: afterSmsAuth },
+    });
+    return NextResponse.json({ ok: true, settings: after, smsAuth: afterSmsAuth });
   } catch (e) {
     return handleRouteError(e, "admin/settings PATCH");
   }

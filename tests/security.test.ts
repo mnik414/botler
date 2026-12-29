@@ -23,6 +23,7 @@ import { PLATFORM_NAME, SUPPORT_EMAIL } from "../src/lib/branding";
 import { BOTLER_TENANT_SLUG } from "../src/lib/botler";
 import { redactSecrets, redactFields } from "../src/lib/redact";
 import { generateRecoveryCodes, formatRecoveryCode, normalizeRecoveryCode, hashRecoveryCode } from "../src/lib/recovery-codes";
+import { normalizeSmsPhone, maskSmsPhone, generateSmsCode } from "../src/lib/sms-auth";
 
 function reqWith(headers: Record<string, string>): Request {
   return new Request("http://localhost/api/test", { headers });
@@ -361,4 +362,17 @@ test("receipt image processing: accepts PNG/JPEG/WebP, re-encodes clean WebP, re
   await assert.rejects(() => processReceiptImage(png, 100), (e: any) => e instanceof ReceiptError && e.status === 413);
   const huge = await sharp({ create: { width: 10001, height: 16, channels: 3, background: { r: 0, g: 0, b: 0 } } }).png().toBuffer();
   await assert.rejects(() => processReceiptImage(huge, 10 * 1024 * 1024), (e: any) => e instanceof ReceiptError && e.status === 413 && e.code === "RECEIPT_DIMENSIONS_TOO_LARGE");
+});
+
+test("SMS login phone normalization, masking and OTP generation", () => {
+  assert.equal(normalizeSmsPhone("09121234567"), "+989121234567");
+  assert.equal(normalizeSmsPhone("+98 912 123 4567"), "+989121234567");
+  assert.equal(normalizeSmsPhone("۰۹۱۲۱۲۳۴۵۶۷"), "+989121234567");
+  assert.equal(normalizeSmsPhone("02112345678"), "");
+  assert.equal(normalizeSmsPhone("not-a-phone"), "");
+  assert.equal(maskSmsPhone("09121234567"), "+98912****567");
+  for (let i = 0; i < 50; i++) {
+    const code = generateSmsCode();
+    assert.match(code, /^\d{6}$/);
+  }
 });

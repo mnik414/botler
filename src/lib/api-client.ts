@@ -51,6 +51,8 @@ export interface Session {
   role: string;
   avatarUrl?: string;
   emailVerified?: boolean;
+  phone?: string | null;
+  phoneVerified?: boolean;
   twoFactorEnabled?: boolean;
   impersonatedBy?: string | null;
   tenant: { id: string; slug: string; name: string; businessType: string; accentColor: string; status?: string } | null;

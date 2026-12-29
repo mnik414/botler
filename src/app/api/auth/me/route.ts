@@ -22,6 +22,8 @@ export async function GET(req: Request) {
       role: user.role,
       avatarUrl: user.avatarUrl,
       emailVerified: !!user.emailVerifiedAt,
+      phone: user.phone || null,
+      phoneVerified: !!user.phoneVerifiedAt,
       twoFactorEnabled: user.twoFactorEnabled,
       impersonatedBy: auth.impersonatedBy || null,
       tenant: user.tenant

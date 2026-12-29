@@ -6,6 +6,8 @@ import { writeAudit } from "@/lib/audit";
 import { handleRouteError } from "@/lib/http";
 import { isResponse, requireTenantOwner } from "@/lib/auth";
 import { guardCount } from "@/lib/plan-guards";
+import { normalizePhone } from "@/lib/ai-engine";
+import { isPhoneAssignedToOtherUser } from "@/lib/sms-auth";
 
 const ALLOWED_ROLES = ["operator", "business_owner"];
 
@@ -17,7 +19,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   const users = await db.user.findMany({
     where: { tenantId: auth.tenantId },
-    select: { id: true, email: true, name: true, role: true, createdAt: true, avatarUrl: true },
+    select: { id: true, email: true, name: true, role: true, phone: true, createdAt: true, avatarUrl: true },
     orderBy: { createdAt: "asc" },
   });
   return NextResponse.json(users);
@@ -34,7 +36,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
 
-  const { name, email, password, role = "operator" } = body;
+  const { name, email, password, phone = "", role = "operator" } = body;
   if (typeof name !== "string" || typeof email !== "string" || typeof password !== "string" || !name.trim() || !email.trim() || !password) {
     return NextResponse.json({ error: "name, email, password required" }, { status: 400 });
   }
@@ -60,6 +62,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const normalizedEmail = email.toLowerCase().trim();
   const existing = await db.user.findUnique({ where: { email: normalizedEmail }, select: { id: true } });
   if (existing) return NextResponse.json({ error: "این ایمیل قبلاً ثبت شده است" }, { status: 409 });
+  let normalizedPhone = "";
+  if (typeof phone === "string" && phone.trim()) {
+    normalizedPhone = normalizePhone(phone);
+    if (!normalizedPhone) return NextResponse.json({ error: "شماره موبایل معتبر ایران وارد کنید" }, { status: 400 });
+    if (await isPhoneAssignedToOtherUser(normalizedPhone)) {
+      return NextResponse.json({ error: "این شماره موبایل قبلاً ثبت شده است" }, { status: 409 });
+    }
+  }
 
   const passwordHash = await bcrypt.hash(password, 12);
   const user = await db.user.create({
@@ -69,9 +79,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       passwordHash,
       role,
       tenantId: auth.tenantId,
+      phone: normalizedPhone,
       emailVerifiedAt: new Date(),
     },
-    select: { id: true, email: true, name: true, role: true, createdAt: true },
+    select: { id: true, email: true, name: true, role: true, phone: true, createdAt: true },
   });
   await writeAudit({ req, actor: auth, tenantId: auth.tenantId, action: "owner.team_member_created", targetType: "user", targetId: user.id, after: { email: user.email, role: user.role } });
   return NextResponse.json(user, { status: 201 });
@@ -117,7 +128,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const auth = await requireTenantOwner(req, id);
     if (isResponse(auth)) return auth;
     const body = await (await import("@/lib/http")).parseJsonLimited<any>(req, 16 * 1024);
-    const { userId, name, role, password } = body;
+    const { userId, name, role, password, phone } = body;
     if (typeof userId !== "string" || !userId) return NextResponse.json({ error: "userId الزامی است" }, { status: 400 });
     const target = await db.user.findFirst({ where: { id: userId, tenantId: auth.tenantId, deletedAt: null } });
     if (!target) return NextResponse.json({ error: "کاربر یافت نشد" }, { status: 404 });
@@ -143,6 +154,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       data.passwordHash = await bcrypt.hash(password, 12);
       data.tokenVersion = { increment: 1 };
     }
+    if (phone !== undefined) {
+      if (phone !== null && typeof phone !== "string") return NextResponse.json({ error: "شماره موبایل نامعتبر است" }, { status: 400 });
+      const normalizedPhone = typeof phone === "string" && phone.trim() ? normalizePhone(phone) : "";
+      if (typeof phone === "string" && phone.trim() && !normalizedPhone) {
+        return NextResponse.json({ error: "شماره موبایل معتبر ایران وارد کنید" }, { status: 400 });
+      }
+      if (normalizedPhone && (await isPhoneAssignedToOtherUser(normalizedPhone, userId))) {
+        return NextResponse.json({ error: "این شماره موبایل قبلاً ثبت شده است" }, { status: 409 });
+      }
+      data.phone = normalizedPhone;
+    }
     if (Object.keys(data).length === 0) return NextResponse.json({ error: "تغییری ارسال نشد" }, { status: 400 });
     if (data.tokenVersion) {
       await db.authSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
@@ -150,7 +172,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const updated = await db.user.update({
       where: { id: userId },
       data,
-      select: { id: true, email: true, name: true, role: true, createdAt: true },
+      select: { id: true, email: true, name: true, role: true, phone: true, createdAt: true },
     });
     await writeAudit({
       req, actor: auth, tenantId: auth.tenantId,

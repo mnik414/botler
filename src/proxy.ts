@@ -24,6 +24,8 @@ const CSRF_EXEMPT_PREFIXES = ["/api/channels/webhook/"];
 // Origin/Referer validation still applies when an auth cookie is present.
 const CSRF_TOKEN_EXEMPT_PATHS = new Set([
   "/api/auth/login",
+  "/api/auth/sms/request",
+  "/api/auth/sms/verify",
   "/api/auth/forgot-password",
   "/api/auth/reset-password",
   "/api/auth/verify-email",

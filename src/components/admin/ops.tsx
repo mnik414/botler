@@ -28,7 +28,7 @@ export function AdminUsers() {
   const [includeDeleted, setIncludeDeleted] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [createOpen, setCreateOpen] = React.useState(false);
-  const [createForm, setCreateForm] = React.useState({ name: "", email: "", password: "" });
+  const [createForm, setCreateForm] = React.useState({ name: "", email: "", password: "", phone: "" });
 
   const qs = new URLSearchParams({ role, includeDeleted: includeDeleted ? "1" : "0" });
   if (q.trim()) qs.set("q", q.trim());
@@ -42,7 +42,7 @@ export function AdminUsers() {
   const createUser = async () => {
     try {
       await api("/api/admin/users", { method: "POST", body: JSON.stringify(createForm) });
-      toast.success("مدیر سیستم ساخته شد."); setCreateOpen(false); setCreateForm({ name: "", email: "", password: "" }); reload();
+      toast.success("مدیر سیستم ساخته شد."); setCreateOpen(false); setCreateForm({ name: "", email: "", password: "", phone: "" }); reload();
     } catch (e: any) { toast.error(e.message || "خطا"); }
   };
 
@@ -76,7 +76,7 @@ export function AdminUsers() {
             <TableBody>
               {data.users.map((u) => (
                 <TableRow key={u.id} className={u.deletedAt ? "opacity-50" : ""}>
-                  <TableCell><div className="font-medium text-sm">{u.name}</div><div className="text-[11px] text-muted-foreground font-mono" dir="ltr">{u.email}</div></TableCell>
+                  <TableCell><div className="font-medium text-sm">{u.name}</div><div className="text-[11px] text-muted-foreground font-mono" dir="ltr">{u.email}</div>{u.phone && <div className="text-[10px] text-muted-foreground font-mono" dir="ltr">{u.phone}</div>}</TableCell>
                   <TableCell>
                     <Badge variant="outline" className="text-[10px]">{u.role}</Badge>
                   </TableCell>
@@ -112,6 +112,7 @@ export function AdminUsers() {
             <div><Label>نام</Label><Input value={createForm.name} onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })} /></div>
             <div><Label>ایمیل</Label><Input dir="ltr" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} /></div>
             <div><Label>رمز عبور (حداقل ۸)</Label><Input dir="ltr" type="password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} /></div>
+            <div><Label>شماره موبایل (برای ورود پیامکی)</Label><Input dir="ltr" inputMode="tel" value={createForm.phone} onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })} placeholder="09121234567" /></div>
           </div>
           <DialogFooter><Button variant="outline" onClick={() => setCreateOpen(false)}>انصراف</Button><Button onClick={createUser}>ایجاد</Button></DialogFooter>
         </DialogContent>
@@ -124,19 +125,62 @@ export function AdminUsers() {
 export function AdminSettings() {
   const { data, loading, error, reload } = useAsync<any>(() => api("/api/admin/settings"), []);
   const [form, setForm] = React.useState<any>(null);
+  const [smsForm, setSmsForm] = React.useState<any>(null);
+  const [smsToken, setSmsToken] = React.useState("");
+  const [smsClear, setSmsClear] = React.useState(false);
+  const [testPhone, setTestPhone] = React.useState("");
+  const [testingSms, setTestingSms] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
-  React.useEffect(() => { if (data) setForm(JSON.parse(JSON.stringify(data.settings))); }, [data]);
+  React.useEffect(() => {
+    if (!data) return;
+    setForm(JSON.parse(JSON.stringify(data.settings)));
+    const s = data.smsAuth || {};
+    setSmsForm({
+      enabled: !!s.enabled,
+      sendMethod: s.sendMethod || "line",
+      senderLine: s.senderLine || "",
+      loginTemplate: s.loginTemplate || "",
+      loginMode: s.loginMode || "password_sms",
+      hasApiToken: !!s.hasApiToken,
+      ready: !!s.ready,
+    });
+  }, [data]);
   if (loading) return <div className="space-y-3"><Skeleton className="h-10 w-full" /><Skeleton className="h-96 w-full" /></div>;
-  if (error || !data || !form) return <ErrorState message={error || "خطا"} onReload={reload} />;
+  if (error || !data || !form || !smsForm) return <ErrorState message={error || "خطا"} onReload={reload} />;
   const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }));
+  const setSms = (k: string, v: any) => setSmsForm((f: any) => ({ ...f, [k]: v }));
   const setLimit = (k: string, v: any) => setForm((f: any) => ({ ...f, limits: { ...f.limits, [k]: Number(v) } }));
   const setFlag = (k: string, v: boolean) => setForm((f: any) => ({ ...f, featureFlags: { ...f.featureFlags, [k]: v } }));
   const save = async () => {
     setSaving(true);
     try {
-      const r = await api("/api/admin/settings", { method: "PATCH", body: JSON.stringify(form) });
-      toast.success("تنظیمات پلتفرم ذخیره شد."); setForm(JSON.parse(JSON.stringify(r.settings)));
+      const payload = {
+        ...form,
+        smsAuth: {
+          enabled: smsForm.enabled,
+          sendMethod: smsForm.sendMethod,
+          senderLine: smsForm.senderLine,
+          loginTemplate: smsForm.loginTemplate,
+          loginMode: smsForm.loginMode,
+          ...(smsToken.trim() ? { apiToken: smsToken.trim() } : {}),
+          ...(smsClear ? { clearApiToken: true } : {}),
+        },
+      };
+      const r = await api<any>("/api/admin/settings", { method: "PATCH", body: JSON.stringify(payload) });
+      toast.success("تنظیمات پلتفرم ذخیره شد.");
+      setForm(JSON.parse(JSON.stringify(r.settings)));
+      if (r.smsAuth) setSmsForm({ ...r.smsAuth });
+      setSmsToken(""); setSmsClear(false);
     } catch (e: any) { toast.error(e.message || "خطا"); } finally { setSaving(false); }
+  };
+  const testSms = async () => {
+    if (!testPhone.trim()) { toast.error("شماره موبایل تست را وارد کنید"); return; }
+    setTestingSms(true);
+    try {
+      const r = await api<{ message?: string }>("/api/admin/sms/test", { method: "POST", body: JSON.stringify({ phone: testPhone.trim() }) });
+      toast.success(r.message || "پیامک تست ارسال شد.");
+    } catch (e: any) { toast.error(e.message || "ارسال پیامک تست ناموفق بود"); }
+    finally { setTestingSms(false); }
   };
   const providers = data.providers || [];
   return (
@@ -171,6 +215,96 @@ export function AdminSettings() {
           <div className="space-y-1.5"><Label htmlFor="settings-widget-ttl">اعتبار نشست ویجت (ثانیه)</Label><Input id="settings-widget-ttl" dir="ltr" type="number" value={form.widgetSessionTtlSec} onChange={(e) => set("widgetSessionTtlSec", Number(e.target.value))} /></div>
         </div>
         <div className="space-y-1.5 mt-4"><Label htmlFor="settings-prompt-addendum">افزوده به پرامپت سیستم همه منشی‌ها (اختیاری)</Label><Textarea id="settings-prompt-addendum" rows={2} value={form.basePromptAddendum || ""} onChange={(e) => set("basePromptAddendum", e.target.value)} /></div>
+      </SectionCard>
+
+      <SectionCard title="ورود با پیامک (کاوه‌نگار)" description="تأیید شماره موبایل با کد یک‌بارمصرف؛ پس از فعال‌سازی، پیش‌فرض ورود چندمرحله‌ای «رمز عبور سپس کد پیامکی» است">
+        <div className="grid sm:grid-cols-2 gap-3">
+          <label className="flex items-start justify-between gap-3 rounded-lg border p-3 text-xs">
+            <span>
+              <span className="font-medium block">فعال‌سازی ورود با پیامک</span>
+              <span className="text-muted-foreground leading-5">
+                {smsForm.enabled ? "فعال است" : "غیرفعال است"} — پس از فعال‌سازی، حالت پیش‌فرض «رمز عبور + کد پیامکی» است.
+              </span>
+            </span>
+            <Switch checked={!!smsForm.enabled} onCheckedChange={(v) => setSms("enabled", v)} aria-label="فعال‌سازی ورود با پیامک" />
+          </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="sms-login-mode">حالت ورود با پیامک</Label>
+            <Select value={smsForm.loginMode || "password_sms"} onValueChange={(v) => setSms("loginMode", v)}>
+              <SelectTrigger id="sms-login-mode"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="password_sms">رمز عبور + کد پیامکی (چندمرحله‌ای — پیش‌فرض)</SelectItem>
+                <SelectItem value="password_or_sms">رمز عبور یا کد پیامکی (هر دو روش فعال)</SelectItem>
+                <SelectItem value="sms_only">فقط کد پیامکی (بدون رمز عبور)</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-[10px] text-muted-foreground leading-4">
+              {smsForm.loginMode === "sms_only"
+                ? "در این حالت ورود با رمز عبور غیرفعال است؛ همه کاربران باید شماره موبایل ثبت‌شده داشته باشند."
+                : smsForm.loginMode === "password_or_sms"
+                  ? "کاربر می‌تواند با رمز عبور یا با کد پیامکی وارد شود."
+                  : "ابتدا رمز عبور بررسی می‌شود، سپس کد پیامکی به شماره ثبت‌شده ارسال و تأیید می‌شود."}
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sms-send-method">روش ارسال کاوه‌نگار</Label>
+            <Select value={smsForm.sendMethod || "line"} onValueChange={(v) => setSms("sendMethod", v)}>
+              <SelectTrigger id="sms-send-method"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="line">خط اختصاصی (SMS ساده)</SelectItem>
+                <SelectItem value="template">قالب کاوه‌نگار (Verify Lookup)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sms-api-token">توکن API کاوه‌نگار</Label>
+            <Input
+              id="sms-api-token"
+              dir="ltr"
+              type="password"
+              autoComplete="new-password"
+              value={smsToken}
+              onChange={(e) => setSmsToken(e.target.value)}
+              placeholder={smsForm.hasApiToken ? "ذخیره شده — برای تغییر وارد کنید" : "توکن API کاوه‌نگار"}
+            />
+            {smsForm.hasApiToken && (
+              <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <input type="checkbox" checked={smsClear} onChange={(e) => setSmsClear(e.target.checked)} />
+                حذف توکن ذخیره‌شده
+              </label>
+            )}
+            <p className="text-[10px] text-muted-foreground">توکن به‌صورت رمزنگاری‌شده ذخیره می‌شود و به مرورگر برنمی‌گردد.</p>
+          </div>
+          {smsForm.sendMethod === "template" ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="sms-login-template">نام قالب ورود (Template)</Label>
+              <Input id="sms-login-template" dir="ltr" value={smsForm.loginTemplate || ""} onChange={(e) => setSms("loginTemplate", e.target.value)} placeholder="botler-login" />
+              <p className="text-[10px] text-muted-foreground">قالب باید در کاوه‌نگار با متغیر <code dir="ltr">%token%</code> برای کد ورود تعریف شده باشد.</p>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="sms-sender-line">خط اختصاصی ارسال (Sender)</Label>
+              <Input id="sms-sender-line" dir="ltr" value={smsForm.senderLine || ""} onChange={(e) => setSms("senderLine", e.target.value)} placeholder="مثلاً 10004346" />
+              <p className="text-[10px] text-muted-foreground">شماره خط اختصاصی کاوه‌نگار که پیامک کد ورود از آن ارسال می‌شود.</p>
+            </div>
+          )}
+        </div>
+        <div className="mt-4 rounded-lg border p-3 space-y-2">
+          <div className="text-xs font-medium flex items-center gap-2 flex-wrap">
+            وضعیت تنظیمات:
+            <Badge variant="outline" className={smsForm.ready ? "text-emerald-700 border-emerald-500/30" : "text-amber-700 border-amber-500/30"}>
+              {smsForm.ready ? "آماده" : smsForm.enabled ? "ناقص" : "غیرفعال"}
+            </Badge>
+            {smsForm.hasApiToken && <Badge variant="outline">توکن ذخیره‌شده</Badge>}
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Input dir="ltr" inputMode="tel" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="شماره موبایل تست: 09121234567" />
+            <Button type="button" size="sm" variant="outline" onClick={testSms} disabled={testingSms || !smsForm.ready} className="shrink-0">
+              {testingSms ? <Loader2 className="size-3.5 animate-spin" /> : "ارسال پیامک تست"}
+            </Button>
+          </div>
+          <p className="text-[10px] text-muted-foreground">برای ارسال تست، ابتدا تنظیمات را ذخیره کنید تا وضعیت «آماده» شود.</p>
+        </div>
       </SectionCard>
 
       <SectionCard title="دستیار صفحه و گفتار صوتی" description="کلید اصلی اقدامات روی صفحه سایت مشتریان، سقف‌ها و ارائه‌دهنده تبدیل گفتار به متن">
