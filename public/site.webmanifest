@@ -1,30 +1,59 @@
 {
+  "id": "/",
   "name": "باتلر | منشی هوشمند کسب‌وکارها",
   "short_name": "باتلر",
-  "description": "پلتفرم ساخت منشی هوشمند هوش مصنوعی اختصاصی برای کسب‌وکارها",
+  "description": "پلتفرم ساخت منشی هوشمند هوش مصنوعی اختصاصی برای کسب‌وکارها — پنل مدیریت، اپراتور و اعلان درخواست‌های اپراتور",
   "lang": "fa",
   "dir": "rtl",
-  "start_url": "/",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#ffffff",
   "theme_color": "#059669",
+  "categories": ["business", "productivity"],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "/android-chrome-192x192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
       "src": "/android-chrome-512x512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
       "src": "/maskable-icon-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "پنل اپراتور",
+      "short_name": "اپراتور",
+      "description": "پاسخ به گفتگوهای ارجاع‌شده به اپراتور",
+      "url": "/?view=operator",
+      "icons": [{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "داشبورد کسب‌وکار",
+      "short_name": "داشبورد",
+      "description": "مدیریت کسب‌وکار",
+      "url": "/?view=dashboard",
+      "icons": [{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "پنل مدیریت پلتفرم",
+      "short_name": "مدیریت",
+      "description": "مدیریت پلتفرم باتلر",
+      "url": "/?view=admin",
+      "icons": [{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { getPlatformSettings } from "@/lib/config";
 import { sendMail } from "@/lib/mailer";
+import { sendOperatorRequestPush } from "@/lib/push";
 
 export async function raiseAlert(opts: {
   type: string;
@@ -56,11 +57,36 @@ export async function raiseAlert(opts: {
   }
 }
 
-export async function notifyTenant(tenantId: string, type: string, title: string, body = "", link = "", userId?: string | null) {
+export async function notifyTenant(
+  tenantId: string,
+  type: string,
+  title: string,
+  body = "",
+  link = "",
+  userId?: string | null,
+  opts?: { push?: boolean },
+) {
   try {
-    return await db.notification.create({
+    const notification = await db.notification.create({
       data: { tenantId, userId: userId || null, type: type.slice(0, 50), title: title.slice(0, 200), body: body.slice(0, 1000), link: link.slice(0, 300) },
     });
+    // Web Push is intentionally limited to operator-request handoffs so admins
+    // get an instant notification on their installed PWA when a customer asks
+    // to talk to an operator.
+    if (type === "handoff" && opts?.push !== false) {
+      try {
+        await sendOperatorRequestPush(tenantId, {
+          title,
+          body,
+          url: link || "/?view=operator",
+          tag: `operator-${notification.id}`,
+          notificationId: notification.id,
+        });
+      } catch (e) {
+        logger.error("operator push notification failed", { tenantId, error: String(e) });
+      }
+    }
+    return notification;
   } catch (e) {
     logger.error("notifyTenant failed", { tenantId, error: String(e) });
   }

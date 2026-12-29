@@ -42,6 +42,7 @@ import { OperatorsTab } from "./operators";
 import { ChannelsTab } from "./channels";
 import { ProfileTab, BookingsTab, UnansweredTab, NotificationsTab, SecurityTab } from "./extras";
 import { PaymentAlert } from "./payment-alert";
+import { PwaInstallButton, PwaNotificationButton } from "@/components/pwa/pwa-provider";
 
 interface NavItem {
   key: string;
@@ -276,6 +277,8 @@ export function DashboardView() {
                   </div>
                 </SheetContent>
               </Sheet>
+              <PwaInstallButton />
+              <PwaNotificationButton />
             </div>
           </div>
         </header>

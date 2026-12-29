@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
-import { originHostFromRequest, platformHost, parseAllowedDomains, parseWidgetSettings, hostAllowed } from "@/lib/tenant-settings";
+import { originHostFromRequest, platformHost, parseAllowedDomains, parseWidgetSettings, hostAllowed, cleanChatterCustomPrompt } from "@/lib/tenant-settings";
 import { getPlatformSettings } from "@/lib/config";
 import { getEffectiveAssistantPolicy, resolveAssistantPolicy } from "@/lib/assistant-policy";
 import { AVATAR_FILE } from "@/lib/avatar/asset";
@@ -98,6 +98,8 @@ export async function POST(req: Request) {
       routeRules: settings.routeRules,
       placementToken,
       bubbleText: settings.bubbleText || "گفتگو با منشی",
+      bubbleBaseTimeoutMs: settings.bubbleBaseTimeoutMs,
+      bubbleSmartTimeout: settings.bubbleSmartTimeout,
       logoUrl: safeLogo.slice(0, 2000),
       position: settings.position === "right" ? "right" : "left",
       positionExplicit: settings.positionExplicit === true,
@@ -115,9 +117,10 @@ export async function POST(req: Request) {
         enabled: settings.aiChatterEnabled
           && settings.launcherStyle === "mascot"
           && settings.avatar.interactions.idleChatter
-          && (settings.aiChatterFunny || settings.aiChatterInformative),
+          && (settings.aiChatterFunny || settings.aiChatterInformative || (settings.aiChatterCustomEnabled && !!cleanChatterCustomPrompt(settings.aiChatterCustomPrompt))),
         funny: settings.aiChatterFunny,
         informative: settings.aiChatterInformative,
+        custom: settings.aiChatterCustomEnabled && !!cleanChatterCustomPrompt(settings.aiChatterCustomPrompt),
         personalize: settings.aiChatterPersonalize,
         cooldownSec: settings.aiChatterCooldownSec,
       },

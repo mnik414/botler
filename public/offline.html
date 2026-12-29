@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#059669">
+  <title>اتصال اینترنت قطع است | باتلر</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+      font-family: Vazirmatn, Tahoma, Arial, sans-serif; background: #f8fafc; color: #0f172a;
+    }
+    .card {
+      width: min(420px, 100%); background: #fff; border: 1px solid #e2e8f0; border-radius: 24px;
+      padding: 32px 24px; text-align: center; box-shadow: 0 18px 50px -24px rgba(15, 23, 42, .35);
+    }
+    .icon {
+      width: 72px; height: 72px; margin: 0 auto 18px; border-radius: 22px; display: grid; place-items: center;
+      background: linear-gradient(135deg, #059669, #10b981); color: white; font-size: 34px;
+    }
+    h1 { margin: 0 0 10px; font-size: 19px; }
+    p { margin: 0 0 22px; font-size: 13px; line-height: 1.9; color: #64748b; }
+    button {
+      border: 0; border-radius: 12px; background: #059669; color: white; font: inherit; font-weight: 700;
+      font-size: 14px; padding: 11px 26px; cursor: pointer;
+    }
+    button:active { transform: scale(.98); }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="icon" aria-hidden="true">🔌</div>
+    <h1>اتصال اینترنت برقرار نیست</h1>
+    <p>برنامه باتلر برای دریافت گفتگوها و اعلان‌های درخواست اپراتور به اینترنت نیاز دارد. اتصال خود را بررسی کنید و دوباره تلاش کنید.</p>
+    <button type="button" onclick="location.reload()">تلاش مجدد</button>
+  </main>
+</body>
+</html>

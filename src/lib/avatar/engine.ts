@@ -44,6 +44,10 @@ export interface AvatarMountOptions {
   // built-in static mutter pool (with cooldown control).
   chatterLines?: string[];
   chatterCooldownMs?: number;
+  // Admin-controlled speech-bubble timing. When smart mode is on, reading
+  // time scales with the bubble text length on top of the base timeout.
+  bubbleBaseTimeoutMs?: number;
+  bubbleSmartTimeout?: boolean;
   showShadow?: boolean;
   reducedMotion?: boolean;
   entrance?: boolean;
@@ -157,6 +161,24 @@ const LINES = {
   },
 };
 
+// Speech-bubble timing is controlled by the business admin: a base timeout
+// plus optional "smart" reading time that scales with text length.
+export const BUBBLE_BASE_TIMEOUT_MIN_MS = 1000;
+export const BUBBLE_BASE_TIMEOUT_MAX_MS = 30000;
+export const BUBBLE_BASE_TIMEOUT_DEFAULT_MS = 3000;
+export const BUBBLE_SMART_MS_PER_CHAR = 60;
+export const BUBBLE_DURATION_MAX_MS = 60000;
+
+export function bubbleDurationMs(text: string, opts: { baseMs?: number; smart?: boolean } = {}): number {
+  const chars = Array.from(String(text || "").trim()).length;
+  const rawBase = Number(opts.baseMs);
+  const base = Number.isFinite(rawBase)
+    ? Math.max(BUBBLE_BASE_TIMEOUT_MIN_MS, Math.min(BUBBLE_BASE_TIMEOUT_MAX_MS, Math.round(rawBase)))
+    : BUBBLE_BASE_TIMEOUT_DEFAULT_MS;
+  if (opts.smart === false) return base;
+  return Math.min(BUBBLE_DURATION_MAX_MS, base + chars * BUBBLE_SMART_MS_PER_CHAR);
+}
+
 const CSS = `
 .bav-bound{box-sizing:border-box;margin:0;padding:0;border:0;background:none;overflow:visible;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:none;cursor:grab}
 .bav-bound.bav-held{cursor:grabbing}
@@ -177,7 +199,7 @@ const CSS = `
 .bav-particle{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;will-change:transform,opacity}
 .bav-say{position:absolute;left:0;top:0;z-index:2;width:max-content;max-width:min(270px,calc(100% - 24px));background:#fff;color:#2a1b4a;border-radius:20px;padding:10px 15px;font-size:15px;line-height:1.38;font-weight:700;pointer-events:none;opacity:0;transition:opacity .18s;filter:drop-shadow(0 8px 18px rgba(30,14,60,.22));will-change:transform}
 .bav-say.bav-say-anchored{position:fixed}
-.bav-say.on{opacity:1}
+.bav-say.on{opacity:1;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .bav-say:after{content:"";position:absolute;left:var(--tail,50%);bottom:-6px;width:16px;height:16px;margin-left:-8px;background:inherit;border-radius:4px;transform:rotate(45deg);z-index:-1}
 .bav-say.bav-say-below:after{bottom:auto;top:-6px}
 .bav-portrait{display:block;position:relative;pointer-events:none;overflow:visible}
@@ -336,6 +358,10 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   const canDrag = interactive && inter.drag;
   const allowNap = interactive && inter.nap;
   const allowChatter = interactive && inter.idleChatter;
+  const bubbleBaseMs = Number.isFinite(Number(options.bubbleBaseTimeoutMs))
+    ? Math.max(BUBBLE_BASE_TIMEOUT_MIN_MS, Math.min(BUBBLE_BASE_TIMEOUT_MAX_MS, Math.round(Number(options.bubbleBaseTimeoutMs))))
+    : BUBBLE_BASE_TIMEOUT_DEFAULT_MS;
+  const bubbleSmart = options.bubbleSmartTimeout !== false;
   const allowEntrance = options.entrance !== false;
   const showShadow = options.showShadow !== false;
   const actionAllow = makeSet(inter.actions);
@@ -392,6 +418,17 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     sayEl = doc.createElement("div");
     sayEl.className = "bav-say";
     sayEl.setAttribute("dir", lang === "fa" ? "rtl" : "ltr");
+    // Clicking/tapping the visible speech bubble dismisses it immediately,
+    // without letting the event trigger the page or launcher underneath.
+    sayEl.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); });
+    sayEl.addEventListener("pointerup", (ev) => { ev.stopPropagation(); });
+    sayEl.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      clearTimer(sayTimer);
+      sayTimer = 0;
+      if (sayEl) sayEl.classList.remove("on");
+    });
     root.appendChild(ground);
     root.appendChild(sayEl);
     root.appendChild(fxNode);
@@ -674,14 +711,16 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   }
 
   // ── speech bubble ──────────────────────────────────────────────────────
-  function say(text: string, ms = 2000) {
+  function say(text: string, _ms = 2000) {
     if (!sayEl || isPortrait || !text) return;
     if (isFixed && (isOpen || hidden)) return;
-    sayEl.textContent = String(text).slice(0, 160);
+    const visibleText = String(text).slice(0, 160);
+    sayEl.textContent = visibleText;
     sayEl.classList.add("on");
     placeSay();
     clearTimer(sayTimer);
-    sayTimer = setTimer(() => { if (sayEl) sayEl.classList.remove("on"); }, ms);
+    const duration = bubbleDurationMs(visibleText, { baseMs: bubbleBaseMs, smart: bubbleSmart });
+    sayTimer = setTimer(() => { if (sayEl) sayEl.classList.remove("on"); }, duration);
   }
   function sayLocal(text: string, ms = 2000) {
     say(text, ms);
@@ -696,7 +735,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       if (!text || seen.has(text)) continue;
       seen.add(text);
       out.push(text);
-      if (out.length >= 24) break;
+      if (out.length >= 40) break;
     }
     return out;
   }

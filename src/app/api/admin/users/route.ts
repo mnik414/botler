@@ -26,7 +26,7 @@ export async function GET(req: Request) {
       db.user.findMany({
         where,
         select: {
-          id: true, email: true, name: true, role: true, tenantId: true, avatarUrl: true, phone: true,
+          id: true, email: true, name: true, role: true, tenantId: true, avatarUrl: true, phone: true, phoneVerifiedAt: true,
           emailVerifiedAt: true, twoFactorEnabled: true, deletedAt: true, lastLoginAt: true, createdAt: true,
           tenant: { select: { id: true, name: true, slug: true, status: true, deletedAt: true } },
           _count: { select: { sessions: true } },

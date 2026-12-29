@@ -17,6 +17,7 @@ import { AdminView } from "@/components/admin";
 import { OperatorView } from "@/components/operator";
 import { WidgetDemoPage } from "@/components/widget/widget-demo";
 import { FloatingWidget } from "@/components/widget/chat-widget";
+import { PwaProvider } from "@/components/pwa/pwa-provider";
 import { Sparkles } from "lucide-react";
 
 const PUBLIC_VIEWS = ["marketplace", "pricing", "login", "signup", "widget-demo", "business", "referral", "track", "verify-email", "reset-password"];
@@ -198,14 +199,19 @@ export function HomeApp() {
   const floatingTenantId = assistantTenantId;
   const showFloating = !!floatingTenantId && ["marketplace", "pricing", "login", "signup", "widget-demo", "referral", "track"].includes(view);
 
+  const protectedPanel =
+    view === "dashboard" && session && (session.role === "business_owner" || session.role === "super_admin") ? (
+      <DashboardView />
+    ) : view === "admin" && session?.role === "super_admin" ? (
+      <AdminView />
+    ) : view === "operator" && session && (session.role === "operator" || session.role === "business_owner") ? (
+      <OperatorView />
+    ) : null;
+
   return (
     <>
-      {view === "dashboard" && session && (session.role === "business_owner" || session.role === "super_admin") ? (
-        <DashboardView />
-      ) : view === "admin" && session?.role === "super_admin" ? (
-        <AdminView />
-      ) : view === "operator" && session && (session.role === "operator" || session.role === "business_owner") ? (
-        <OperatorView />
+      {protectedPanel && session ? (
+        <PwaProvider session={session}>{protectedPanel}</PwaProvider>
       ) : isPublic ? (
         <PublicShell>
           {view === "marketplace" && <MarketplacePage />}

@@ -33,6 +33,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { api } from "@/lib/api-client";
 import { BotlerLogo } from "@/components/brand/botler-logo";
+import { PwaInstallButton, PwaNotificationButton } from "@/components/pwa/pwa-provider";
 
 const NAV = [
   { key: "overview", label: "نمای کلی", icon: LayoutDashboard, title: "نمای کلی پلتفرم" },
@@ -242,6 +243,8 @@ export function AdminView() {
                 <span className={`size-2 rounded-full ${healthStatus === "ok" ? "bg-emerald-500" : healthStatus === "degraded" ? "bg-amber-500" : healthStatus === "down" ? "bg-rose-500" : "bg-zinc-400 animate-pulse"}`} />
                 <span className="text-muted-foreground">{healthStatus === "ok" ? "سیستم سالم" : healthStatus === "degraded" ? "ناتراز — بررسی شود" : healthStatus === "down" ? "خطای سیستم" : "در حال بررسی…"}</span>
               </button>
+              <PwaInstallButton compact />
+              <PwaNotificationButton compact />
             </div>
           </div>
         </header>

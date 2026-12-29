@@ -8,6 +8,7 @@ import {
   parseAllowedDomains,
   parseWidgetSettings,
   hostAllowed,
+  cleanChatterCustomPrompt,
 } from "@/lib/tenant-settings";
 import { getWidgetChatterLines, personalizeChatterLines } from "@/lib/widget-chatter";
 import { verifyIdentityToken } from "@/lib/widget-identity";
@@ -82,10 +83,11 @@ export async function POST(req: Request) {
     }
 
     const settings = parseWidgetSettings(tenant.widgetSettingsJson);
+    const customActive = settings.aiChatterCustomEnabled && !!cleanChatterCustomPrompt(settings.aiChatterCustomPrompt);
     const enabled = settings.aiChatterEnabled
       && settings.launcherStyle === "mascot"
       && settings.avatar.interactions.idleChatter
-      && (settings.aiChatterFunny || settings.aiChatterInformative);
+      && (settings.aiChatterFunny || settings.aiChatterInformative || customActive);
     const cooldownSec = settings.aiChatterCooldownSec;
     if (!enabled) {
       return withCors(NextResponse.json({ enabled: false, cooldownSec, lines: [] }));

@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
+import { PwaInstallButton, PwaNotificationButton } from "@/components/pwa/pwa-provider";
 import {
   Search, Send, LogOut, Headphones, MessageSquare, Phone, Globe, Instagram,
   CheckCircle2, AlertTriangle, Sparkles, User, Bot, ShieldAlert, Check, FileText, ChevronRight, UserPlus, KeyRound,
@@ -275,6 +276,9 @@ export function OperatorView() {
               <StatChip icon={<Sparkles className="size-3.5" />} label="میانگین اطمینان" value={toFa((stats.avgConf * 100).toFixed(0)) + "٪"} color="text-violet-800 bg-violet-500/10" />
             </div>
 
+            <PwaInstallButton compact />
+            <PwaNotificationButton compact />
+
             {/* Online toggle */}
             <Button
               variant="outline"
@@ -284,7 +288,7 @@ export function OperatorView() {
               onClick={() => setOnline((o) => !o)}
             >
               <span className={`size-2 rounded-full ${online ? "bg-emerald-500 animate-pulse" : "bg-zinc-400"}`} />
-              <span className="text-xs">{online ? "همگام‌سازی زنده فعال" : "قطع ارتباط — تلاش مجدد"}</span>
+              <span className="text-xs hidden sm:inline">{online ? "همگام‌سازی زنده فعال" : "قطع ارتباط — تلاش مجدد"}</span>
             </Button>
 
             <DropdownMenu>

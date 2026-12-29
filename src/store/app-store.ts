@@ -112,6 +112,21 @@ export const useApp = create<AppState>()(
         }),
       logout: async () => {
         try {
+          if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+            const reg = await navigator.serviceWorker.getRegistration().catch(() => null);
+            const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+            if (sub) {
+              await fetch("/api/push/subscribe", {
+                method: "DELETE",
+                credentials: "include",
+                headers: { "Content-Type": "application/json", ...csrfHeader() },
+                body: JSON.stringify({ endpoint: sub.endpoint }),
+              }).catch(() => {});
+              await sub.unsubscribe().catch(() => {});
+            }
+          }
+        } catch {}
+        try {
           await fetch("/api/auth/logout", { method: "POST", credentials: "include", headers: csrfHeader() });
         } catch {}
         set({ session: null, view: "landing", activeTenantId: null, activeTenantSlug: null, dashboardTab: "overview", adminTab: "overview" });

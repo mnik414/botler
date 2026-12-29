@@ -33,7 +33,9 @@ import {
   WIDGET_ROUTE_MARGIN_X_MAX,
   WIDGET_ROUTE_MARGIN_Y_MAX,
   WIDGET_ROUTE_RULES_MAX,
+  WIDGET_ROUTE_WIDTH_MAX,
   cleanWidgetRoutePath,
+  cleanWidgetRouteQuery,
   normalizeWidgetRouteRules,
   type WidgetRouteRule,
 } from "@/lib/widget-route-rules";
@@ -73,8 +75,12 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [aiChatterEnabled, setAiChatterEnabled] = React.useState(false);
   const [aiChatterFunny, setAiChatterFunny] = React.useState(true);
   const [aiChatterInformative, setAiChatterInformative] = React.useState(true);
+  const [aiChatterCustomEnabled, setAiChatterCustomEnabled] = React.useState(false);
+  const [aiChatterCustomPrompt, setAiChatterCustomPrompt] = React.useState("");
   const [aiChatterPersonalize, setAiChatterPersonalize] = React.useState(false);
   const [aiChatterCooldownSec, setAiChatterCooldownSec] = React.useState(90);
+  const [bubbleBaseTimeoutMs, setBubbleBaseTimeoutMs] = React.useState(3000);
+  const [bubbleSmartTimeout, setBubbleSmartTimeout] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
 
@@ -110,9 +116,14 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setAiChatterEnabled(tenant.widgetSettings?.aiChatterEnabled === true);
     setAiChatterFunny(tenant.widgetSettings?.aiChatterFunny !== false);
     setAiChatterInformative(tenant.widgetSettings?.aiChatterInformative !== false);
+    setAiChatterCustomEnabled(tenant.widgetSettings?.aiChatterCustomEnabled === true);
+    setAiChatterCustomPrompt(typeof tenant.widgetSettings?.aiChatterCustomPrompt === "string" ? tenant.widgetSettings.aiChatterCustomPrompt : "");
     setAiChatterPersonalize(tenant.widgetSettings?.aiChatterPersonalize === true);
     const cooldown = Number(tenant.widgetSettings?.aiChatterCooldownSec);
     setAiChatterCooldownSec(Number.isFinite(cooldown) ? Math.max(15, Math.min(600, Math.round(cooldown))) : 90);
+    const bubbleMs = Number(tenant.widgetSettings?.bubbleBaseTimeoutMs);
+    setBubbleBaseTimeoutMs(Number.isFinite(bubbleMs) ? Math.max(1000, Math.min(30000, Math.round(bubbleMs))) : 3000);
+    setBubbleSmartTimeout(tenant.widgetSettings?.bubbleSmartTimeout !== false);
   }, [tenant]);
 
   if (loading) return <LoadingBlock lines={4} />;
@@ -148,20 +159,48 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
 
   const save = async () => {
     const nextRouteRules: WidgetRouteRule[] = [];
-    const seenPaths = new Set<string>();
+    const seenRules = new Set<string>();
     for (let i = 0; i < routeRules.length; i++) {
       const rule = routeRules[i];
       const path = cleanWidgetRoutePath(rule.path);
       if (!path) {
-        toast.error(`مسیر قانون ${toFa(i + 1)} نامعتبر است. مسیر باید با / شروع شود و فاصله یا ? و # نداشته باشد.`);
+        toast.error(`مسیر قانون ${toFa(i + 1)} نامعتبر است. مسیر باید با / شروع شود و فاصله یا # نداشته باشد.`);
         return;
       }
-      if (seenPaths.has(path)) {
-        toast.error(`مسیر ${path} در قانون‌های مسیر تکراری است.`);
+      const rawQuery = typeof rule.query === "string" ? rule.query.trim() : "";
+      if (rawQuery && !cleanWidgetRouteQuery(rawQuery)) {
+        toast.error(`شرط Query قانون ${toFa(i + 1)} نامعتبر است. نمونه درست: tab=progress یا tab=*`);
         return;
       }
-      seenPaths.add(path);
-      nextRouteRules.push({ ...rule, path });
+      const minW = rule.minWidth ?? null;
+      const maxW = rule.maxWidth ?? null;
+      if (minW !== null && maxW !== null && minW > maxW) {
+        toast.error(`حداقل عرض قانون ${toFa(i + 1)} نباید بیشتر از حداکثر عرض باشد.`);
+        return;
+      }
+      const normalized = normalizeWidgetRouteRules([{ ...rule, query: rawQuery }])[0];
+      if (!normalized) {
+        toast.error(`قانون مسیر ${toFa(i + 1)} نامعتبر است.`);
+        return;
+      }
+      const key = `${normalized.path}|${normalized.query}|${normalized.minWidth ?? ""}|${normalized.maxWidth ?? ""}`;
+      if (seenRules.has(key)) {
+        toast.error(`قانون مسیر ${normalized.path}${normalized.query ? `?${normalized.query}` : ""} با همین محدوده عرض تکراری است.`);
+        return;
+      }
+      seenRules.add(key);
+      nextRouteRules.push(normalized);
+    }
+    if (aiChatterEnabled) {
+      const customActive = aiChatterCustomEnabled && !!aiChatterCustomPrompt.trim();
+      if (!aiChatterFunny && !aiChatterInformative && !customActive) {
+        toast.error("حداقل یکی از انواع گفتار هوشمند (بامزه، نکته دانش یا سفارشی) را فعال کنید.");
+        return;
+      }
+      if (aiChatterCustomEnabled && !aiChatterCustomPrompt.trim()) {
+        toast.error("متن گفتار سفارشی را وارد کنید یا گزینه آن را خاموش کنید.");
+        return;
+      }
     }
     setSaving(true);
     try {
@@ -174,7 +213,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           widgetSettings: {
             position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, routeRules: nextRouteRules, avatar, bubbleText, logoUrl, fontFamily, fontUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
             assistantActionsEnabled, assistantAllowHtmlEdits, assistantVisibleOnly, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
-            aiChatterEnabled, aiChatterFunny, aiChatterInformative, aiChatterPersonalize, aiChatterCooldownSec,
+            aiChatterEnabled, aiChatterFunny, aiChatterInformative, aiChatterCustomEnabled, aiChatterCustomPrompt, aiChatterPersonalize, aiChatterCooldownSec,
+            bubbleBaseTimeoutMs, bubbleSmartTimeout,
           },
           identity: {
             enabled: identityEnabled,
@@ -404,6 +444,50 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
               <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5">
                 <AvatarSettingsPanel avatar={avatar} onChange={setAvatar} launcherSize={launcherSize} />
               </div>
+              <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5 space-y-3" data-bubble-timing-panel>
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <Clock className="size-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold">مدت نمایش حباب گفتگوی کاراکتر</div>
+                    <div className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+                      زمان پایه‌ای که هر حباب گفتگو روی صفحه می‌ماند را تعیین کنید. با روشن بودن «زمان هوشمند»، به ازای هر کاراکتر ۶۰ میلی‌ثانیه به زمان پایه اضافه می‌شود تا متن‌های طولانی‌تر زودتر محو نشوند. کلیک روی خود حباب هم آن را فوراً می‌بندد.
+                    </div>
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bubble-base-timeout" className="text-xs">زمان پایه نمایش حباب (ثانیه)</Label>
+                    <Input
+                      id="bubble-base-timeout"
+                      dir="ltr"
+                      type="number"
+                      min={1}
+                      max={30}
+                      step={0.5}
+                      value={bubbleBaseTimeoutMs / 1000}
+                      onChange={(e) => {
+                        const sec = Number(e.target.value);
+                        setBubbleBaseTimeoutMs(Number.isFinite(sec) ? Math.max(1000, Math.min(30000, Math.round(sec * 1000))) : 3000);
+                      }}
+                    />
+                    <p className="text-[10px] leading-4 text-muted-foreground">بین ۱ تا ۳۰ ثانیه. با زمان هوشمند خاموش، همه حباب‌ها دقیقاً همین مدت می‌مانند.</p>
+                  </div>
+                  <div className="flex items-start justify-between gap-3 rounded-xl border bg-background/60 p-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold">زمان هوشمند بر اساس طول متن</div>
+                      <div className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+                        به زمان پایه، به ازای هر کاراکتر ۶۰ میلی‌ثانیه اضافه می‌شود (سقف ۶۰ ثانیه). خاموش = فقط زمان پایه.
+                      </div>
+                    </div>
+                    <Switch checked={bubbleSmartTimeout} onCheckedChange={setBubbleSmartTimeout} aria-label="زمان هوشمند حباب بر اساس طول متن" />
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  نمونه: یک جمله ۶۰ کاراکتری حدود {toFa(((bubbleBaseTimeoutMs + (bubbleSmartTimeout ? 60 * 60 : 0)) / 1000).toFixed(1))} ثانیه نمایش داده می‌شود.
+                </p>
+              </div>
               <div className="rounded-2xl border bg-muted/20 p-4 sm:p-5 space-y-4" data-ai-chatter-panel>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
@@ -413,7 +497,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                     <div className="min-w-0">
                       <div className="text-sm font-semibold">گفتارهای هوشمند کاراکتر</div>
                       <div className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
-                        وقتی فعال باشد، کاراکتر به‌جای جمله‌های ثابت، گاهی شوخی‌های کوتاهِ مرتبط با کسب‌وکار شما یا نکته‌های مفید از پایگاه دانش‌تان را می‌گوید. محتوا با هوش مصنوعی ساخته و برای شما ذخیره می‌شود تا هزینه اضافه نداشته باشد.
+                        وقتی فعال باشد، کاراکتر به‌جای جمله‌های ثابت، گاهی شوخی‌های کوتاهِ مرتبط با کسب‌وکار شما، نکته‌های مفید از پایگاه دانش یا گفتارهای سفارشی که خودتان تعریف می‌کنید را می‌گوید. محتوا با هوش مصنوعی ساخته و برای شما ذخیره می‌شود تا هزینه اضافه نداشته باشد.
                       </div>
                     </div>
                   </div>
@@ -426,7 +510,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                 </div>
                 {aiChatterEnabled && (
                   <div className="space-y-3 border-t pt-4">
-                    <div className="grid sm:grid-cols-2 gap-2.5">
+                    <div className="grid sm:grid-cols-3 gap-2.5">
                       <button
                         type="button"
                         onClick={() => setAiChatterFunny((v) => !v)}
@@ -445,7 +529,35 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                         <span className="block text-xs font-semibold">نکته‌های مفید از پایگاه دانش</span>
                         <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">اطلاعات واقعی و کوتاه از دانش ثبت‌شده شما (ساعت کاری، خدمات، نکات کاربردی)</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiChatterCustomEnabled((v) => !v)}
+                        aria-pressed={aiChatterCustomEnabled}
+                        className={`text-right rounded-xl border p-3 transition ${aiChatterCustomEnabled ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "hover:border-primary/40 hover:bg-muted/30"}`}
+                      >
+                        <span className="block text-xs font-semibold">گفتار سفارشی (دستور خودتان)</span>
+                        <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">هر موضوع یا لحنی که شما تعیین کنید؛ مثلاً جمله‌های تشویقی و انگیزشی. با گزینه‌های دیگر ترکیب می‌شود.</span>
+                      </button>
                     </div>
+                    {aiChatterCustomEnabled && (
+                      <div className="space-y-1.5 rounded-xl border p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label htmlFor="ai-chatter-custom-prompt" className="text-xs">ماسکوت درباره چه چیزهایی حرف بزند؟</Label>
+                          <span className="text-[10px] text-muted-foreground">{toFa(aiChatterCustomPrompt.length)} / ۷۰۰</span>
+                        </div>
+                        <Textarea
+                          id="ai-chatter-custom-prompt"
+                          rows={3}
+                          maxLength={700}
+                          value={aiChatterCustomPrompt}
+                          onChange={(e) => setAiChatterCustomPrompt(e.target.value)}
+                          placeholder="مثلاً: جمله‌های تشویقی و انگیزشی کوتاه برای ادامه دادن رژیم و عادت‌های سالم؛ یا شوخی‌های مهربان درباره ورزش صبحگاهی..."
+                        />
+                        <p className="text-[11px] leading-5 text-muted-foreground">
+                          این خواسته با گفتارهای بامزه و نکته‌های دانش ترکیب می‌شود. هوش مصنوعی آن را به جمله‌های کوتاه و امن تبدیل می‌کند و قوانین ایمنی و حریم خصوصی همیشه بر آن اولویت دارند. برای استفاده از نام کاربر تأییدشده، گزینه شخصی‌سازی پایین را روشن کنید.
+                        </p>
+                      </div>
+                    )}
                     <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
                       <div className="space-y-1.5">
                         <Label htmlFor="ai-chatter-cooldown" className="text-xs">فاصله بین حرف‌های هوشمند</Label>
@@ -481,8 +593,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                         <span>برای شنیدن این جمله‌ها، گزینه «وراجی گاه‌به‌گاه» را در تنظیمات رفتار کاراکتر بالا هم روشن کنید.</span>
                       </div>
                     )}
-                    {aiChatterEnabled && !aiChatterFunny && !aiChatterInformative && (
-                      <div className="text-[11px] text-destructive">حداقل یکی از دو نوع گفتار (بامزه یا نکته مفید) را انتخاب کنید.</div>
+                    {aiChatterEnabled && !aiChatterFunny && !aiChatterInformative && !(aiChatterCustomEnabled && aiChatterCustomPrompt.trim()) && (
+                      <div className="text-[11px] text-destructive">حداقل یکی از انواع گفتار (بامزه، نکته دانش یا سفارشی با متن) را انتخاب کنید.</div>
                     )}
                   </div>
                 )}
@@ -513,7 +625,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           <div className="flex items-start gap-2.5 rounded-xl border bg-muted/30 p-3 text-xs leading-6 text-muted-foreground">
             <Info className="size-4 shrink-0 mt-0.5" />
             <span>
-              مسیر فقط بخش pathname صفحه است؛ query و hash نادیده گرفته می‌شوند. مثلاً <code dir="ltr">/plan</code> فقط همان مسیر را می‌گیرد (حتی با <code dir="ltr">?tab=progress</code>) و <code dir="ltr">/plan/*</code> زیرمسیرها را هم شامل می‌شود. قانون مسیر بر «جای هوشمند دکمه» اولویت دارد و در مسیرهای بدون قانون، رفتار فعلی ویجت بدون تغییر می‌ماند. فاصله‌ها نسبت به لبه امن صفحه (safe area) محاسبه می‌شوند.
+              مسیر از <code dir="ltr">*</code> به‌عنوان وایلدکارد پشتیبانی می‌کند (مثلاً <code dir="ltr">/plan/*</code>). برای تفکیک صفحه‌هایی با مسیر یکسان، شرط Query جداگانه وارد کنید؛ مثلاً <code dir="ltr">tab=progress</code> یا <code dir="ltr">tab=*&amp;mode=full</code> (خالی یعنی هر Query). می‌توانید برای هر مسیر چند قانون با محدوده عرض صفحه متفاوت بسازید؛ مثلاً موبایل با «حداکثر عرض ۸۰۰» و دسکتاپ با «حداقل عرض ۸۰۱» تا دکمه در دسکتاپ جای دیگری برود. قانون دقیق‌تر (مسیر دقیق‌تر، Query دار، و محدوده عرض محدودتر) اولویت دارد. فاصله‌ها نسبت به لبه امن صفحه (safe area) محاسبه می‌شوند.
             </span>
           </div>
 
@@ -523,21 +635,39 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
             </div>
           ) : (
             <div className="space-y-3">
-              {routeRules.map((rule, index) => (
+              {routeRules.map((rule, index) => {
+                const widthSummary = rule.minWidth !== null || rule.maxWidth !== null
+                  ? `عرض صفحه ${rule.minWidth !== null ? `حداقل ${toFa(rule.minWidth)}` : ""}${rule.minWidth !== null && rule.maxWidth !== null ? " و " : ""}${rule.maxWidth !== null ? `حداکثر ${toFa(rule.maxWidth)}` : ""} پیکسل`
+                  : "همه عرض‌های صفحه";
+                return (
                 <div key={index} className="rounded-xl border p-3 space-y-3" data-route-rule={index}>
-                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_auto] sm:items-end">
+                  <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label htmlFor={`route-rule-path-${index}`}>مسیر صفحه</Label>
+                      <Label htmlFor={`route-rule-path-${index}`}>مسیر صفحه (پشتیبانی از * )</Label>
                       <Input
                         id={`route-rule-path-${index}`}
                         dir="ltr"
                         value={rule.path}
                         onChange={(e) => setRouteRules((prev) => prev.map((r, i) => i === index ? { ...r, path: e.target.value } : r))}
-                        placeholder="/plan"
+                        placeholder="/plan/*"
                         maxLength={200}
                         className="font-mono text-xs text-left"
                       />
                     </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`route-rule-query-${index}`}>شرط Query / پارامترها (اختیاری)</Label>
+                      <Input
+                        id={`route-rule-query-${index}`}
+                        dir="ltr"
+                        value={rule.query || ""}
+                        onChange={(e) => setRouteRules((prev) => prev.map((r, i) => i === index ? { ...r, query: e.target.value } : r))}
+                        placeholder="tab=progress&mode=full"
+                        maxLength={200}
+                        className="font-mono text-xs text-left"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_auto] lg:items-end">
                     <div className="space-y-1.5">
                       <Label htmlFor={`route-rule-mode-${index}`}>موقعیت در این مسیر</Label>
                       <select
@@ -557,6 +687,44 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                         <option value="bottom-left">پایین چپ</option>
                         <option value="hidden">پنهان شود</option>
                       </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`route-rule-minw-${index}`}>حداقل عرض صفحه (px)</Label>
+                      <Input
+                        id={`route-rule-minw-${index}`}
+                        type="number"
+                        dir="ltr"
+                        min={1}
+                        max={WIDGET_ROUTE_WIDTH_MAX}
+                        step={1}
+                        value={rule.minWidth ?? ""}
+                        placeholder="بدون محدودیت"
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          const n = raw === "" ? null : Math.max(1, Math.min(WIDGET_ROUTE_WIDTH_MAX, Math.round(Number(raw))));
+                          setRouteRules((prev) => prev.map((r, i) => i === index ? { ...r, minWidth: raw === "" || !Number.isFinite(Number(n)) ? null : n } : r));
+                        }}
+                        className="text-left tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`route-rule-maxw-${index}`}>حداکثر عرض صفحه (px)</Label>
+                      <Input
+                        id={`route-rule-maxw-${index}`}
+                        type="number"
+                        dir="ltr"
+                        min={1}
+                        max={WIDGET_ROUTE_WIDTH_MAX}
+                        step={1}
+                        value={rule.maxWidth ?? ""}
+                        placeholder="بدون محدودیت"
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          const n = raw === "" ? null : Math.max(1, Math.min(WIDGET_ROUTE_WIDTH_MAX, Math.round(Number(raw))));
+                          setRouteRules((prev) => prev.map((r, i) => i === index ? { ...r, maxWidth: raw === "" || !Number.isFinite(Number(n)) ? null : n } : r));
+                        }}
+                        className="text-left tabular-nums"
+                      />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor={`route-rule-x-${index}`}>فاصله افقی (px)</Label>
@@ -606,14 +774,15 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                     </Button>
                   </div>
                   {rule.hidden ? (
-                    <p className="text-[11px] text-muted-foreground">در این مسیر ویجت و کاراکتر کاملاً پنهان می‌شوند؛ در مسیرهای دیگر مثل قبل نمایش داده می‌شود.</p>
+                    <p className="text-[11px] text-muted-foreground">در این مسیر ویجت و کاراکتر کاملاً پنهان می‌شوند؛ در مسیرهای دیگر مثل قبل نمایش داده می‌شود. ({widthSummary}{rule.query ? `، Query: ${rule.query}` : ""})</p>
                   ) : (
                     <p className="text-[11px] text-muted-foreground">
-                      دکمه/کاراکتر {rule.corner === "bottom-left" ? "در گوشه پایین چپ" : "در گوشه پایین راست"}، با فاصله افقی {toFa(rule.marginX)} و فاصله از پایین {toFa(rule.marginY)} پیکسل قرار می‌گیرد.
+                      دکمه/کاراکتر {rule.corner === "bottom-left" ? "در گوشه پایین چپ" : "در گوشه پایین راست"}، با فاصله افقی {toFa(rule.marginX)} و فاصله از پایین {toFa(rule.marginY)} پیکسل قرار می‌گیرد؛ {widthSummary}{rule.query ? `؛ Query: ${rule.query}` : ""}.
                     </p>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -628,6 +797,9 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                 ...prev,
                 {
                   path: "",
+                  query: "",
+                  minWidth: null,
+                  maxWidth: null,
                   hidden: false,
                   corner: position === "left" ? "bottom-left" : "bottom-right",
                   marginX: 16,
@@ -637,7 +809,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
             >
               <Plus className="size-3.5" /> افزودن قانون مسیر
             </Button>
-            <span className="text-[11px] text-muted-foreground">حداکثر {toFa(WIDGET_ROUTE_RULES_MAX)} قانون؛ اگر چند قانون با یک مسیر منطبق شوند، مسیر دقیق‌تر انتخاب می‌شود.</span>
+            <span className="text-[11px] text-muted-foreground">حداکثر {toFa(WIDGET_ROUTE_RULES_MAX)} قانون؛ برای یک مسیر می‌توانید چند قانون با Query یا محدوده عرض متفاوت بسازید؛ دقیق‌ترین قانون منطبق انتخاب می‌شود.</span>
           </div>
         </div>
       </SectionCard>

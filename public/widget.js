@@ -1,14 +1,14 @@
-/*! Botler Widget Loader v3.1.7 — styles + animated mascot launcher + AI site-aware chatter + perch + four-corner smart placement + route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.1.9 — styles + animated mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.1.7";
+  var VERSION = "3.1.9";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
   var teardownFns = [];
   var placementHistoryCleanup = null;
   var state = {
-    tenantId: null, accentColor: "#10b981", position: "left", positionExplicit: false, positionFromInit: false, launcherStyle: "classic", launcherSize: 100, bubbleText: "", logoUrl: "",
+    tenantId: null, accentColor: "#10b981", position: "left", positionExplicit: false, positionFromInit: false, launcherStyle: "classic", launcherSize: 100, bubbleText: "", bubbleBaseTimeoutMs: 3000, bubbleSmartTimeout: true, logoUrl: "",
     fontFamily: "", fontUrl: "", sessionId: "", eventQueue: [], eventTimer: null,
     identityEnabled: false, identityEndpoint: "", identityToken: "", identityChecked: false, identityFetchedAt: 0, identityPromise: null, identityTimer: null,
     loaded: false, destroyed: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
@@ -22,7 +22,7 @@
     routeRules: [], routeConfigLoaded: false, activeRouteRule: null, routeHidden: false,
     placementResolved: false, placementHiding: false, placementSeq: 0, placementAbort: null,
     placementTimer: null, placementLoadTimer: null, placementResizeTimer: null, placementLastPath: "", placementHistoryHooked: false,
-    placementCacheMem: {}, greeted: false, helloPending: false, helloShown: false, stableViewportW: 0, stableViewportH: 0,
+    placementCacheMem: {}, greeted: false, helloPending: false, helloShown: false, stableViewportW: 0, stableViewportH: 0, routeResizeTimer: null,
     aiChatterEnabled: false, chatterLines: [], chatterCooldownMs: 90000, chatterLoading: false, chatterLoaded: false, chatterSeq: 0
   };
   function addWindowEventListener(type, fn, opts) {
@@ -38,7 +38,7 @@
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-2fa8e21a33.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-d5fec0715b.js";
   function normalizeLauncherSize(v) {
     var n = typeof v === "number" ? v : Number(v);
     if (!isFinite(n)) return 100;
@@ -198,7 +198,7 @@
             return;
           }
           var lines = [];
-          for (var i = 0; i < data.lines.length && lines.length < 24; i++) {
+          for (var i = 0; i < data.lines.length && lines.length < 40; i++) {
             var item = data.lines[i];
             var text = item && typeof item === "object" && typeof item.text === "string" ? item.text : (typeof item === "string" ? item : "");
             text = text.replace(/\s+/g, " ").trim().slice(0, 160);
@@ -324,17 +324,48 @@
     if (/[\s<>"'`\\]/.test(s)) return "";
     return s;
   }
+  function normalizeRouteQuery(value) {
+    var s = typeof value === "string" ? value.trim() : "";
+    if (!s) return "";
+    var hash = s.indexOf("#");
+    if (hash >= 0) s = s.slice(0, hash);
+    if (s.charAt(0) === "?") s = s.slice(1);
+    s = s.trim().slice(0, 200);
+    if (!s || /[\s<>"'`\\#]/.test(s)) return "";
+    return s;
+  }
+  function cleanRouteWidth(value) {
+    if (value === null || value === undefined || value === "") return null;
+    var n = typeof value === "number" ? value : Number(value);
+    if (!isFinite(n) || n <= 0) return null;
+    return Math.max(1, Math.min(10000, Math.round(n)));
+  }
   function sanitizeRouteRules(raw) {
     if (!Array.isArray(raw)) return [];
     var out = [], seen = {};
     for (var i = 0; i < raw.length && out.length < 30; i++) {
       var r = raw[i];
       if (!r || typeof r !== "object" || Array.isArray(r)) continue;
-      var path = normalizeRoutePattern(r.path);
-      if (!path || seen[path]) continue;
-      seen[path] = 1;
+      var rawPath = typeof r.path === "string" ? r.path.trim() : "";
+      var inlineQuery = "";
+      var hashIdx = rawPath.indexOf("#");
+      if (hashIdx >= 0) rawPath = rawPath.slice(0, hashIdx);
+      var qIdx = rawPath.indexOf("?");
+      if (qIdx >= 0) { inlineQuery = rawPath.slice(qIdx + 1); rawPath = rawPath.slice(0, qIdx); }
+      var path = normalizeRoutePattern(rawPath);
+      if (!path) continue;
+      var explicitQuery = r.query !== undefined && r.query !== null ? String(r.query).trim() : "";
+      var query = normalizeRouteQuery(explicitQuery || inlineQuery);
+      var minWidth = cleanRouteWidth(r.minWidth);
+      var maxWidth = cleanRouteWidth(r.maxWidth);
+      var key = path + "|" + query + "|" + (minWidth === null ? "" : minWidth) + "|" + (maxWidth === null ? "" : maxWidth);
+      if (seen[key]) continue;
+      seen[key] = 1;
       out.push({
         path: path,
+        query: query,
+        minWidth: minWidth,
+        maxWidth: maxWidth,
         hidden: r.hidden === true,
         corner: r.corner === "bottom-left" ? "bottom-left" : "bottom-right",
         marginX: clampRouteNumber(r.marginX, 0, 600, 16),
@@ -343,9 +374,9 @@
     }
     return out;
   }
-  function routeRuleMatches(pattern, pathname) {
-    if (!pattern) return false;
-    if (pattern.indexOf("*") < 0) return pathname === pattern;
+  function routeWildcardMatch(pattern, value) {
+    if (pattern === "*") return true;
+    if (pattern.indexOf("*") < 0) return value === pattern;
     var parts = pattern.split("*");
     var rx = "^";
     for (var i = 0; i < parts.length; i++) {
@@ -353,23 +384,76 @@
       if (i < parts.length - 1) rx += ".*";
     }
     rx += "$";
-    try { return new RegExp(rx).test(pathname); } catch (e) { return false; }
+    try { return new RegExp(rx).test(value); } catch (e) { return false; }
+  }
+  function routeRuleMatches(pattern, pathname) {
+    if (!pattern) return false;
+    if (pattern.indexOf("*") < 0) return pathname === pattern;
+    return routeWildcardMatch(pattern, pathname);
+  }
+  function decodeRouteQueryPart(part) {
+    try { return decodeURIComponent(String(part || "").replace(/\+/g, " ")); } catch (e) { return String(part || ""); }
+  }
+  function routeQueryMatches(pattern, search) {
+    var raw = normalizeRouteQuery(pattern);
+    if (!raw) return true;
+    var actual = new URLSearchParams(search || "");
+    if (raw === "*") return Array.from(actual.keys()).length > 0;
+    var pairs = raw.split("&");
+    for (var i = 0; i < pairs.length; i++) {
+      var pair = pairs[i];
+      if (!pair) continue;
+      var eq = pair.indexOf("=");
+      var keyRaw = eq >= 0 ? pair.slice(0, eq) : pair;
+      var valRaw = eq >= 0 ? pair.slice(eq + 1) : "";
+      var key = decodeRouteQueryPart(keyRaw);
+      var val = decodeRouteQueryPart(valRaw);
+      if (!key || !actual.has(key)) return false;
+      if (val === "*" || val === "") continue;
+      var values = actual.getAll(key);
+      var matched = false;
+      for (var j = 0; j < values.length; j++) {
+        if (routeWildcardMatch(val, values[j])) { matched = true; break; }
+      }
+      if (!matched) return false;
+    }
+    return true;
+  }
+  function routeWidthMatches(rule, width) {
+    if (rule.minWidth !== null && rule.minWidth !== undefined && width < rule.minWidth) return false;
+    if (rule.maxWidth !== null && rule.maxWidth !== undefined && width > rule.maxWidth) return false;
+    return true;
+  }
+  function routeRuleScore(rule, pathname, search, width) {
+    if (!rule || !rule.path || !routeRuleMatches(rule.path, pathname)) return -1;
+    if (!routeQueryMatches(rule.query, search)) return -1;
+    if (!routeWidthMatches(rule, width)) return -1;
+    var pathExact = rule.path.indexOf("*") < 0;
+    var score = (pathExact ? 100000 : 10000) + rule.path.replace(/\*/g, "").length * 100 + rule.path.length;
+    if (rule.query) {
+      var pairs = rule.query.split("&").filter(function (x) { return !!x; }).length;
+      score += 5000 + pairs * 100 + Math.min(rule.query.length, 200);
+    }
+    if (rule.minWidth !== null || rule.maxWidth !== null) {
+      var maxW = rule.maxWidth !== null && rule.maxWidth !== undefined ? rule.maxWidth : 10000;
+      var minW = rule.minWidth !== null && rule.minWidth !== undefined ? rule.minWidth : 1;
+      var span = maxW - minW;
+      score += 2000 + (rule.minWidth !== null ? 300 : 0) + (rule.maxWidth !== null ? 300 : 0) - Math.min(200, Math.max(0, Math.round(span / 50)));
+    }
+    return score;
   }
   function findActiveRouteRule() {
     var pathname = normalizeRoutePathname((w.location && w.location.pathname) || "/");
-    var exact = null, wild = null, wildLen = -1;
+    var search = (w.location && w.location.search) || "";
+    var width = w.innerWidth || (d.documentElement && d.documentElement.clientWidth) || 1024;
     var rules = state.routeRules || [];
+    var best = null, bestScore = -1;
     for (var i = 0; i < rules.length; i++) {
       var rule = rules[i];
-      if (!rule || !rule.path) continue;
-      if (rule.path.indexOf("*") < 0) {
-        if (rule.path === pathname) { exact = rule; break; }
-      } else if (routeRuleMatches(rule.path, pathname) && rule.path.length > wildLen) {
-        wild = rule;
-        wildLen = rule.path.length;
-      }
+      var score = routeRuleScore(rule, pathname, search, width);
+      if (score > bestScore) { best = rule; bestScore = score; }
     }
-    return exact || wild;
+    return best;
   }
   function applyRouteOffsetVars(rule) {
     if (!state.host) return;
@@ -583,8 +667,10 @@
         language: state.language || "fa",
         interactions: inter,
         actions: Array.isArray(inter.actions) ? inter.actions.slice(0, 12) : undefined,
-        chatterLines: state.aiChatterEnabled && Array.isArray(state.chatterLines) ? state.chatterLines.slice(0, 24) : [],
+        chatterLines: state.aiChatterEnabled && Array.isArray(state.chatterLines) ? state.chatterLines.slice(0, 40) : [],
         chatterCooldownMs: state.chatterCooldownMs || 90000,
+        bubbleBaseTimeoutMs: state.bubbleBaseTimeoutMs || 3000,
+        bubbleSmartTimeout: state.bubbleSmartTimeout !== false,
         entrance: !state.mascotEntered && !(state.smartEnabled && !state.placementResolved),
         onPoke: function (count) { trackWidgetEvent("mascot_poke", { count: count, style: state.launcherStyle }); },
         onAction: function (action) { trackWidgetEvent("mascot_action", { action: action, style: state.launcherStyle }); }
@@ -970,10 +1056,10 @@
     syncLauncherLayout();
     applyPlacementVisibility();
   }
-  function handleRouteChange() {
+  function handleRouteChange(force) {
     if (state.destroyed) return;
     var path = placementPathKey();
-    if (path === state.placementLastPath) return;
+    if (!force && path === state.placementLastPath) return;
     state.placementLastPath = path;
     var prevRule = state.activeRouteRule;
     var nextRule = findActiveRouteRule();
@@ -991,6 +1077,13 @@
       applyPlacementVisibility();
     }
     scheduleSmartPlacement("route");
+  }
+  function scheduleRouteReevaluate() {
+    if (state.routeResizeTimer) clearTimeout(state.routeResizeTimer);
+    state.routeResizeTimer = setTimeout(function () {
+      state.routeResizeTimer = null;
+      handleRouteChange(true);
+    }, 120);
   }
   function hookPlacementHistory() {
     if (state.destroyed || state.placementHistoryHooked) return;
@@ -1044,6 +1137,10 @@
     }
     if (typeof cfg.logoUrl === "string") { var lu = /^(https:\/\/|data:image\/)/.test(cfg.logoUrl) ? cfg.logoUrl.slice(0, 2000) : ""; if (lu !== state.logoUrl) { state.logoUrl = lu; changed = true; } }
     if (typeof cfg.bubbleText === "string") { var bt = cfg.bubbleText.slice(0, 80); if (bt !== state.bubbleText) { state.bubbleText = bt; changed = true; } }
+    if (typeof cfg.bubbleBaseTimeoutMs === "number" && isFinite(cfg.bubbleBaseTimeoutMs)) {
+      state.bubbleBaseTimeoutMs = Math.max(1000, Math.min(30000, Math.round(cfg.bubbleBaseTimeoutMs)));
+    }
+    if (typeof cfg.bubbleSmartTimeout === "boolean") state.bubbleSmartTimeout = cfg.bubbleSmartTimeout;
     if (typeof cfg.language === "string") state.language = cfg.language.slice(0, 16) || "fa";
     if (typeof cfg.fontFamily === "string" && safeFontFamily(cfg.fontFamily)) {
       state.fontFamily = safeFontFamily(cfg.fontFamily);
@@ -1160,6 +1257,7 @@
   }
   function onLoaderResize() {
     if (state.destroyed) return;
+    if (state.routeRules && state.routeRules.length && state.routeConfigLoaded) scheduleRouteReevaluate();
     var prevW = state.stableViewportW, prevH = state.stableViewportH;
     var vp = detectStableViewport();
     var significant = vp.w !== prevW || Math.abs(vp.h - prevH) > 180;
@@ -2478,6 +2576,7 @@
     if (state.placementTimer) { clearTimeout(state.placementTimer); state.placementTimer = null; }
     if (state.placementLoadTimer) { clearTimeout(state.placementLoadTimer); state.placementLoadTimer = null; }
     if (state.placementResizeTimer) { clearTimeout(state.placementResizeTimer); state.placementResizeTimer = null; }
+    if (state.routeResizeTimer) { clearTimeout(state.routeResizeTimer); state.routeResizeTimer = null; }
     if (state.placementAbort) {
       try { state.placementAbort.abort(); } catch (e) {}
       state.placementAbort = null;

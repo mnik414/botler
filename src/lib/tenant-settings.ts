@@ -25,6 +25,10 @@ export interface WidgetSettings {
   // Matching rules take precedence over smart placement.
   routeRules: WidgetRouteRule[];
   bubbleText: string;
+  // Mascot speech-bubble display duration: admin base timeout in ms and
+  // optional length-aware "smart" extension applied on top of the base.
+  bubbleBaseTimeoutMs: number;
+  bubbleSmartTimeout: boolean;
   logoUrl: string;
   avatar: AvatarSettings;
   showSources: boolean;
@@ -52,6 +56,10 @@ export interface WidgetSettings {
   aiChatterEnabled: boolean;
   aiChatterFunny: boolean;
   aiChatterInformative: boolean;
+  // Owner-defined custom topic/style for chatter, mixed with the built-in
+  // funny + informative generators when enabled.
+  aiChatterCustomEnabled: boolean;
+  aiChatterCustomPrompt: string;
   // Let verified site-API customer data (e.g. first name, active program)
   // personalize the chatter when available.
   aiChatterPersonalize: boolean;
@@ -68,6 +76,8 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   smartPlacementMode: "smooth",
   routeRules: [],
   bubbleText: "گفتگو با منشی",
+  bubbleBaseTimeoutMs: 3000,
+  bubbleSmartTimeout: true,
   logoUrl: "",
   avatar: defaultAvatarSettings(),
   showSources: false,
@@ -87,9 +97,33 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   aiChatterEnabled: false,
   aiChatterFunny: true,
   aiChatterInformative: true,
+  aiChatterCustomEnabled: false,
+  aiChatterCustomPrompt: "",
   aiChatterPersonalize: false,
   aiChatterCooldownSec: 90,
 };
+
+export const AI_CHATTER_CUSTOM_PROMPT_MAX = 700;
+
+export function cleanChatterCustomPrompt(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(/[<>]/g, "")
+    .replace(/\r\n?/g, "\n")
+    .trim()
+    .slice(0, AI_CHATTER_CUSTOM_PROMPT_MAX);
+}
+
+export const BUBBLE_TIMEOUT_MIN_MS = 1000;
+export const BUBBLE_TIMEOUT_MAX_MS = 30000;
+export const BUBBLE_TIMEOUT_DEFAULT_MS = 3000;
+
+export function normalizeBubbleBaseTimeout(value: unknown, fallback = BUBBLE_TIMEOUT_DEFAULT_MS): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(BUBBLE_TIMEOUT_MIN_MS, Math.min(BUBBLE_TIMEOUT_MAX_MS, Math.round(n)));
+}
 
 export const AI_CHATTER_COOLDOWN_MIN = 15;
 export const AI_CHATTER_COOLDOWN_MAX = 600;
@@ -136,6 +170,8 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
     if (obj.smartPlacementMode === "smooth" || obj.smartPlacementMode === "hide") out.smartPlacementMode = obj.smartPlacementMode;
     if (obj.routeRules !== undefined) out.routeRules = normalizeWidgetRouteRules(obj.routeRules);
     if (typeof obj.bubbleText === "string") out.bubbleText = obj.bubbleText.slice(0, 80);
+    if (obj.bubbleBaseTimeoutMs !== undefined) out.bubbleBaseTimeoutMs = normalizeBubbleBaseTimeout(obj.bubbleBaseTimeoutMs);
+    if (typeof obj.bubbleSmartTimeout === "boolean") out.bubbleSmartTimeout = obj.bubbleSmartTimeout;
     if (typeof obj.logoUrl === "string") out.logoUrl = obj.logoUrl.slice(0, 2000);
     if (typeof obj.showSources === "boolean") out.showSources = obj.showSources;
     if (typeof obj.showConfidence === "boolean") out.showConfidence = obj.showConfidence;
@@ -156,6 +192,8 @@ export function parseWidgetSettings(raw: string | null | undefined): WidgetSetti
     if (typeof obj.aiChatterEnabled === "boolean") out.aiChatterEnabled = obj.aiChatterEnabled;
     if (typeof obj.aiChatterFunny === "boolean") out.aiChatterFunny = obj.aiChatterFunny;
     if (typeof obj.aiChatterInformative === "boolean") out.aiChatterInformative = obj.aiChatterInformative;
+    if (typeof obj.aiChatterCustomEnabled === "boolean") out.aiChatterCustomEnabled = obj.aiChatterCustomEnabled;
+    if (typeof obj.aiChatterCustomPrompt === "string") out.aiChatterCustomPrompt = cleanChatterCustomPrompt(obj.aiChatterCustomPrompt);
     if (typeof obj.aiChatterPersonalize === "boolean") out.aiChatterPersonalize = obj.aiChatterPersonalize;
     if (obj.aiChatterCooldownSec !== undefined) out.aiChatterCooldownSec = normalizeChatterCooldown(obj.aiChatterCooldownSec);
     if (obj.avatar && typeof obj.avatar === "object" && !Array.isArray(obj.avatar)) {
@@ -176,6 +214,8 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
   if (patch.smartPlacementMode === "smooth" || patch.smartPlacementMode === "hide") next.smartPlacementMode = patch.smartPlacementMode;
   if (patch.routeRules !== undefined) next.routeRules = normalizeWidgetRouteRules(patch.routeRules);
   if (typeof patch.bubbleText === "string") next.bubbleText = patch.bubbleText.slice(0, 80);
+  if (patch.bubbleBaseTimeoutMs !== undefined) next.bubbleBaseTimeoutMs = normalizeBubbleBaseTimeout(patch.bubbleBaseTimeoutMs, cur.bubbleBaseTimeoutMs);
+  if (typeof patch.bubbleSmartTimeout === "boolean") next.bubbleSmartTimeout = patch.bubbleSmartTimeout;
   if (typeof patch.logoUrl === "string") next.logoUrl = patch.logoUrl.slice(0, 2000);
   if (typeof patch.showSources === "boolean") next.showSources = patch.showSources;
   if (typeof patch.showConfidence === "boolean") next.showConfidence = patch.showConfidence;
@@ -197,6 +237,8 @@ export function mergeWidgetSettings(raw: string | null | undefined, patch: any):
   if (typeof patch.aiChatterEnabled === "boolean") next.aiChatterEnabled = patch.aiChatterEnabled;
   if (typeof patch.aiChatterFunny === "boolean") next.aiChatterFunny = patch.aiChatterFunny;
   if (typeof patch.aiChatterInformative === "boolean") next.aiChatterInformative = patch.aiChatterInformative;
+  if (typeof patch.aiChatterCustomEnabled === "boolean") next.aiChatterCustomEnabled = patch.aiChatterCustomEnabled;
+  if (patch.aiChatterCustomPrompt !== undefined) next.aiChatterCustomPrompt = cleanChatterCustomPrompt(patch.aiChatterCustomPrompt);
   if (typeof patch.aiChatterPersonalize === "boolean") next.aiChatterPersonalize = patch.aiChatterPersonalize;
   if (patch.aiChatterCooldownSec !== undefined) next.aiChatterCooldownSec = normalizeChatterCooldown(patch.aiChatterCooldownSec, cur.aiChatterCooldownSec);
   if (patch.avatar && typeof patch.avatar === "object" && !Array.isArray(patch.avatar)) {

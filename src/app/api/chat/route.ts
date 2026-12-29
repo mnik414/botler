@@ -855,7 +855,7 @@ export async function POST(req: Request) {
       await db.unansweredQuestion.create({
         data: { tenantId, conversationId: convo!.id, question: message.slice(0, 500), reason: "low_confidence" },
       });
-      await notifyTenant(tenantId, "handoff", "گفتگوی جدید نیازمند اپراتور است", "منشی نتوانست با اطمینان پاسخ دهد و گفتگو به اپراتور ارجاع شد.", "/?view=operator");
+      await notifyTenant(tenantId, "handoff", "گفتگوی جدید نیازمند اپراتور است", "منشی نتوانست با اطمینان پاسخ دهد و گفتگو به اپراتور ارجاع شد.", "/?view=operator", null, { push: !keepHandoff });
     } else if (result.guard === "no_source") {
       await db.unansweredQuestion.create({
         data: { tenantId, conversationId: convo!.id, question: message.slice(0, 500), reason: "no_source" },

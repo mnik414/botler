@@ -165,7 +165,8 @@ interface WidgetSessionInfo {
     assistantActionsEnabled?: boolean; assistantAllowHtmlEdits?: boolean; assistantVoiceEnabled?: boolean;
     assistantReadAloudEnabled?: boolean; assistantVoiceLang?: string;
     aiChatterEnabled?: boolean; aiChatterFunny?: boolean; aiChatterInformative?: boolean;
-    aiChatterPersonalize?: boolean; aiChatterCooldownSec?: number;
+    aiChatterCustomEnabled?: boolean; aiChatterCustomPrompt?: string; aiChatterPersonalize?: boolean; aiChatterCooldownSec?: number;
+    bubbleBaseTimeoutMs?: number; bubbleSmartTimeout?: boolean;
   };
   verifiedIdentity?: {
     phone?: string;
@@ -2095,11 +2096,14 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       interactions: inter,
       actions: Array.isArray(inter.actions) ? inter.actions : undefined,
       chatterCooldownMs: Math.max(15000, Math.min(600000, Math.round((settings.aiChatterCooldownSec || 90) * 1000))),
+      bubbleBaseTimeoutMs: settings.bubbleBaseTimeoutMs,
+      bubbleSmartTimeout: settings.bubbleSmartTimeout !== false,
     });
     directAvatarRef.current = ctrl;
     if (hfPhaseRef.current !== "idle") ctrl.setPhase(hfPhaseRef.current);
     let chatterCancelled = false;
-    if (settings.aiChatterEnabled && settings.avatar.interactions.idleChatter && (settings.aiChatterFunny || settings.aiChatterInformative)) {
+    const customChatterActive = !!settings.aiChatterCustomEnabled && !!String(settings.aiChatterCustomPrompt || "").trim();
+    if (settings.aiChatterEnabled && settings.avatar.interactions.idleChatter && (settings.aiChatterFunny || settings.aiChatterInformative || customChatterActive)) {
       fetch("/api/widget/chatter", {
         method: "POST",
         credentials: "omit",
@@ -2116,7 +2120,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           const lines = data.lines
             .map((x: any) => (typeof x === "string" ? x : x && typeof x.text === "string" ? x.text : ""))
             .filter(Boolean)
-            .slice(0, 24);
+            .slice(0, 40);
           ctrl.setChatterLines(lines);
         })
         .catch(() => {});
@@ -2135,7 +2139,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       try { ctrl.destroy(); } catch {}
       if (directAvatarRef.current === ctrl) directAvatarRef.current = null;
     };
-  }, [inIframe, isMascotLauncher, settings?.avatar, settings?.aiChatterEnabled, settings?.aiChatterCooldownSec, session?.tenant?.language, tenantId, mascotPx]);
+  }, [inIframe, isMascotLauncher, settings?.avatar, settings?.aiChatterEnabled, settings?.aiChatterCooldownSec, settings?.aiChatterCustomEnabled, settings?.aiChatterCustomPrompt, settings?.bubbleBaseTimeoutMs, settings?.bubbleSmartTimeout, session?.tenant?.language, tenantId, mascotPx]);
 
   useEffect(() => {
     if (directAvatarRef.current) directAvatarRef.current.setPhase(hfPhase === "transcribing" ? "thinking" : hfPhase);

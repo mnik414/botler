@@ -16,10 +16,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { AdminBackupSettings } from "./backup-settings";
+import { AdminPushSettings } from "./push-settings";
 import {
   Users, Search, RefreshCw, ShieldCheck, KeyRound, Ban, RotateCcw, Trash2, Activity, Settings,
   AlertTriangle, Play, CheckCircle2, XCircle, Clock, Database, Server, HardDrive, FileText,
-  MessageSquare, LifeBuoy, Megaphone, Plus, Loader2, Eye,
+  MessageSquare, LifeBuoy, Megaphone, Plus, Loader2, Eye, Smartphone,
 } from "lucide-react";
 
 /* ───────────── Admin Users ───────────── */
@@ -30,6 +31,10 @@ export function AdminUsers() {
   const [busy, setBusy] = React.useState<string | null>(null);
   const [createOpen, setCreateOpen] = React.useState(false);
   const [createForm, setCreateForm] = React.useState({ name: "", email: "", password: "", phone: "" });
+  const [manageUser, setManageUser] = React.useState<any | null>(null);
+  const [managePassword, setManagePassword] = React.useState("");
+  const [managePhone, setManagePhone] = React.useState("");
+  const [managing, setManaging] = React.useState(false);
 
   const qs = new URLSearchParams({ role, includeDeleted: includeDeleted ? "1" : "0" });
   if (q.trim()) qs.set("q", q.trim());
@@ -45,6 +50,30 @@ export function AdminUsers() {
       await api("/api/admin/users", { method: "POST", body: JSON.stringify(createForm) });
       toast.success("مدیر سیستم ساخته شد."); setCreateOpen(false); setCreateForm({ name: "", email: "", password: "", phone: "" }); reload();
     } catch (e: any) { toast.error(e.message || "خطا"); }
+  };
+  const openManage = (u: any) => {
+    setManageUser(u);
+    setManagePassword("");
+    setManagePhone("");
+  };
+  const saveManageLogin = async () => {
+    if (!manageUser) return;
+    const body: any = {};
+    if (managePassword.trim()) {
+      if (managePassword.length < 8) { toast.error("رمز عبور جدید باید حداقل ۸ کاراکتر باشد"); return; }
+      body.newPassword = managePassword;
+    }
+    if (!manageUser.phone && managePhone.trim()) body.phone = managePhone.trim();
+    if (!Object.keys(body).length) { toast.error("رمز عبور جدید یا شماره موبایل را وارد کنید"); return; }
+    setManaging(true);
+    try {
+      await api(`/api/admin/users/${manageUser.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      toast.success(body.phone ? "شماره موبایل ثبت شد و رمز/اطلاعات ورود به‌روزرسانی شد." : "رمز عبور کاربر تغییر کرد و نشست‌های قبلی بسته شد.");
+      setManageUser(null);
+      reload();
+    } catch (e: any) {
+      toast.error(e.message || "ذخیره تغییرات ورود ناموفق بود");
+    } finally { setManaging(false); }
   };
 
   if (loading) return <div className="space-y-3"><Skeleton className="h-12 w-full" /><Skeleton className="h-96 w-full" /></div>;
@@ -77,7 +106,18 @@ export function AdminUsers() {
             <TableBody>
               {data.users.map((u) => (
                 <TableRow key={u.id} className={u.deletedAt ? "opacity-50" : ""}>
-                  <TableCell><div className="font-medium text-sm">{u.name}</div><div className="text-[11px] text-muted-foreground font-mono" dir="ltr">{u.email}</div>{u.phone && <div className="text-[10px] text-muted-foreground font-mono" dir="ltr">{u.phone}</div>}</TableCell>
+                  <TableCell>
+                    <div className="font-medium text-sm">{u.name}</div>
+                    <div className="text-[11px] text-muted-foreground font-mono" dir="ltr">{u.email}</div>
+                    {u.phone ? (
+                      <div className="text-[10px] text-muted-foreground font-mono flex items-center gap-1" dir="ltr">
+                        {u.phone}
+                        <span className={u.phoneVerifiedAt ? "text-emerald-700" : "text-amber-700"}>({u.phoneVerifiedAt ? "verified" : "unverified"})</span>
+                      </div>
+                    ) : (
+                      <div className="text-[10px] text-amber-700">بدون شماره موبایل</div>
+                    )}
+                  </TableCell>
                   <TableCell>
                     <Badge variant="outline" className="text-[10px]">{u.role}</Badge>
                   </TableCell>
@@ -93,6 +133,11 @@ export function AdminUsers() {
                   <TableCell>
                     <div className="flex items-center gap-1 flex-wrap">
                       {!u.emailVerifiedAt && u.role === "super_admin" && <Button size="sm" variant="outline" className="h-7 text-[10px] px-2" disabled={busy === u.id} onClick={() => patch(u.id, { verifyEmail: true }, "ایمیل تأیید شد و دوره آزمایشی به‌روزرسانی شد.")}><ShieldCheck className="size-3" /> تأیید ایمیل</Button>}
+                      {(u.role === "business_owner" || u.role === "operator") && (
+                        <Button size="sm" variant="outline" className="h-7 text-[10px] px-2" disabled={busy === u.id} onClick={() => openManage(u)}>
+                          <KeyRound className="size-3" /> {u.phone ? "تغییر رمز" : "رمز / شماره"}
+                        </Button>
+                      )}
                       {u.deletedAt ? (
                         <Button size="sm" variant="outline" className="h-7 text-[10px] px-2" onClick={() => patch(u.id, { deleted: false }, "کاربر بازیابی شد.")}><RotateCcw className="size-3" /> بازیابی</Button>
                       ) : (
@@ -116,6 +161,62 @@ export function AdminUsers() {
             <div><Label>شماره موبایل (برای ورود پیامکی)</Label><Input dir="ltr" inputMode="tel" value={createForm.phone} onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })} placeholder="09121234567" /></div>
           </div>
           <DialogFooter><Button variant="outline" onClick={() => setCreateOpen(false)}>انصراف</Button><Button onClick={createUser}>ایجاد</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!manageUser} onOpenChange={(o) => { if (!o) setManageUser(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>مدیریت ورود کاربر کسب‌وکار</DialogTitle>
+            <DialogDescription>
+              {manageUser?.name} — <span dir="ltr" className="font-mono">{manageUser?.email}</span>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="admin-manage-new-password">رمز عبور جدید (در صورت درخواست کاربر)</Label>
+              <Input
+                id="admin-manage-new-password"
+                dir="ltr"
+                type="password"
+                autoComplete="new-password"
+                value={managePassword}
+                onChange={(e) => setManagePassword(e.target.value)}
+                placeholder="خالی بگذارید تا رمز فعلی تغییر نکند"
+              />
+              <p className="text-[11px] leading-5 text-muted-foreground">حداقل ۸ کاراکتر. با تغییر رمز، همه نشست‌های فعال این کاربر بسته می‌شود و باید با رمز جدید وارد شود. رمز فعلی قابل مشاهده نیست.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="admin-manage-phone" className="flex items-center gap-1.5"><Smartphone className="size-3.5" /> شماره موبایل</Label>
+              {manageUser?.phone ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+                  <span dir="ltr" className="font-mono">{manageUser.phone}</span>
+                  <Badge variant="outline" className={manageUser.phoneVerifiedAt ? "text-emerald-700 border-emerald-500/30" : "text-amber-700 border-amber-500/30"}>
+                    {manageUser.phoneVerifiedAt ? "تأییدشده" : "تأییدنشده"}
+                  </Badge>
+                  <span className="text-[11px] text-muted-foreground">شماره ثبت‌شده قابل تغییر نیست.</span>
+                </div>
+              ) : (
+                <>
+                  <Input
+                    id="admin-manage-phone"
+                    dir="ltr"
+                    inputMode="tel"
+                    value={managePhone}
+                    onChange={(e) => setManagePhone(e.target.value)}
+                    placeholder="09121234567"
+                    autoComplete="off"
+                  />
+                  <p className="text-[11px] leading-5 text-muted-foreground">این کاربر شماره موبایل ندارد؛ می‌توانید یک‌بار شماره را ثبت کنید. پس از ثبت، کاربر در اولین ورود با کد پیامکی آن را تأیید می‌کند و دیگر امکان ویرایش/تغییر شماره وجود ندارد.</p>
+                </>
+              )}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setManageUser(null)}>انصراف</Button>
+            <Button onClick={saveManageLogin} disabled={managing} className="gap-1.5">
+              {managing ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} ذخیره تغییرات ورود
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
@@ -378,6 +479,8 @@ export function AdminSettings() {
           ))}
         </div>
       </SectionCard>
+
+      <AdminPushSettings />
 
       <AdminBackupSettings />
 

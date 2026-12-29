@@ -39,14 +39,17 @@ import { parseChatterAiReply, personalizeChatterLines, sanitizeChatterText } fro
 import { isValidCron, cronMatches } from "../src/lib/backup";
 import { rfc3986Encode, buildSignedS3Request } from "../src/lib/s3-client";
 import { homePathForRole } from "../src/lib/auth-routes";
-import { cleanWidgetRoutePath, normalizeWidgetRouteRules, WIDGET_ROUTE_RULES_MAX } from "../src/lib/widget-route-rules";
+import { cleanWidgetRoutePath, cleanWidgetRouteQuery, findBestWidgetRouteRule, normalizeWidgetRouteRules, WIDGET_ROUTE_RULES_MAX } from "../src/lib/widget-route-rules";
 import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings, normalizeLauncherSize, launcherMascotPx, scaledLauncherPx } from "../src/lib/avatar/config";
 import { detectAvatarPlayIntent } from "../src/lib/avatar-intent";
 import { buildCharacterSvg } from "../src/lib/avatar/characters";
+import { bubbleDurationMs } from "../src/lib/avatar/engine";
 import { AVATAR_FILE } from "../src/lib/avatar/asset";
 import { sanitizePlacementLayout, placementFingerprint, heuristicPlacement, parsePlacementReply, scorePlacementCorners, collectPlacementCandidates, parsePlacementValue, preferredPlacementSide } from "../src/lib/widget-placement";
 import { signWidgetPlacementToken, verifyWidgetPlacementToken } from "../src/lib/crypto";
 import { readCookie, widgetVisitorCookie, WIDGET_VISITOR_COOKIE } from "../src/lib/widget-cookie";
+import { DEFAULT_PUSH_SUBJECT, normalizePushSubject, normalizePushSubscriptionInput } from "../src/lib/push-utils";
+import { detectBrowserFamily, installGuide, notificationBlockedGuide, urlBase64ToUint8Array } from "../src/lib/pwa-client";
 import fs from "node:fs";
 
 test("toEn converts Persian and Arabic-Indic digits", () => {
@@ -562,12 +565,23 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(legacy.aiChatterInformative, true);
   assert.equal(legacy.aiChatterPersonalize, false);
   assert.equal(legacy.aiChatterCooldownSec, 90);
+  assert.equal(legacy.aiChatterCustomEnabled, false);
+  assert.equal(legacy.aiChatterCustomPrompt, "");
+  assert.equal(legacy.bubbleBaseTimeoutMs, 3000);
+  assert.equal(legacy.bubbleSmartTimeout, true);
+  assert.equal(parseWidgetSettings(JSON.stringify({ aiChatterCustomPrompt: "<b>سلام</b>" })).aiChatterCustomPrompt, "bسلام/b");
+  assert.equal(parseWidgetSettings(JSON.stringify({ bubbleBaseTimeoutMs: 100 })).bubbleBaseTimeoutMs, 1000);
+  assert.equal(parseWidgetSettings(JSON.stringify({ bubbleBaseTimeoutMs: 99999 })).bubbleBaseTimeoutMs, 30000);
+  assert.equal(mergeWidgetSettings("{}", { bubbleBaseTimeoutMs: 5000, bubbleSmartTimeout: false }).bubbleBaseTimeoutMs, 5000);
+  assert.equal(mergeWidgetSettings("{}", { bubbleSmartTimeout: false }).bubbleSmartTimeout, false);
   assert.equal(parseWidgetSettings(JSON.stringify({ aiChatterCooldownSec: 5 })).aiChatterCooldownSec, 15);
   assert.equal(parseWidgetSettings(JSON.stringify({ aiChatterCooldownSec: 9999 })).aiChatterCooldownSec, 600);
-  const chatterSet = mergeWidgetSettings("{}", { aiChatterEnabled: true, aiChatterFunny: false, aiChatterInformative: true, aiChatterPersonalize: true, aiChatterCooldownSec: 180 });
+  const chatterSet = mergeWidgetSettings("{}", { aiChatterEnabled: true, aiChatterFunny: false, aiChatterInformative: true, aiChatterCustomEnabled: true, aiChatterCustomPrompt: "جمله‌های تشویقی کوتاه", aiChatterPersonalize: true, aiChatterCooldownSec: 180 });
   assert.equal(chatterSet.aiChatterEnabled, true);
   assert.equal(chatterSet.aiChatterFunny, false);
   assert.equal(chatterSet.aiChatterInformative, true);
+  assert.equal(chatterSet.aiChatterCustomEnabled, true);
+  assert.equal(chatterSet.aiChatterCustomPrompt, "جمله‌های تشویقی کوتاه");
   assert.equal(chatterSet.aiChatterPersonalize, true);
   assert.equal(chatterSet.aiChatterCooldownSec, 180);
   // Returned objects must not share mutable defaults.
@@ -733,6 +747,16 @@ test("S3 SigV4 signing builds canonical requests for path-style and virtual-host
   assert.equal(homePathForRole("operator"), "/?view=operator");
 });
 
+test("mascot dialog timeout respects admin base and smart length mode", () => {
+  assert.equal(bubbleDurationMs("سلام", { baseMs: 3000, smart: false }), 3000);
+  assert.equal(bubbleDurationMs("سلام", { baseMs: 3000, smart: true }), 3000 + 4 * 60);
+  assert.equal(bubbleDurationMs("سلام", { baseMs: 5000, smart: false }), 5000);
+  const longText = "این یک جمله طولانی برای آزمایش مدت زمان نمایش حباب گفتگوی ماسکوت است که باید به اندازه کافی روی صفحه بماند تا کاربر بتواند آن را بخواند.";
+  assert.ok(bubbleDurationMs(longText, { baseMs: 3000, smart: true }) > 7000);
+  assert.ok(bubbleDurationMs(longText, { baseMs: 3000, smart: true }) > bubbleDurationMs(longText, { baseMs: 3000, smart: false }));
+  assert.ok(bubbleDurationMs("x".repeat(2000), { baseMs: 30000, smart: true }) <= 60000);
+});
+
 test("route placement rules are normalized, clamped, merged and backward compatible", () => {
   assert.deepEqual(parseWidgetSettings("{}").routeRules, []);
   assert.deepEqual(parseWidgetSettings(JSON.stringify({ routeRules: "nope" })).routeRules, []);
@@ -745,18 +769,39 @@ test("route placement rules are normalized, clamped, merged and backward compati
   assert.equal(cleanWidgetRoutePath("/bad path"), "");
   assert.equal(cleanWidgetRoutePath("/bad#hash"), "/bad");
 
+  assert.equal(cleanWidgetRouteQuery("?tab=progress&mode=*"), "tab=progress&mode=*");
+  assert.equal(cleanWidgetRouteQuery("tab=progress#x"), "tab=progress");
+  assert.equal(cleanWidgetRouteQuery("bad query"), "");
+
   const rules = normalizeWidgetRouteRules([
     { path: "/plan?tab=1", hidden: false, corner: "bottom-left", marginX: 10.6, marginY: 9000 },
     { path: "/plan", hidden: true, corner: "bogus", marginX: -20, marginY: "50" },
-    { path: "/plan/", hidden: false },
+    { path: "/plan/", query: "tab=2", minWidth: 801, maxWidth: 1200, hidden: false },
     { path: "/hidden", hidden: true, corner: "bottom-left", marginX: 12, marginY: 34 },
     { path: "", hidden: true },
     "bad",
   ]);
   assert.deepEqual(rules, [
-    { path: "/plan", hidden: false, corner: "bottom-left", marginX: 11, marginY: 800 },
-    { path: "/hidden", hidden: true, corner: "bottom-left", marginX: 12, marginY: 34 },
+    { path: "/plan", query: "tab=1", minWidth: null, maxWidth: null, hidden: false, corner: "bottom-left", marginX: 11, marginY: 800 },
+    { path: "/plan", query: "", minWidth: null, maxWidth: null, hidden: true, corner: "bottom-right", marginX: 0, marginY: 50 },
+    { path: "/plan", query: "tab=2", minWidth: 801, maxWidth: 1200, hidden: false, corner: "bottom-right", marginX: 16, marginY: 16 },
+    { path: "/hidden", query: "", minWidth: null, maxWidth: null, hidden: true, corner: "bottom-left", marginX: 12, marginY: 34 },
   ]);
+
+  // Matching: wildcard path, query conditions and viewport width specificity.
+  const mediaRules = normalizeWidgetRouteRules([
+    { path: "/plan", maxWidth: 800, corner: "bottom-left", marginX: 10, marginY: 12 },
+    { path: "/plan", minWidth: 801, corner: "bottom-right", marginX: 20, marginY: 24 },
+    { path: "/plan", query: "tab=progress", minWidth: 801, corner: "bottom-left", marginX: 5, marginY: 6 },
+    { path: "/plan/*", corner: "bottom-right", marginX: 1, marginY: 2 },
+    { path: "/plan/*", query: "mode=full", maxWidth: 800, hidden: true },
+  ]);
+  assert.equal(findBestWidgetRouteRule(mediaRules, { pathname: "/plan", search: "", width: 390 })?.marginX, 10);
+  assert.equal(findBestWidgetRouteRule(mediaRules, { pathname: "/plan", search: "", width: 1280 })?.marginX, 20);
+  assert.equal(findBestWidgetRouteRule(mediaRules, { pathname: "/plan", search: "?tab=progress", width: 1280 })?.marginX, 5);
+  assert.equal(findBestWidgetRouteRule(mediaRules, { pathname: "/plan/checkout", search: "?tab=progress", width: 1280 })?.marginX, 1);
+  assert.equal(findBestWidgetRouteRule(mediaRules, { pathname: "/plan/checkout", search: "?mode=full", width: 390 })?.hidden, true);
+  assert.equal(findBestWidgetRouteRule(mediaRules, { pathname: "/other", search: "", width: 390 }), null);
 
   const stored = JSON.stringify({ routeRules: rules });
   const parsed = parseWidgetSettings(stored);
@@ -764,12 +809,13 @@ test("route placement rules are normalized, clamped, merged and backward compati
   assert.deepEqual(mergeWidgetSettings(stored, { bubbleText: "سلام" }).routeRules, rules, "unrelated saves preserve route rules");
   assert.deepEqual(mergeWidgetSettings(stored, { routeRules: [] }).routeRules, []);
   const reset = mergeWidgetSettings(stored, { routeRules: [{ path: "/plan", hidden: false, corner: "bottom-right", marginX: 10, marginY: 76 }] });
-  assert.deepEqual(reset.routeRules, [{ path: "/plan", hidden: false, corner: "bottom-right", marginX: 10, marginY: 76 }]);
+  assert.deepEqual(reset.routeRules, [{ path: "/plan", query: "", minWidth: null, maxWidth: null, hidden: false, corner: "bottom-right", marginX: 10, marginY: 76 }]);
 
   const many = normalizeWidgetRouteRules(Array.from({ length: WIDGET_ROUTE_RULES_MAX + 12 }, (_, i) => ({ path: `/p${i}` })));
   assert.equal(many.length, WIDGET_ROUTE_RULES_MAX);
   const loader = fs.readFileSync("public/widget.js", "utf8");
   assert.ok(loader.includes("routeRules") && loader.includes("applyActiveRouteRule") && loader.includes("--b-fab-left"));
+  assert.ok(loader.includes("routeQueryMatches") && loader.includes("routeWidthMatches") && loader.includes("scheduleRouteReevaluate"));
 });
 
 test("avatar play intent only matches whole commands and respects the action allow-list", () => {
@@ -970,4 +1016,75 @@ test("verified customer extra is sanitized, capped, and injected with high prior
   assert.ok(block.includes("09962836003"));
   assert.ok(block.includes("اولویت بالا"));
   assert.ok(!block.includes("</verified_extra></verified_extra>"));
+});
+
+
+test("push VAPID subject and subscription input validation", () => {
+  assert.equal(normalizePushSubject(""), DEFAULT_PUSH_SUBJECT);
+  assert.equal(normalizePushSubject("mailto:admin@botler.help"), "mailto:admin@botler.help");
+  assert.equal(normalizePushSubject("https://botler.help"), "https://botler.help/");
+  assert.throws(() => normalizePushSubject("http://botler.help"));
+  assert.throws(() => normalizePushSubject("mailto:not-an-email"));
+  const p256dh = "B".repeat(40);
+  const auth = "a".repeat(16);
+  const sub = normalizePushSubscriptionInput({ endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh, auth } });
+  assert.ok(sub);
+  assert.equal(sub!.endpoint, "https://fcm.googleapis.com/fcm/send/abc");
+  assert.equal(sub!.auth, auth);
+  assert.equal(normalizePushSubscriptionInput({ endpoint: "http://insecure.example/x", keys: { p256dh, auth } }), null);
+  assert.equal(normalizePushSubscriptionInput({ endpoint: "https://example.com/x", keys: { p256dh: "short", auth } }), null);
+  assert.equal(normalizePushSubscriptionInput({ endpoint: "https://example.com/x", keys: { p256dh, auth: "bad key!" } }), null);
+});
+
+test("PWA browser detection and manual notification/install guides", () => {
+  assert.equal(detectBrowserFamily("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"), "chrome");
+  assert.equal(detectBrowserFamily("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36 Edg/131.0"), "edge");
+  assert.equal(detectBrowserFamily("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0"), "firefox");
+  assert.equal(detectBrowserFamily("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile Safari/604.1"), "ios");
+  assert.equal(detectBrowserFamily("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"), "android-chrome");
+  assert.equal(detectBrowserFamily("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15"), "safari");
+
+  const blockedChrome = notificationBlockedGuide("chrome");
+  assert.ok(blockedChrome.steps.length >= 3);
+  assert.ok(blockedChrome.steps.some((step) => step.includes("اعلان")));
+  assert.ok(blockedChrome.note && blockedChrome.note.includes("chrome://settings/content/notifications"));
+  const blockedIosTab = notificationBlockedGuide("ios", { isStandalone: false });
+  assert.ok(blockedIosTab.steps.some((step) => step.includes("Add to Home Screen")));
+  const blockedIosApp = notificationBlockedGuide("ios", { isStandalone: true });
+  assert.ok(blockedIosApp.steps.some((step) => step.includes("Allow Notifications")));
+  assert.ok(installGuide("ios").note?.includes("16.4"));
+  assert.ok(installGuide("chrome").steps.length >= 2);
+  assert.equal(urlBase64ToUint8Array("AQAB").length, 3);
+});
+
+test("PWA service worker, manifest, push routes and operator-request trigger are wired", () => {
+  const sw = fs.readFileSync("public/sw.js", "utf8");
+  assert.ok(sw.includes('addEventListener("push"'));
+  assert.ok(sw.includes('addEventListener("notificationclick"'));
+  assert.ok(sw.includes('addEventListener("fetch"'));
+  assert.ok(sw.includes("/offline.html"));
+
+  const manifest = JSON.parse(fs.readFileSync("public/site.webmanifest", "utf8"));
+  assert.equal(manifest.start_url, "/app");
+  assert.equal(manifest.scope, "/");
+  assert.equal(manifest.display, "standalone");
+  assert.ok(manifest.icons.some((i: any) => i.sizes === "192x192"));
+  assert.ok(manifest.icons.some((i: any) => i.sizes === "512x512"));
+  assert.ok(manifest.shortcuts.some((c: any) => c.url === "/?view=operator"));
+
+  const appRoute = fs.readFileSync("src/app/app/route.ts", "utf8");
+  assert.ok(appRoute.includes("homePathForRole") && appRoute.includes("/login"));
+  const adminRoute = fs.readFileSync("src/app/api/admin/push/route.ts", "utf8");
+  assert.ok(adminRoute.includes('requireRole(req, ["super_admin"])'));
+  const subscribeRoute = fs.readFileSync("src/app/api/push/subscribe/route.ts", "utf8");
+  assert.ok(subscribeRoute.includes("savePushSubscription") && subscribeRoute.includes("removePushSubscription"));
+  const alerts = fs.readFileSync("src/lib/alerts.ts", "utf8");
+  assert.ok(alerts.includes('type === "handoff"') && alerts.includes("sendOperatorRequestPush"));
+  const pushLib = fs.readFileSync("src/lib/push.ts", "utf8");
+  assert.ok(pushLib.includes("generateVAPIDKeys") && pushLib.includes("encryptSecret") && pushLib.includes('role: { in: ["business_owner", "operator"] }'));
+  const provider = fs.readFileSync("src/components/pwa/pwa-provider.tsx", "utf8");
+  assert.ok(provider.includes("notificationBlockedGuide") && provider.includes("بررسی مجدد"));
+  const homeApp = fs.readFileSync("src/components/app/home-app.tsx", "utf8");
+  assert.ok(homeApp.includes("PwaProvider"));
+  assert.ok(fs.existsSync("public/offline.html"));
 });

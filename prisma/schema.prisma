@@ -113,6 +113,7 @@ model Tenant {
   visitorIdentities   WidgetVisitorIdentity[]
   chatFlows           ChatFlow[]
   chatterCache        WidgetChatterCache?
+  pushSubscriptions   PushSubscription[]
 
   @@index([businessType])
   @@index([category])
@@ -146,6 +147,7 @@ model User {
   sessions           AuthSession[]
   verificationTokens VerificationToken[]
   recoveryCodes      RecoveryCode[]
+  pushSubscriptions  PushSubscription[]
 
   @@index([tenantId])
   @@index([role])
@@ -944,6 +946,27 @@ model BackupRun {
   createdAt  DateTime  @default(now())
 
   @@index([createdAt])
+}
+
+// Web Push subscriptions for PWA notifications (operator-request alerts).
+model PushSubscription {
+  id         String   @id @default(cuid())
+  userId     String
+  tenantId   String?
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  userAgent  String   @default("")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  lastSeenAt DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([tenantId, userId])
 }
 
 // Privacy-safe interaction telemetry for the embeddable FAB/mascot launcher.

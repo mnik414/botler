@@ -34,6 +34,11 @@ export const metadata: Metadata = {
   title: { default: PLATFORM_META_TITLE, template: `%s | ${PLATFORM_NAME} (${PLATFORM_NAME_EN})` },
   description: PLATFORM_META_DESCRIPTION,
   applicationName: PLATFORM_NAME_EN,
+  appleWebApp: {
+    capable: true,
+    title: "باتلر",
+    statusBarStyle: "default",
+  },
   keywords: ["منشی هوشمند", "منشی هوش مصنوعی", "باتلر", "Botler", "چت‌بات هوشمند", "پاسخگوی خودکار", "ویجت چت", "پایگاه دانش"],
   authors: [{ name: PLATFORM_BRAND, url: siteUrl }],
   creator: PLATFORM_NAME_EN,
