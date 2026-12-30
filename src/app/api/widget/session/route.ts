@@ -8,6 +8,7 @@ import { getEffectiveAssistantPolicy, resolveAssistantPolicy } from "@/lib/assis
 import { signWidgetToken, signWidgetVisitorToken, verifyWidgetVisitorToken, newWidgetVisitorId, WIDGET_VISITOR_TTL_SEC } from "@/lib/crypto";
 import { getStartChatPayload } from "@/lib/chat-flows";
 import { WIDGET_VISITOR_COOKIE, readCookie, widgetVisitorCookie } from "@/lib/widget-cookie";
+import { effectiveAssistantName, resolveAssistantGreeting } from "@/lib/avatar/config";
 import {
   clearVisitorIdentity,
   getVisitorIdentity,
@@ -167,13 +168,22 @@ export async function POST(req: Request) {
       exp: Math.floor(Date.now() / 1000) + WIDGET_VISITOR_TTL_SEC,
     });
 
+    const assistantName = effectiveAssistantName(tenant.agent?.name, widgetSettings);
+    const rawGreeting = widgetSettings.greeting || tenant.agent?.greetingMessage || `سلام! من منشی ${tenant.name} هستم. چطور می‌توانم کمکتان کنم؟`;
+    const greetingMessage = widgetSettings.greeting
+      ? widgetSettings.greeting
+      : resolveAssistantGreeting(rawGreeting, {
+          oldName: tenant.agent?.name || "",
+          newName: assistantName,
+          businessName: tenant.name,
+        });
     const response = NextResponse.json({
       token,
       visitorToken,
       expiresAt: new Date(exp * 1000).toISOString(),
       mode: restrictionEnabled ? "restricted" : "unrestricted",
       tenant: { id: tenant.id, slug: tenant.slug, name: tenant.name, accentColor: tenant.accentColor, logoUrl: tenant.logoUrl, language: tenant.language },
-      agent: { name: tenant.agent?.name || "منشی هوشمند", greetingMessage: widgetSettings.greeting || tenant.agent?.greetingMessage || `سلام! من منشی ${tenant.name} هستم. چطور می‌توانم کمکتان کنم؟` },
+      agent: { name: assistantName, greetingMessage },
       widgetSettings,
       verifiedIdentity: toPublicCustomerIdentity(verifiedIdentity),
       assistantPolicy,

@@ -6,6 +6,7 @@ import { originHostFromRequest, platformHost, parseAllowedDomains, parseWidgetSe
 import { getPlatformSettings } from "@/lib/config";
 import { getEffectiveAssistantPolicy, resolveAssistantPolicy } from "@/lib/assistant-policy";
 import { AVATAR_FILE } from "@/lib/avatar/asset";
+import { effectiveAssistantName } from "@/lib/avatar/config";
 import { signWidgetPlacementToken } from "@/lib/crypto";
 import { getTenantIdentityConfig } from "@/lib/widget-identity";
 
@@ -45,7 +46,7 @@ export async function POST(req: Request) {
 
     const tenant = await db.tenant.findUnique({
       where: { id: tenantId },
-      select: { id: true, slug: true, name: true, status: true, deletedAt: true, accentColor: true, logoUrl: true, language: true, allowedDomainsJson: true, widgetSettingsJson: true },
+      select: { id: true, slug: true, name: true, status: true, deletedAt: true, accentColor: true, logoUrl: true, language: true, allowedDomainsJson: true, widgetSettingsJson: true, agent: { select: { name: true } } },
     });
     if (!tenant || tenant.deletedAt || tenant.status === "deleted") {
       return withCors(NextResponse.json({ error: "کسب‌وکار یافت نشد", code: "NOT_FOUND" }, { status: 404 }));
@@ -77,6 +78,7 @@ export async function POST(req: Request) {
     );
     const safeLogo = /^(https:\/\/|data:image\/)/.test(settings.logoUrl || tenant.logoUrl || "") ? (settings.logoUrl || tenant.logoUrl) : "";
     const accent = settings.accentColor || tenant.accentColor || "#10b981";
+    const assistantName = effectiveAssistantName(tenant.agent?.name, settings);
 
     const smartPlacementEnabled = settings.smartPlacementEnabled === true;
     const placementToken = smartPlacementEnabled
@@ -106,6 +108,7 @@ export async function POST(req: Request) {
       language: tenant.language || "fa",
       avatar: settings.avatar,
       avatarAsset: AVATAR_FILE,
+      assistantName,
       fontFamily: settings.fontFamily,
       fontUrl: settings.fontUrl,
       identityEnabled: identity.enabled && identity.hasSecret,

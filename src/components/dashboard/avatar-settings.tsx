@@ -2,22 +2,23 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Sparkles, Play, Palette, Volume2, Move, MessageCircle, Moon, Bot, RotateCcw, Eye, EyeOff } from "lucide-react";
+import { Sparkles, Play, Volume2, Move, MessageCircle, Moon, Bot, RotateCcw, Eye, EyeOff, Search } from "lucide-react";
 import {
   AVATAR_ACTION_IDS,
   AVATAR_ACTION_META,
-  AVATAR_CHARACTER_IDS,
   AVATAR_CHARACTERS,
   AVATAR_IDLE_IDS,
   AVATAR_PRESET_IDS,
   AVATAR_PRESET_META,
   AVATAR_ROAM_IDS,
+  avatarDisplayName,
   avatarPresetSettings,
-  getAvatarColors,
-  getPalette,
+  getCharacterDef,
   normalizeLauncherSize,
+  sanitizeAvatarName,
   type AvatarActionId,
   type AvatarIdle,
   type AvatarInteractions,
@@ -26,8 +27,10 @@ import {
   type AvatarSettings,
   type LauncherStyle,
 } from "@/lib/avatar/config";
+import { JOB_MASCOT_CATEGORIES, JOB_MASCOTS, getJobMascot } from "@/lib/avatar/mascots";
 import { mountAvatar, type AvatarController } from "@/lib/avatar/engine";
 import { AvatarPortrait } from "@/components/widget/avatar-portrait";
+import { MascotGlyph } from "@/components/widget/mascot-glyph";
 
 const ROAM_LABELS: Record<AvatarRoam, string> = { dock: "همین گوشه", near: "حوالی گوشه", page: "کل صفحه" };
 const IDLE_LABELS: Record<AvatarIdle, string> = { off: "خاموش", subtle: "ملایم", lively: "پرانرژی" };
@@ -36,7 +39,7 @@ const STYLE_OPTIONS: Array<{ id: LauncherStyle; label: string; desc: string }> =
   { id: "classic", label: "قرص کلاسیک", desc: "همان دکمه فعلی با آیکون و متن" },
   { id: "round", label: "دکمه گرد", desc: "دایره تمیز با نشان باتلر یا لوگو" },
   { id: "logo", label: "لوگوی ثابت", desc: "فقط لوگو یا نشان، بدون زمینه" },
-  { id: "mascot", label: "کاراکتر بازیگوش", desc: "پیپ، موچی، بولت یا اسپروت زنده" },
+  { id: "mascot", label: "ماسکوت شغلی", desc: "۱۰۰ ماسکوت زنده با نام، شغل و شخصیت اختصاصی" },
 ];
 
 export function LauncherStylePicker({ value, onChange }: { value: LauncherStyle; onChange: (v: LauncherStyle) => void }) {
@@ -71,7 +74,7 @@ function StyleGlyph({ style, active }: { style: LauncherStyle; active: boolean }
   if (style === "mascot") {
     return (
       <span className={`${base} ${active ? "border-primary/30 bg-white" : "border-border bg-muted/40"}`}>
-        <AvatarPortrait avatar={{ character: "pip", palette: "lavender", customColor: "#b7a4ff" }} size={40} />
+        <AvatarPortrait avatar={{ character: "pip" }} size={40} />
       </span>
     );
   }
@@ -134,9 +137,23 @@ export function AvatarSettingsPanel({ avatar, onChange, launcherSize = 100 }: { 
   const pointerRef = React.useRef<{ id: number; x: number; y: number; dragging: boolean; holding: boolean } | null>(null);
   const holdTimerRef = React.useRef<number | null>(null);
   const [stageNote, setStageNote] = React.useState("بزن یا نگه دار (نمایشی)");
-
-  const character = AVATAR_CHARACTERS[avatar.character];
-  const activeColors = getAvatarColors(avatar.character, avatar.palette, avatar.customColor);
+  const [query, setQuery] = React.useState("");
+  const character = AVATAR_CHARACTERS[avatar.character] || getCharacterDef(avatar.character);
+  const [categoryId, setCategoryId] = React.useState<string>(character.categoryId);
+  const displayName = avatarDisplayName(avatar);
+  // Keep the gallery in sync when the saved character loads asynchronously or
+  // the business switches tenants while the panel is mounted.
+  React.useEffect(() => {
+    setCategoryId(getCharacterDef(avatar.character).categoryId);
+  }, [avatar.character]);
+  const visibleMascots = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return JOB_MASCOTS.filter((m) => {
+      const matchesQuery = !q || `${m.name} ${m.job} ${m.kit} ${m.tagline} ${m.category} ${m.categoryFa}`.toLowerCase().includes(q);
+      const matchesCategory = !!q || categoryId === "all" || m.categoryId === categoryId;
+      return matchesQuery && matchesCategory;
+    });
+  }, [query, categoryId]);
 
   const updateInteractions = React.useCallback((patch: Partial<AvatarInteractions>) => {
     onChange({
@@ -147,9 +164,14 @@ export function AvatarSettingsPanel({ avatar, onChange, launcherSize = 100 }: { 
   }, [avatar, onChange]);
 
   const chooseCharacter = (id: AvatarSettings["character"]) => {
-    const def = AVATAR_CHARACTERS[id];
-    const palette = avatar.palette === "custom" || def.palettes.some((p) => p.id === avatar.palette) ? avatar.palette : def.palettes[0].id;
-    onChange({ ...avatar, character: id, palette, customColor: avatar.customColor || def.palettes[0].body });
+    const oldDef = getCharacterDef(avatar.character);
+    const def = getJobMascot(id);
+    const currentName = sanitizeAvatarName(avatar.name);
+    // Keep an explicitly chosen custom name; otherwise follow the new mascot's
+    // own built-in name so the AI and widget immediately know who it is.
+    const nextName = !currentName || currentName === oldDef.name ? def.name : avatar.name;
+    onChange({ ...avatar, character: def.id, name: nextName });
+    setCategoryId(def.categoryId);
   };
 
   const choosePreset = (preset: AvatarPreset) => {
@@ -170,8 +192,7 @@ export function AvatarSettingsPanel({ avatar, onChange, launcherSize = 100 }: { 
       host: stageRef.current,
       anchorEl: fabRef.current,
       character: avatar.character,
-      palette: avatar.palette,
-      customColor: avatar.customColor,
+      name: displayName,
       size: Math.max(48, Math.round(104 * normalizeLauncherSize(launcherSize) / 100)),
       position: "left",
       showShadow: avatar.shadow !== false,
@@ -186,7 +207,7 @@ export function AvatarSettingsPanel({ avatar, onChange, launcherSize = 100 }: { 
       pointerRef.current = null;
       if (holdTimerRef.current !== null) { window.clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
     };
-  }, [avatar, launcherSize]);
+  }, [avatar.character, avatar.preset, avatar.shadow, avatar.interactions, avatar.size, launcherSize]);
 
   const clearHold = () => {
     if (holdTimerRef.current !== null) {
@@ -271,72 +292,122 @@ export function AvatarSettingsPanel({ avatar, onChange, launcherSize = 100 }: { 
     <div className="space-y-6">
       <div className="grid xl:grid-cols-[minmax(0,1fr)_340px] gap-6">
         <div className="space-y-6 min-w-0">
-          {/* Character + colours */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" /> شخصیت کاراکتر</div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" role="radiogroup" aria-label="شخصیت کاراکتر">
-              {AVATAR_CHARACTER_IDS.map((id) => {
-                const def = AVATAR_CHARACTERS[id];
-                const active = avatar.character === id;
-                const pal = avatar.palette === "custom" ? "custom" : getPalette(id, avatar.palette).id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    data-avatar-character={id}
-                    onClick={() => chooseCharacter(id)}
-                    className={`rounded-2xl border p-2.5 text-center transition ${active ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "hover:border-primary/40 hover:bg-muted/30"}`}
-                  >
-                    <span className="mx-auto flex size-[68px] items-center justify-center rounded-2xl bg-muted/40">
-                      <AvatarPortrait avatar={{ character: id, palette: pal, customColor: avatar.customColor }} size={62} />
-                    </span>
-                    <span className="mt-1.5 block text-sm font-semibold">{def.labelFa} <span className="text-[10px] font-normal text-muted-foreground" dir="ltr">{def.name}</span></span>
-                    <span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground line-clamp-2">{def.taglineFa}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold"><Palette className="size-4 text-primary" /> رنگ کاراکتر</div>
-            <div className="flex flex-wrap gap-2 items-center">
-              {character.palettes.map((p) => {
-                const active = avatar.palette === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    title={`${p.labelFa} — ${p.body}`}
-                    aria-label={`رنگ ${p.labelFa}`}
-                    aria-pressed={active}
-                    onClick={() => onChange({ ...avatar, palette: p.id })}
-                    className={`relative size-10 rounded-full border-2 transition hover:scale-105 ${active ? "border-foreground scale-110 shadow-sm" : "border-white/70 shadow-sm"}`}
-                    style={{ background: `linear-gradient(135deg, ${p.body}, ${p.accent})` }}
-                  >
-                    {active && <span className="absolute -bottom-1 -left-1 size-3.5 rounded-full border-2 border-background bg-primary" />}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                aria-pressed={avatar.palette === "custom"}
-                onClick={() => onChange({ ...avatar, palette: "custom", customColor: avatar.customColor || activeColors.body })}
-                className={`h-10 rounded-full border px-3 text-xs font-medium inline-flex items-center gap-2 transition ${avatar.palette === "custom" ? "border-foreground bg-muted/50" : "hover:bg-muted/40"}`}
-              >
-                <span className="size-5 rounded-full border" style={{ background: avatar.customColor || activeColors.body }} />
-                رنگ دلخواه
-                <input
-                  type="color"
-                  aria-label="انتخاب رنگ دلخواه کاراکتر"
-                  value={avatar.customColor || activeColors.body}
-                  onChange={(e) => onChange({ ...avatar, palette: "custom", customColor: e.target.value })}
-                  className="size-6 cursor-pointer rounded border-0 bg-transparent p-0"
+          {/* Character gallery + custom name */}
+          <div className="space-y-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" /> انتخاب ماسکوت</div>
+                <span className="text-[11px] text-muted-foreground">۱۰۰ ماسکوت شغلی</span>
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="جستجو در نام ماسکوت، شغل، دسته یا وسیله..."
+                  aria-label="جستجوی ماسکوت"
+                  className="pr-9"
                 />
-              </button>
-              <span className="text-[11px] text-muted-foreground ms-auto" dir="ltr">{avatar.palette === "custom" ? (avatar.customColor || activeColors.body) : activeColors.body}</span>
+              </div>
+              <div className="flex gap-1.5 overflow-x-auto pb-1 scroll-area" role="tablist" aria-label="دسته‌بندی ماسکوت‌ها">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={categoryId === "all" && !query.trim()}
+                  onClick={() => setCategoryId("all")}
+                  className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-medium transition ${categoryId === "all" && !query.trim() ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted/50"}`}
+                >
+                  همه ۱۰۰
+                </button>
+                {JOB_MASCOT_CATEGORIES.map((cat) => {
+                  const active = categoryId === cat.id && !query.trim();
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => { setQuery(""); setCategoryId(cat.id); }}
+                      className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-medium transition ${active ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted/50"}`}
+                    >
+                      {cat.labelFa}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="max-h-[430px] overflow-y-auto rounded-2xl border bg-muted/20 p-2 scroll-area" data-avatar-gallery>
+                {visibleMascots.length ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" role="radiogroup" aria-label="ماسکوت‌ها">
+                    {visibleMascots.map((m) => {
+                      const active = avatar.character === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          data-avatar-character={m.id}
+                          onClick={() => chooseCharacter(m.id)}
+                          title={`${m.name} — ${m.job}`}
+                          className={`rounded-xl border p-2 text-center transition ${active ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "bg-background/60 hover:border-primary/40 hover:bg-muted/40"}`}
+                        >
+                          <span className="mx-auto flex size-[68px] items-center justify-center rounded-xl bg-gradient-to-b from-white to-muted/50 dark:from-slate-800 dark:to-slate-900">
+                            <MascotGlyph character={m.id} size={62} />
+                          </span>
+                          <span className="mt-1 block truncate text-xs font-semibold" dir="ltr">{m.name}</span>
+                          <span className="mt-0.5 block truncate text-[10px] leading-4 text-muted-foreground" dir="ltr">{m.job}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="grid place-items-center px-4 py-10 text-center text-xs text-muted-foreground">
+                    ماسکوت دیگری با این جستجو پیدا نشد. یک عبارت دیگر امتحان کنید.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-2xl border bg-background/60 p-3.5">
+              <div className="flex items-start gap-3 min-w-0">
+                <span className="flex size-[62px] shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-white to-muted/60 dark:from-slate-800 dark:to-slate-900">
+                  <MascotGlyph character={avatar.character} size={56} />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="text-sm font-semibold" dir="ltr">{character.name}</span>
+                    <span className="text-[11px] text-muted-foreground" dir="ltr">· {character.job}</span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-5 text-muted-foreground">«{character.tagline}»</div>
+                  <div className="mt-0.5 text-[10px] leading-4 text-muted-foreground" dir="ltr">{character.kit}</div>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="avatar-name" className="text-xs font-semibold">نام ماسکوت</Label>
+                  {sanitizeAvatarName(avatar.name) && sanitizeAvatarName(avatar.name) !== character.name && (
+                    <button
+                      type="button"
+                      onClick={() => onChange({ ...avatar, name: character.name })}
+                      className="text-[11px] text-primary hover:underline"
+                    >
+                      بازگشت به نام پیش‌فرض «{character.name}»
+                    </button>
+                  )}
+                </div>
+                <Input
+                  id="avatar-name"
+                  value={avatar.name}
+                  maxLength={60}
+                  onChange={(e) => onChange({ ...avatar, name: sanitizeAvatarName(e.target.value) })}
+                  placeholder={`نام پیش‌فرض: ${character.name}`}
+                  aria-label="نام ماسکوت"
+                  data-avatar-name-input
+                />
+                <p className="text-[11px] leading-5 text-muted-foreground">
+                  ماسکوت با همین نام معرفی می‌شود و در پاسخ به «اسمت چیه؟»، پیام خوش‌آمد و گفتار هوشمند ویجت از آن استفاده می‌کند. نام فعلی: <strong>{displayName}</strong>
+                </p>
+              </div>
             </div>
           </div>
 

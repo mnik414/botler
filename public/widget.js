@@ -1,7 +1,7 @@
-/*! Botler Widget Loader v3.2.0 — styles + animated mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.3.0 — styles + 100 job-mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.2.0";
+  var VERSION = "3.3.0";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
@@ -17,7 +17,7 @@
     policy: null, widgetReady: false, pendingPtt: null, pendingPttTimer: null, pttPointer: null,
     holdTimer: null, holdStart: 0, suppressClick: false, assistantState: null, hud: null,
     undos: [], undoSeq: 0, activeAction: false, dragThreshold: 90, holdMs: 350,
-    avatar: null, avatarConfig: null, avatarAsset: "", avatarLoading: false, avatarScriptEl: null, avatarSize: 0, mascotEntered: false,
+    avatar: null, avatarConfig: null, avatarAsset: "", avatarLoading: false, avatarScriptEl: null, avatarSize: 0, mascotEntered: false, assistantName: "",
     language: "fa", configRequested: false, voiceAllowed: null,
     smartEnabled: false, smartMode: "smooth", placementToken: "", placement: "",
     routeRules: [], routeConfigLoaded: false, activeRouteRule: null, routeHidden: false,
@@ -72,7 +72,7 @@
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-355a7c888e.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-2848da9fcc.js";
   function normalizeLauncherSize(v) {
     var n = typeof v === "number" ? v : Number(v);
     if (!isFinite(n)) return 100;
@@ -80,7 +80,7 @@
   }
   function launcherScale() { return normalizeLauncherSize(state.launcherSize) / 100; }
   function defaultAvatarConfig() {
-    return { character: "pip", palette: "lavender", customColor: "#b7a4ff", size: "md", preset: "playful", shadow: true, interactions: { drag: true, poke: true, roam: "near", idle: "lively", idleChatter: true, nap: true, napAfterSec: 30, sound: true, volume: 45, aiActions: true, actions: ["dance", "jump", "spin", "wave", "sing", "walk", "hide", "cookie", "nap"] } };
+    return { character: "pip", name: "", size: "md", preset: "playful", shadow: true, interactions: { drag: true, poke: true, roam: "near", idle: "lively", idleChatter: true, nap: true, napAfterSec: 30, sound: true, volume: 45, aiActions: true, actions: ["dance", "jump", "spin", "wave", "sing", "walk", "hide", "cookie", "nap"] } };
   }
   var BOTLER_MARK = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 4v16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M7 4.5h4.5a3.25 3.25 0 0 1 0 6.5H7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 11h5a3.25 3.25 0 0 1 0 6.5H7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19.3" cy="4.5" r="1.9" fill="#fbbf24"/></svg>';
 
@@ -748,8 +748,7 @@
         host: state.shadow,
         anchorEl: state.launcher,
         character: av.character || "pip",
-        palette: av.palette || "lavender",
-        customColor: typeof av.customColor === "string" ? av.customColor : "",
+        name: state.assistantName || (typeof av.name === "string" ? av.name : ""),
         size: size,
         position: state.position === "right" ? "right" : "left",
         corner: activeCorner(),
@@ -1269,6 +1268,7 @@
       requestChatterLines();
     }
     if (cfg.avatar && typeof cfg.avatar === "object" && !Array.isArray(cfg.avatar)) state.avatarConfig = cfg.avatar;
+    if (typeof cfg.assistantName === "string" && cfg.assistantName.trim()) state.assistantName = cfg.assistantName.trim().slice(0, 80);
     if (typeof cfg.avatarAsset === "string" && /^\/widget-avatar-[a-f0-9]{10}\.js$/.test(cfg.avatarAsset)) state.avatarAsset = cfg.avatarAsset;
     else if (state.launcherStyle === "mascot" && !state.avatar) state.avatarAsset = "";
     state.smartEnabled = cfg.smartPlacementEnabled === true;

@@ -6,6 +6,8 @@ import {
   AVATAR_ACTION_IDS,
   AVATAR_CHARACTERS,
   AVATAR_MOOD_IDS,
+  defaultMascotName,
+  normalizeAvatarCharacterId,
   AVATAR_SIZE_PX,
   defaultInteractions,
   getCharacterDef,
@@ -18,7 +20,7 @@ import {
   type AvatarMood,
   type AvatarRoam,
 } from "./config";
-import { buildCharacterSvg, RIG_INFO } from "./characters";
+import { buildCharacterSvg } from "./characters";
 
 export type AvatarPhase = "idle" | "recording" | "transcribing" | "thinking" | "speaking" | (string & {});
 
@@ -36,6 +38,8 @@ export interface AvatarMountOptions {
   marginY?: number;
   point?: { x: number; y: number } | null;
   language?: string;
+  // Optional mascot/assistant display name used for personalised greetings.
+  name?: string;
   sound?: boolean;
   volume?: number;
   interactions?: Partial<AvatarInteractions>;
@@ -205,7 +209,9 @@ const CSS = `
 .bav-portrait{display:block;position:relative;pointer-events:none;overflow:visible}
 .bav-portrait .bav-rig{width:100%;height:100%;transform-origin:50% 92%}
 .bav-portrait .bav-svg{display:block;width:100%;height:100%;overflow:visible;transform-origin:50% 56%}
-@media (prefers-reduced-motion:reduce){.bav-bound .bav-aura{animation:none!important}}
+.bav-svg .eyes{transform-box:fill-box;transform-origin:center;animation:bav-blink 5s var(--d,0s) infinite}
+@keyframes bav-blink{0%,95%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}
+@media (prefers-reduced-motion:reduce){.bav-bound .bav-aura{animation:none!important}.bav-svg .eyes{animation:none!important}}
 `;
 
 let uid = 0;
@@ -243,6 +249,7 @@ function ensureStyles(target: Node): void {
 
 interface RigRefs {
   svg: SVGSVGElement | null;
+  staticRig: boolean;
   face: SVGElement;
   shine: SVGElement;
   cheeks: SVGElement;
@@ -266,6 +273,11 @@ interface RigRefs {
 function collectRefs(root: ParentNode): RigRefs {
   const q = (sel: string) => root.querySelector(sel) as SVGElement;
   const svg = root.querySelector(".bav-svg") as SVGSVGElement | null;
+  if (!root.querySelector(".bav-face")) {
+    // Static job-mascot SVG: outer .bav-rig animation, speech bubbles, physics
+    // and particles still work; the old per-part face rig is skipped.
+    return { svg, staticRig: true } as RigRefs;
+  }
   const eyeParts = (el: Element) => ({
     g: el as SVGElement,
     round: el.querySelector(".bav-round") as SVGElement,
@@ -276,6 +288,7 @@ function collectRefs(root: ParentNode): RigRefs {
   });
   return {
     svg,
+    staticRig: false,
     face: q(".bav-face"), shine: q(".bav-shine"), cheeks: q(".bav-cheeks"),
     earL: q(".bav-earL"), earR: q(".bav-earR"),
     tail: root.querySelector(".bav-tail") as SVGElement | null,
@@ -327,11 +340,11 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   const isFixed = mode === "fixed";
   const interactive = !isPortrait;
 
-  const character = (AVATAR_CHARACTERS[options.character as AvatarCharacterId] ? options.character : "pip") as AvatarCharacterId;
-  const palette = typeof options.palette === "string" && (options.palette === "custom" || AVATAR_CHARACTERS[character].palettes.some((p) => p.id === options.palette))
-    ? options.palette
-    : AVATAR_CHARACTERS[character].palettes[0].id;
-  const customColor = options.customColor;
+  const character = normalizeAvatarCharacterId(options.character) as AvatarCharacterId;
+  const rigInfo: any = {};
+  const palette = "";
+  const customColor = "";
+  const mascotName = String(options.name || "").trim().slice(0, 60) || defaultMascotName(character);
   const size = Math.max(48, Math.round(options.size || AVATAR_SIZE_PX.md));
   const initialCorner: AvatarCorner = isValidCorner(options.corner)
     ? options.corner
@@ -342,8 +355,8 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   let side: "left" | "right" = corner.endsWith("right") ? "right" : "left";
   let dockTop = corner.startsWith("top");
   const lang = String(options.language || "fa").toLowerCase().startsWith("fa") ? "fa" : "en";
+  const helloText = lang === "fa" ? `سلام! من ${mascotName} هستم!` : `Hi! I'm ${mascotName}!`;
   const lines = LINES[lang];
-  const rigInfo = RIG_INFO[character];
 
   const inter: AvatarInteractions = { ...defaultInteractions(), ...(options.interactions || {}) };
   if (Array.isArray(options.actions)) {
@@ -391,6 +404,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     span.style.height = `${size}px`;
     span.setAttribute("aria-hidden", "true");
     span.innerHTML = `<div class="bav-rig">${svgMarkup}</div>`;
+    if (options.showShadow === false) span.querySelectorAll(".mascot-ground").forEach((el) => el.setAttribute("display", "none"));
     holder.appendChild(span);
     anchor = span;
     refs = collectRefs(anchor);
@@ -406,6 +420,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     anchor.style.width = `${size}px`;
     anchor.style.height = `${size}px`;
     anchor.innerHTML = `<span class="bav-aura" aria-hidden="true"></span><div class="bav-rig">${svgMarkup}</div>`;
+    if (!showShadow) anchor.querySelectorAll(".mascot-ground").forEach((el) => el.setAttribute("display", "none"));
     refs = collectRefs(anchor);
     root = doc.createElement("div");
     root.className = `bav-root${isFixed ? " bav-fixed" : " bav-contained"}`;
@@ -988,7 +1003,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       entranceMode = false;
       setMood("happy");
       waving = 2.4;
-      sayLocal(lines.hello, 2200);
+      sayLocal(helloText, 2200);
       laterHome(900);
       return;
     }
@@ -1317,6 +1332,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   }
 
   function drawRig(now: number, t: number) {
+    if (refs.staticRig) return;
     const n = (v: number) => v.toFixed(2);
     refs.face.setAttribute("transform", `translate(${n(F.lookX * 11)} ${n(F.lookY * 8)})`);
     refs.shine.setAttribute("transform", `translate(${n(-F.lookX * 4)} 0) rotate(-9 84 60)`);
@@ -1628,9 +1644,11 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (waving > 0) waving -= dt;
     const wv = waving > 0 ? 1 : 0;
     pawY += (wv - pawY) * e(14);
-    const pd = dancing ? Math.sin(t * Math.PI * 2) * 16 : 0;
-    refs.pR.setAttribute("transform", `translate(${(140 + pawY * 48).toFixed(2)} ${(180 - pawY * 88 - Math.max(0, pd) * 2).toFixed(2)}) rotate(${(pawY * (Math.sin(t * 15) * 32 - 40)).toFixed(2)} 0 14)`);
-    refs.pL.setAttribute("transform", `translate(60 ${(180 - Math.max(0, -pd) * 2).toFixed(2)})`);
+    if (!refs.staticRig) {
+      const pd = dancing ? Math.sin(t * Math.PI * 2) * 16 : 0;
+      refs.pR.setAttribute("transform", `translate(${(140 + pawY * 48).toFixed(2)} ${(180 - pawY * 88 - Math.max(0, pd) * 2).toFixed(2)}) rotate(${(pawY * (Math.sin(t * 15) * 32 - 40)).toFixed(2)} 0 14)`);
+      refs.pL.setAttribute("transform", `translate(60 ${(180 - Math.max(0, -pd) * 2).toFixed(2)})`);
+    }
 
     if (!isPortrait) placeShadow();
     placeSay();
@@ -1881,7 +1899,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
         const text = nextChatterLine();
         if (text) sayLocal(text, 2200);
       } else {
-        sayLocal(lines.hello, 2200);
+        sayLocal(helloText, 2200);
       }
     }
   }
@@ -2022,7 +2040,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
 }
 
 export function isValidAvatarCharacter(id: unknown): id is AvatarCharacterId {
-  return !!(AVATAR_CHARACTERS[id as AvatarCharacterId]);
+  return typeof id === "string" && !!AVATAR_CHARACTERS[id];
 }
 
 export function avatarCharacterName(id: AvatarCharacterId): string {

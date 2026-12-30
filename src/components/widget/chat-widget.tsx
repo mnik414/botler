@@ -12,6 +12,7 @@ import {
 import { api, csrfHeader, type ChatResponse } from "@/lib/api-client";
 import type { ChatAction, ChatFaqButton, ChatStartFlow } from "@/lib/flow-definition";
 import { MarkdownMessage } from "@/components/widget/markdown-message";
+import { AvatarPortrait } from "@/components/widget/avatar-portrait";
 import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import { getSiteUrl } from "@/lib/branding";
 import { buildWidgetTitle } from "@/lib/widget-title";
@@ -2110,8 +2111,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       host: document.body,
       anchorEl: anchor,
       character: av.character,
-      palette: av.palette,
-      customColor: av.customColor,
+      name: agentName,
       size: mascotPx,
       position: "left",
       showShadow: av.shadow !== false,
@@ -2162,7 +2162,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       try { ctrl.destroy(); } catch {}
       if (directAvatarRef.current === ctrl) directAvatarRef.current = null;
     };
-  }, [inIframe, isMascotLauncher, settings?.avatar, settings?.aiChatterEnabled, settings?.aiChatterCooldownSec, settings?.aiChatterCustomEnabled, settings?.aiChatterCustomPrompt, settings?.bubbleBaseTimeoutMs, settings?.bubbleSmartTimeout, session?.tenant?.language, tenantId, mascotPx]);
+  }, [inIframe, isMascotLauncher, settings?.avatar, settings?.aiChatterEnabled, settings?.aiChatterCooldownSec, settings?.aiChatterCustomEnabled, settings?.aiChatterCustomPrompt, settings?.bubbleBaseTimeoutMs, settings?.bubbleSmartTimeout, session?.tenant?.language, agentName, tenantId, mascotPx]);
 
   useEffect(() => {
     if (directAvatarRef.current) directAvatarRef.current.setPhase(hfPhase === "transcribing" ? "thinking" : hfPhase);
@@ -2334,14 +2334,16 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       <div className="px-4 py-3 flex items-center justify-between text-white shrink-0" style={{ background: `linear-gradient(135deg, ${solidAccent}, ${accent})` }}>
         <div className="flex items-center gap-3 min-w-0">
           {settings?.launcherStyle === "mascot" ? (
-            logoSrc ? (
-              <div className="relative shrink-0">
-                <Avatar className="size-10 border-2 border-white/30">
+            <div className="relative shrink-0">
+              <div className="flex size-10 items-center justify-center overflow-hidden rounded-full border-2 border-white/30 bg-white/15">
+                {logoSrc ? (
                   <img src={logoSrc} alt="" className="size-full object-cover" />
-                </Avatar>
-                <span className="absolute -bottom-0.5 -left-0.5 size-3.5 rounded-full bg-emerald-400 border-2 border-white" />
+                ) : (
+                  <AvatarPortrait avatar={{ character: settings?.avatar?.character || "pip" }} size={40} />
+                )}
               </div>
-            ) : null
+              <span className="absolute -bottom-0.5 -left-0.5 size-3.5 rounded-full bg-emerald-400 border-2 border-white" />
+            </div>
           ) : (
             <div className="relative shrink-0">
               <Avatar className="size-10 border-2 border-white/30">

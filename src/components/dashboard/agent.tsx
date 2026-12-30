@@ -226,7 +226,11 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
       <div className="space-y-4">
         <SectionCard title="هویت منشی" description="نام و پیام خوش‌آمدگویی">
           <div className="space-y-4">
-            <div className="space-y-1.5"><Label>نام منشی</Label><Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="منشی هوشمند" /></div>
+            <div className="space-y-1.5">
+              <Label>نام منشی</Label>
+              <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="منشی هوشمند" />
+              <p className="text-[10px] leading-5 text-muted-foreground">اگر در تب «نصب ویجت» ماسکوت شغلی را فعال کرده و برایش نامی گذاشته باشید، همان نام در معرفی ماسکوت و پاسخ‌های هوشمند ویجت استفاده می‌شود.</p>
+            </div>
             <div className="space-y-1.5"><Label>پیام خوش‌آمدگویی</Label><Textarea value={form.greetingMessage} onChange={(e) => set("greetingMessage", e.target.value)} rows={2} /></div>
           </div>
         </SectionCard>

@@ -12,6 +12,7 @@ import { logger } from "@/lib/logger";
 import { normalizePersian } from "@/lib/text";
 import { getBusinessType } from "@/lib/business-types";
 import { cleanChatterCustomPrompt, type WidgetSettings } from "@/lib/tenant-settings";
+import { effectiveAssistantName } from "@/lib/avatar/config";
 
 export type ChatterKind = "funny" | "informative" | "custom";
 export interface ChatterLine {
@@ -196,13 +197,18 @@ export function personalizeChatterLines(
     if (hasName || hasPlan) personalized.push(next);
     else general.push(next);
   }
-  const orderedPersonalized = shuffle(personalized);
+  const named = name ? personalized.filter((l) => l.text.includes(name)) : [];
+  const otherPersonalized = name ? personalized.filter((l) => !l.text.includes(name)) : personalized;
+  const orderedNamed = shuffle(named);
+  const orderedOtherPersonalized = shuffle(otherPersonalized);
   const orderedGeneral = shuffle(general);
-  // Lead with one personalized greeting, then mix in general lines before the
-  // rest so the mascot does not repeat the visitor's name every single time.
-  return orderedPersonalized.length
-    ? [orderedPersonalized[0], ...orderedGeneral, ...orderedPersonalized.slice(1)]
-    : orderedGeneral;
+  // Lead with one name greeting when available, then mix in general lines before
+  // the rest so the mascot does not repeat the visitor's name every single time.
+  return orderedNamed.length
+    ? [orderedNamed[0], ...orderedGeneral, ...orderedNamed.slice(1), ...orderedOtherPersonalized]
+    : orderedOtherPersonalized.length
+      ? [orderedOtherPersonalized[0], ...orderedGeneral, ...orderedOtherPersonalized.slice(1)]
+      : orderedGeneral;
 }
 
 function knowledgeExcerpts(
@@ -224,11 +230,13 @@ function knowledgeExcerpts(
   return parts.join("\n").slice(0, 6500);
 }
 
-function profileContext(tenant: any): string {
+function profileContext(tenant: any, settings: WidgetSettings): string {
   const typeLabel = getBusinessType(tenant.businessType)?.label || tenant.businessType || "";
+  const assistantName = effectiveAssistantName(tenant.agent?.name, settings);
   const rows: string[] = [
     `نام کسب‌وکار: ${tenant.name}`,
     `نوع کسب‌وکار: ${typeLabel}`,
+    `نام ماسکوت/دستیار: ${assistantName}`,
   ];
   if (tenant.description) rows.push(`توضیحات: ${String(tenant.description).slice(0, 900)}`);
   if (tenant.hours) rows.push(`ساعات کاری: ${String(tenant.hours).slice(0, 200)}`);
@@ -254,6 +262,7 @@ function buildFunnyPrompt(langFa: boolean): string {
 - حریم خصوصی: هرگز ادعا نکن کاربر را می‌بینی، تماشا می‌کنی، تعقیب یا ردیابی می‌کنی یا به دوربین، میکروفون، موقعیت مکانی، صفحه یا دستگاهش دسترسی داری. عباراتی مثل «می‌بینمت»، «دارم نگاهت می‌کنم»، «می‌دانم کجایی» یا «زیر نظرت دارم» را نگو و درباره نظارت یا حریم خصوصی شوخی نکن.
 - اطلاعات شخصی کاربر را فقط از جای‌نگهدار {{name}} (وقتی شخصی‌سازی توسط مدیر فعال است) استفاده کن؛ هرگز شماره تماس، آدرس، اطلاعات برنامه یا داده خصوصی کاربر را در جمله‌ها بازگو نکن.
 - بدون گیومه اضافه، شماره‌گذاری، هشتگ، لینک یا ایموجی زیاد (حداکثر یکی).
+- نام ماسکوت/دستیار در اطلاعات کسب‌وکار آمده است؛ اگر خودت را معرفی کردی از همان نام استفاده کن و نام جدید نساز.
 - خروجی فقط JSON معتبر به شکل {"lines":["...","..."]} باشد؛ هیچ متن دیگری ننویس.`;
 }
 
@@ -267,6 +276,7 @@ function buildInformativePrompt(langFa: boolean): string {
 - اگر دانش کافی نیست، فهرست خالی بده و حدس نزن.
 - بدون شماره‌گذاری، گیومه اضافه، هشتگ، لینک یا ایموجی زیاد (حداکثر یکی).
 - ایمنی و حریم خصوصی: هیچ محتوای خشن، تهدیدآمیز یا ترسناک نساز و هرگز ادعا نکن کاربر را می‌بینی، تماشا می‌کنی، ردیابی می‌کنی یا به دوربین/میکروفون/موقعیت/دستگاهش دسترسی داری. اطلاعات شخصی کاربر را بازگو نکن.
+- نام ماسکوت/دستیار در اطلاعات کسب‌وکار آمده است؛ اگر خودت را معرفی کردی از همان نام استفاده کن و نام جدید نساز.
 - خروجی فقط JSON معتبر به شکل {"lines":["...","..."]} باشد؛ هیچ متن دیگری ننویس.`;
 }
 
@@ -283,6 +293,7 @@ function buildCustomPrompt(langFa: boolean): string {
 - حریم خصوصی: هرگز ادعا نکن کاربر را می‌بینی، تماشا می‌کنی، تعقیب یا ردیابی می‌کنی یا به دوربین، میکروفون، موقعیت مکانی، صفحه یا دستگاهش دسترسی داری. درباره نظارت یا حریم خصوصی شوخی نکن.
 - اطلاعات شخصی کاربر را فقط از جای‌نگهدار {{name}} استفاده کن و هرگز داده خصوصی کاربر را بازگو نکن.
 - بدون شماره‌گذاری، گیومه اضافه، هشتگ، لینک یا ایموجی زیاد (حداکثر یکی).
+- نام ماسکوت/دستیار در اطلاعات کسب‌وکار آمده است؛ اگر خودت را معرفی کردی از همان نام استفاده کن و نام جدید نساز.
 - خروجی فقط JSON معتبر به شکل {"lines":["...","..."]} باشد؛ هیچ متن دیگری ننویس.`;
 }
 
@@ -303,7 +314,7 @@ async function generateChatter(
   const platform = await getPlatformSettings().catch(() => null);
   const timeoutMs = Math.max(4000, Math.min(20000, platform?.chatTimeoutMs || 12000));
   const langFa = !String(tenant.language || "fa").toLowerCase().startsWith("en");
-  const profile = profileContext(tenant);
+  const profile = profileContext(tenant, settings);
   const knowledgeText = knowledgeExcerpts(knowledge);
   const context = `${profile}\n\nدانش کسب‌وکار:\n${knowledgeText || "(خالی)"}`;
   const customPrompt = settings.aiChatterCustomEnabled ? cleanChatterCustomPrompt(settings.aiChatterCustomPrompt) : "";
@@ -416,7 +427,7 @@ export async function getWidgetChatterLines(
     select: {
       id: true, slug: true, name: true, businessType: true, description: true, hours: true, phone: true,
       address: true, website: true, instagram: true, whatsapp: true, language: true, updatedAt: true, status: true, deletedAt: true,
-      agent: { select: { aiProviderId: true, modelOverride: true } },
+      agent: { select: { name: true, aiProviderId: true, modelOverride: true } },
     },
   });
   if (!tenant || tenant.deletedAt || tenant.status === "deleted" || tenant.status === "suspended") return [];
@@ -427,10 +438,14 @@ export async function getWidgetChatterLines(
     select: { type: true, title: true, question: true, content: true, updatedAt: true },
   });
   const customPrompt = settings.aiChatterCustomEnabled ? cleanChatterCustomPrompt(settings.aiChatterCustomPrompt) : "";
+  const assistantName = effectiveAssistantName(tenant.agent?.name, settings);
   const fingerprint = createHash("sha256")
     .update(JSON.stringify({
-      v: 7,
+      v: 8,
       name: tenant.name,
+      assistantName,
+      avatarCharacter: settings.avatar.character,
+      launcherStyle: settings.launcherStyle,
       businessType: tenant.businessType,
       description: tenant.description,
       hours: tenant.hours,

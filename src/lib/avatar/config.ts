@@ -1,11 +1,11 @@
 // Shared avatar configuration: pure data and normalizers used by the server,
 // the dashboard and the standalone widget runtime (no DOM / Node-only imports).
+import { JOB_MASCOTS, getJobMascot } from "./mascots";
 
 export const LAUNCHER_STYLES = ["classic", "round", "logo", "mascot"] as const;
 export type LauncherStyle = (typeof LAUNCHER_STYLES)[number];
 
-export const AVATAR_CHARACTER_IDS = ["pip", "mochi", "bolt", "sprout"] as const;
-export type AvatarCharacterId = (typeof AVATAR_CHARACTER_IDS)[number];
+export type AvatarCharacterId = string;
 
 export const AVATAR_ACTION_IDS = ["dance", "jump", "spin", "wave", "sing", "walk", "hide", "cookie", "nap"] as const;
 export type AvatarActionId = (typeof AVATAR_ACTION_IDS)[number];
@@ -54,81 +54,137 @@ export function launcherMascotPx(size: AvatarSize | undefined, launcherSize: unk
   return Math.max(48, scaledLauncherPx(avatarSizePx(size || "md", mobile), launcherSize));
 }
 
-export interface AvatarPaletteDef {
-  id: string;
-  label: string;
-  labelFa: string;
-  body: string;
-  accent: string;
-}
-
 export interface AvatarCharacterDef {
   id: AvatarCharacterId;
   name: string;
   labelFa: string;
+  job: string;
   tagline: string;
   taglineFa: string;
-  palettes: AvatarPaletteDef[];
+  kit: string;
+  hue: number;
+  category: string;
+  categoryFa: string;
+  categoryId: string;
 }
 
-export const AVATAR_CHARACTERS: Record<AvatarCharacterId, AvatarCharacterDef> = {
-  pip: {
-    id: "pip",
-    name: "Pip",
-    labelFa: "پیپ",
-    tagline: "Round, floppy-eared and full of feelings.",
-    taglineFa: "گرد، گوش‌آویزان و پر از حس و حال",
-    palettes: [
-      { id: "lavender", label: "Lavender", labelFa: "یاسی", body: "#b7a4ff", accent: "#ff8fbe" },
-      { id: "sky", label: "Sky", labelFa: "آبی آسمانی", body: "#7fc8f8", accent: "#ffd36e" },
-      { id: "mint", label: "Mint", labelFa: "نعنایی", body: "#8fe0c0", accent: "#ff9ccf" },
-      { id: "peach", label: "Peach", labelFa: "هلویی", body: "#ffb08f", accent: "#ffd66b" },
-      { id: "midnight", label: "Midnight", labelFa: "بنفش شب", body: "#6d6ad8", accent: "#ff8fc7" },
-    ],
-  },
-  mochi: {
-    id: "mochi",
-    name: "Mochi",
-    labelFa: "موچی",
-    tagline: "A soft kitty with a curly tail and big opinions.",
-    taglineFa: "بچه‌گربه نرم با دُم فرفری و کلی نظر",
-    palettes: [
-      { id: "cream", label: "Cream", labelFa: "کرم", body: "#ffe3b3", accent: "#ff9cb8" },
-      { id: "mocha", label: "Mocha", labelFa: "موکا", body: "#c99a7a", accent: "#ffd2a8" },
-      { id: "rose", label: "Rose", labelFa: "صورتی", body: "#ffb7c9", accent: "#ffe08a" },
-      { id: "fog", label: "Fog", labelFa: "خاکستری", body: "#c3c9dd", accent: "#ffb4d1" },
-      { id: "matcha", label: "Matcha", labelFa: "ماچا", body: "#b9d9a0", accent: "#ffcf87" },
-    ],
-  },
-  bolt: {
-    id: "bolt",
-    name: "Bolt",
-    labelFa: "بولت",
-    tagline: "A pocket-sized robot with a bouncy antenna.",
-    taglineFa: "ربات کوچولوی جیبی با آنتن فنری",
-    palettes: [
-      { id: "aqua", label: "Aqua", labelFa: "فیروزه‌ای", body: "#7cccf0", accent: "#ffd166" },
-      { id: "mint", label: "Mint", labelFa: "نعنایی", body: "#84deb4", accent: "#ff8fa3" },
-      { id: "coral", label: "Coral", labelFa: "مرجانی", body: "#ff9b85", accent: "#ffe27a" },
-      { id: "violet", label: "Violet", labelFa: "بنفش", body: "#aa9bff", accent: "#7ef0ff" },
-      { id: "steel", label: "Steel", labelFa: "فولادی", body: "#b8c2d6", accent: "#ffcc66" },
-    ],
-  },
-  sprout: {
-    id: "sprout",
-    name: "Sprout",
-    labelFa: "اسپروت",
-    tagline: "A peppy little dino with wobbly back spikes.",
-    taglineFa: "دایناسور کوچولوی شیطون با خارهای لرزان",
-    palettes: [
-      { id: "mint", label: "Mint", labelFa: "نعنایی", body: "#8fdcb8", accent: "#ffcf6e" },
-      { id: "lime", label: "Lime", labelFa: "لیمویی", body: "#b6da79", accent: "#ff9c7a" },
-      { id: "sky", label: "Sky", labelFa: "آبی", body: "#8ecdf2", accent: "#ffd27a" },
-      { id: "coral", label: "Coral", labelFa: "مرجانی", body: "#ffab93", accent: "#ffd86b" },
-      { id: "sand", label: "Sand", labelFa: "شنی", body: "#e7c78f", accent: "#ff9f7a" },
-    ],
-  },
+export const AVATAR_CHARACTER_IDS: AvatarCharacterId[] = JOB_MASCOTS.map((m) => m.id);
+
+const CHARACTER_DEFS: Record<string, AvatarCharacterDef> = {};
+for (const m of JOB_MASCOTS) {
+  CHARACTER_DEFS[m.id] = {
+    id: m.id,
+    name: m.name,
+    labelFa: m.name,
+    job: m.job,
+    tagline: m.tagline,
+    taglineFa: m.tagline,
+    kit: m.kit,
+    hue: m.hue,
+    category: m.category,
+    categoryFa: m.categoryFa,
+    categoryId: m.categoryId,
+  };
+}
+export const AVATAR_CHARACTERS: Record<AvatarCharacterId, AvatarCharacterDef> = CHARACTER_DEFS;
+
+// Older saved avatars (before the job-mascot collection) are mapped onto the
+// closest new character so existing tenants keep a working, attractive mascot.
+const LEGACY_AVATAR_CHARACTER_MAP: Record<string, AvatarCharacterId> = {
+  mochi: "hana",
+  bolt: "chip",
+  sprout: "greta",
 };
+
+const AVATAR_NAME_MAX = 60;
+
+export function sanitizeAvatarName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u0000-\u001f\u007f<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, AVATAR_NAME_MAX);
+}
+
+export function resolveAvatarCharacterId(value: unknown): AvatarCharacterId | null {
+  if (typeof value !== "string") return null;
+  if (CHARACTER_DEFS[value]) return value;
+  if (LEGACY_AVATAR_CHARACTER_MAP[value]) return LEGACY_AVATAR_CHARACTER_MAP[value];
+  return null;
+}
+
+export function normalizeAvatarCharacterId(value: unknown, fallback: AvatarCharacterId = "pip"): AvatarCharacterId {
+  return resolveAvatarCharacterId(value) || (CHARACTER_DEFS[fallback] ? fallback : "pip");
+}
+
+export function getCharacterDef(id: unknown): AvatarCharacterDef {
+  const resolved = resolveAvatarCharacterId(id) || "pip";
+  return CHARACTER_DEFS[resolved] || CHARACTER_DEFS.pip;
+}
+
+export function defaultMascotName(id: unknown): string {
+  return getJobMascot(resolveAvatarCharacterId(id) || "pip").name;
+}
+
+/** Custom mascot name when set, otherwise the character's built-in name. */
+export function avatarDisplayName(avatar: Pick<AvatarSettings, "character" | "name"> | null | undefined): string {
+  const custom = sanitizeAvatarName(avatar?.name);
+  return custom || getCharacterDef(avatar?.character).name;
+}
+
+/**
+ * Effective public assistant/mascot name.
+ * The mascot's own name (default or custom) is used while the mascot launcher
+ * is active. With a custom name saved, legacy mascot tenants that never set a
+ * name keep their existing assistant name so their branding is not overwritten.
+ */
+export function effectiveAssistantName(
+  agentName: string | null | undefined,
+  settings: { launcherStyle?: string | null; avatar?: Pick<AvatarSettings, "character" | "name"> | null } | null | undefined,
+): string {
+  const fallback = String(agentName || "").trim() || "منشی هوشمند";
+  if (settings?.launcherStyle !== "mascot") return fallback;
+  const custom = sanitizeAvatarName(settings.avatar?.name);
+  if (custom) return custom;
+  return fallback;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Keep the greeting consistent when the mascot has been renamed. Only touches
+ * greetings that reference the old/generic assistant name; custom greetings
+ * without a name are preserved verbatim.
+ */
+export function resolveAssistantGreeting(
+  rawGreeting: string | null | undefined,
+  opts: { oldName?: string | null; newName?: string | null; businessName?: string | null },
+): string {
+  const greeting = String(rawGreeting || "").trim();
+  const oldName = String(opts.oldName || "").trim();
+  const newName = String(opts.newName || "").trim();
+  const business = String(opts.businessName || "").trim();
+  if (!newName || !oldName || oldName === newName) return greeting;
+  if (!greeting) return `سلام! من ${newName} هستم. چطور می‌توانم کمکتان کنم؟`;
+
+  // Handle the long generic phrases before replacing the short old name, so
+  // "منشی هوشمند کسب‌وکار شما" does not become "آرزو کسب‌وکار شما".
+  const genericReplacements: Array<[RegExp, string]> = [];
+  if (business) {
+    const b = escapeRegExp(business);
+    genericReplacements.push([new RegExp(`منشی\\s+هوشمند\\s+${b}`, "g"), newName]);
+    genericReplacements.push([new RegExp(`منشی\\s+${b}`, "g"), newName]);
+  }
+  genericReplacements.push([/منشی\s+هوشمند\s+کسب‌وکار\s+شما/g, newName]);
+  genericReplacements.push([/منشی\s+هوشمند/g, newName]);
+  let out = greeting;
+  for (const [re, replacement] of genericReplacements) out = out.replace(re, replacement);
+  if (out === greeting && oldName && greeting.includes(oldName)) return greeting.split(oldName).join(newName);
+  return out;
+}
 
 export const AVATAR_ACTION_META: Record<AvatarActionId, { label: string; labelFa: string; promptFa: string }> = {
   dance: { label: "Dance", labelFa: "رقص", promptFa: "برقص" },
@@ -165,8 +221,9 @@ export interface AvatarInteractions {
 
 export interface AvatarSettings {
   character: AvatarCharacterId;
-  palette: string;
-  customColor: string;
+  // Custom display name chosen by the business owner. Empty means the mascot's
+  // built-in name (e.g. "Pip", "Choux") is used.
+  name: string;
   size: AvatarSize;
   preset: AvatarPreset;
   // Whether the soft elliptical floor shadow is rendered under the mascot.
@@ -226,35 +283,6 @@ export function cloneAvatarSettings(a: AvatarSettings): AvatarSettings {
   return { ...a, interactions: cloneInteractions(a.interactions) };
 }
 
-const HEX6 = /^#[0-9a-fA-F]{6}$/;
-
-export function normalizeHexColor(value: unknown): string {
-  if (typeof value !== "string") return "";
-  const v = value.trim().toLowerCase();
-  if (HEX6.test(v)) return v;
-  if (/^#[0-9a-f]{3}$/i.test(v)) return `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`.toLowerCase();
-  return "";
-}
-
-export function getCharacterDef(id: unknown): AvatarCharacterDef {
-  return AVATAR_CHARACTERS[id as AvatarCharacterId] || AVATAR_CHARACTERS.pip;
-}
-
-export function getPalette(character: AvatarCharacterId, palette: unknown): AvatarPaletteDef {
-  const def = getCharacterDef(character);
-  return def.palettes.find((p) => p.id === palette) || def.palettes[0];
-}
-
-export function getAvatarColors(character: AvatarCharacterId, palette: string, customColor?: string): { body: string; accent: string } {
-  const def = getCharacterDef(character);
-  const base = getPalette(character, palette);
-  if (palette === "custom") {
-    const custom = normalizeHexColor(customColor);
-    return { body: custom || def.palettes[0].body, accent: base.accent };
-  }
-  return { body: base.body, accent: base.accent };
-}
-
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n)) return fallback;
@@ -286,8 +314,7 @@ export function avatarPresetSettings(preset: AvatarPreset, base?: AvatarSettings
   const inter = preset === "custom" ? cloneInteractions(cur.interactions) : cloneInteractions(PRESET_INTERACTIONS[preset]);
   return {
     character: cur.character,
-    palette: cur.palette,
-    customColor: cur.customColor,
+    name: cur.name,
     size: cur.size,
     preset,
     shadow: cur.shadow,
@@ -299,17 +326,8 @@ export function normalizeAvatarSettings(raw: any, base?: AvatarSettings): Avatar
   const fallback = base ? cloneAvatarSettings(base) : defaultAvatarSettingsRaw();
   const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 
-  const character: AvatarCharacterId = (AVATAR_CHARACTER_IDS as readonly string[]).includes(obj.character)
-    ? (obj.character as AvatarCharacterId)
-    : fallback.character;
-  const charDef = AVATAR_CHARACTERS[character];
-
-  let palette = fallback.palette;
-  if (obj.palette === "custom") palette = "custom";
-  else if (typeof obj.palette === "string" && charDef.palettes.some((p) => p.id === obj.palette)) palette = obj.palette;
-  else if (character !== fallback.character || !charDef.palettes.some((p) => p.id === fallback.palette)) palette = charDef.palettes[0].id;
-
-  const customColor = normalizeHexColor(obj.customColor) || fallback.customColor || charDef.palettes[0].body;
+  const character = resolveAvatarCharacterId(obj.character) || fallback.character;
+  const name = typeof obj.name === "string" ? sanitizeAvatarName(obj.name) : fallback.name;
   const size: AvatarSize = (AVATAR_SIZE_IDS as readonly string[]).includes(obj.size) ? (obj.size as AvatarSize) : fallback.size;
   const preset: AvatarPreset = (AVATAR_PRESET_IDS as readonly string[]).includes(obj.preset) ? (obj.preset as AvatarPreset) : fallback.preset;
   const shadow = typeof obj.shadow === "boolean" ? obj.shadow : fallback.shadow;
@@ -343,15 +361,13 @@ export function normalizeAvatarSettings(raw: any, base?: AvatarSettings): Avatar
     actions: patch.actions !== undefined ? normalizeActions(patch.actions, interBase.actions) : [...interBase.actions],
   };
 
-  return { character, palette, customColor, size, preset, shadow, interactions };
+  return { character, name, size, preset, shadow, interactions };
 }
 
 function defaultAvatarSettingsRaw(): AvatarSettings {
-  const pal = AVATAR_CHARACTERS.pip.palettes[0];
   return {
     character: "pip",
-    palette: pal.id,
-    customColor: pal.body,
+    name: "",
     size: "md",
     preset: "playful",
     shadow: true,

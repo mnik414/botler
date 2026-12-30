@@ -19,6 +19,7 @@ import { raiseAlert, notifyTenant } from "@/lib/alerts";
 import { logger } from "@/lib/logger";
 import { randomBytes } from "crypto";
 import { detectAvatarPlayIntent } from "@/lib/avatar-intent";
+import { effectiveAssistantName, resolveAssistantGreeting } from "@/lib/avatar/config";
 import { getVisitorIdentity } from "@/lib/widget-identity";
 import { decidePageAction, resolveDecisionProvider } from "@/lib/decision-provider";
 import { detectOperatorHandoffRequest } from "@/lib/handoff-intent";
@@ -107,6 +108,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "کانال ویجت/وب‌سایت برای این منشی غیرفعال است", code: "CHANNEL_DISABLED" }, { status: 403 });
     }
     const widgetSettings = parseWidgetSettings(tenant.widgetSettingsJson);
+    const assistantName = effectiveAssistantName(tenant.agent.name, widgetSettings);
+    const rawGreeting = tenant.agent.greetingMessage || `سلام! من ${assistantName} هستم. چطور می‌توانم کمکتان کنم؟`;
+    const assistantGreeting = resolveAssistantGreeting(rawGreeting, {
+      oldName: tenant.agent.name,
+      newName: assistantName,
+      businessName: tenant.name,
+    });
     const entitlements = await getTenantEntitlements(tenantId).catch(() => null);
     const planFlags = entitlements?.featureFlags || {};
     const assistantPolicy: AssistantPolicy = resolveAssistantPolicy({
@@ -572,12 +580,12 @@ export async function POST(req: Request) {
       confidenceThreshold: tenant.agent.confidenceThreshold,
       humanHandoff: tenant.agent.humanHandoff && humanHandoffAllowed,
       growthLoop: tenant.agent.growthLoop,
-      name: tenant.agent.name,
+      name: assistantName,
       model: tenant.agent.model,
       modelOverride: tenant.agent.modelOverride,
       aiProviderId: tenant.agent.aiProviderId,
       captureLeads: tenant.agent.captureLeads !== false && leadsAllowed,
-      greetingMessage: tenant.agent.greetingMessage,
+      greetingMessage: widgetSettings.greeting || assistantGreeting,
       handoffNote: tenant.agent.handoffNote,
     };
     const businessProfile = {

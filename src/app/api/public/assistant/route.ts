@@ -4,6 +4,8 @@ import { getBusinessType } from "@/lib/business-types";
 import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import { ensureBotlerAssistant } from "@/lib/botler-assistant";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { parseWidgetSettings } from "@/lib/tenant-settings";
+import { effectiveAssistantName, resolveAssistantGreeting } from "@/lib/avatar/config";
 
 // GET /api/public/assistant — public projection of Botler's own receptionist.
 // The marketing site uses it to render the platform's assistant (floating
@@ -31,6 +33,7 @@ export async function GET(req: Request) {
       phone: true,
       address: true,
       status: true,
+      widgetSettingsJson: true,
       agent: { select: { name: true, greetingMessage: true } },
     },
   });
@@ -40,6 +43,12 @@ export async function GET(req: Request) {
   }
 
   const bt = getBusinessType(tenant.businessType);
+  const widgetSettings = parseWidgetSettings(tenant.widgetSettingsJson);
+  const agentName = effectiveAssistantName(tenant.agent?.name, widgetSettings);
+  const rawGreeting = widgetSettings.greeting || tenant.agent?.greetingMessage || `سلام! من ${agentName} هستم. چطور می‌توانم کمکتان کنم؟`;
+  const greetingMessage = widgetSettings.greeting
+    ? widgetSettings.greeting
+    : resolveAssistantGreeting(rawGreeting, { oldName: tenant.agent?.name || "", newName: agentName, businessName: tenant.name });
   return NextResponse.json({
     id: tenant.id,
     slug: tenant.slug,
@@ -53,7 +62,7 @@ export async function GET(req: Request) {
     instagram: tenant.instagram,
     phone: tenant.phone,
     address: tenant.address,
-    agentName: tenant.agent?.name || null,
-    greetingMessage: tenant.agent?.greetingMessage || null,
+    agentName: agentName || null,
+    greetingMessage: greetingMessage || null,
   });
 }

@@ -23,6 +23,8 @@ import { AvatarSettingsPanel, LauncherStylePicker } from "./avatar-settings";
 import {
   cloneAvatarSettings,
   defaultAvatarSettings,
+  getCharacterDef,
+  sanitizeAvatarName,
   LAUNCHER_SIZE_MAX,
   LAUNCHER_SIZE_MIN,
   normalizeLauncherSize,
@@ -205,13 +207,19 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setSaving(true);
     try {
       const quickQuestions = quickText.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 8);
+      const avatarToSave = {
+        ...avatar,
+        // Persist the mascot's built-in name when the owner leaves the field
+        // blank, so the AI knows who it is without inheriting an old name.
+        name: sanitizeAvatarName(avatar.name) || getCharacterDef(avatar.character).name,
+      };
       await api(`/api/tenants/${tenantId}`, {
         method: "PATCH",
         body: JSON.stringify({
           accentColor: safeAccent,
           allowedDomains: domainsText,
           widgetSettings: {
-            position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, routeRules: nextRouteRules, avatar, bubbleText, logoUrl, fontFamily, fontUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
+            position, launcherStyle, launcherSize, smartPlacementEnabled, smartPlacementMode, routeRules: nextRouteRules, avatar: avatarToSave, bubbleText, logoUrl, fontFamily, fontUrl, quickQuestions, showSources, showConfidence, pageContextEnabled, accentColor: safeAccent,
             assistantActionsEnabled, assistantAllowHtmlEdits, assistantVisibleOnly, assistantVoiceEnabled, assistantReadAloudEnabled, assistantVoiceLang,
             aiChatterEnabled, aiChatterFunny, aiChatterInformative, aiChatterCustomEnabled, aiChatterCustomPrompt, aiChatterPersonalize, aiChatterCooldownSec,
             bubbleBaseTimeoutMs, bubbleSmartTimeout,

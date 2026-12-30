@@ -12,6 +12,8 @@ import { raiseAlert, notifyTenant } from "@/lib/alerts";
 import { logger } from "@/lib/logger";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { appendHandoffNote } from "@/lib/handoff-message";
+import { parseWidgetSettings } from "@/lib/tenant-settings";
+import { effectiveAssistantName, resolveAssistantGreeting } from "@/lib/avatar/config";
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_DELIVERY_ATTEMPTS = 3;
@@ -211,6 +213,12 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
 
     let result;
     try {
+      const widgetSettings = parseWidgetSettings(tenant.widgetSettingsJson);
+      const assistantName = effectiveAssistantName(tenant.agent.name, widgetSettings);
+      const rawGreeting = widgetSettings.greeting || tenant.agent.greetingMessage || `سلام! من ${assistantName} هستم. چطور می‌توانم کمکتان کنم؟`;
+      const greetingMessage = widgetSettings.greeting
+        ? widgetSettings.greeting
+        : resolveAssistantGreeting(rawGreeting, { oldName: tenant.agent.name, newName: assistantName, businessName: tenant.name });
       result = await runReceptionist({
         tenantId,
         agent: {
@@ -219,12 +227,12 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
           confidenceThreshold: tenant.agent.confidenceThreshold,
           humanHandoff: conn.handoffEnabled && tenant.agent.humanHandoff,
           growthLoop: tenant.agent.growthLoop,
-          name: tenant.agent.name,
+          name: assistantName,
           model: tenant.agent.model,
           modelOverride: tenant.agent.modelOverride,
           aiProviderId: tenant.agent.aiProviderId,
           captureLeads: tenant.agent.captureLeads,
-          greetingMessage: tenant.agent.greetingMessage,
+          greetingMessage,
           handoffNote: tenant.agent.handoffNote,
         },
         businessName: tenant.name,
