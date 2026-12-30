@@ -6,7 +6,6 @@ import {
   AVATAR_ACTION_IDS,
   AVATAR_CHARACTERS,
   AVATAR_MOOD_IDS,
-  defaultMascotName,
   normalizeAvatarCharacterId,
   AVATAR_SIZE_PX,
   defaultInteractions,
@@ -344,7 +343,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   const rigInfo: any = {};
   const palette = "";
   const customColor = "";
-  const mascotName = String(options.name || "").trim().slice(0, 60) || defaultMascotName(character);
+  const mascotName = String(options.name || "").trim().slice(0, 60);
   const size = Math.max(48, Math.round(options.size || AVATAR_SIZE_PX.md));
   const initialCorner: AvatarCorner = isValidCorner(options.corner)
     ? options.corner
@@ -355,8 +354,10 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   let side: "left" | "right" = corner.endsWith("right") ? "right" : "left";
   let dockTop = corner.startsWith("top");
   const lang = String(options.language || "fa").toLowerCase().startsWith("fa") ? "fa" : "en";
-  const helloText = lang === "fa" ? `سلام! من ${mascotName} هستم!` : `Hi! I'm ${mascotName}!`;
   const lines = LINES[lang];
+  const helloText = mascotName
+    ? (lang === "fa" ? `سلام! من ${mascotName} هستم!` : `Hi! I'm ${mascotName}!`)
+    : lines.hello;
 
   const inter: AvatarInteractions = { ...defaultInteractions(), ...(options.interactions || {}) };
   if (Array.isArray(options.actions)) {
