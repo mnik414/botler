@@ -270,11 +270,11 @@ export function FlowsTab({ tenantId }: { tenantId: string }) {
         title="مسیر گفتگو (الگوریتم چندگزینه‌ای)"
         description="برای شروع گفتگو یک درخت تصمیم تعریف کنید؛ هر دکمه می‌تواند به مرحله بعد برود، سوال متداول را نشان دهد، سوال را به هوش مصنوعی بفرستد یا به اپراتور وصل کند."
         action={
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setDraft({ name: "مسیر مسافر و راننده", isActive: false, definition: travelRoleTemplate() })}>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button size="sm" variant="outline" className="gap-1.5 flex-1 sm:flex-none" onClick={() => setDraft({ name: "مسیر مسافر و راننده", isActive: false, definition: travelRoleTemplate() })}>
               <Sparkles className="size-4" /> الگوی مسافر/راننده
             </Button>
-            <Button size="sm" className="gap-1.5" onClick={openNewFlow}><Plus className="size-4" /> مسیر جدید</Button>
+            <Button size="sm" className="gap-1.5 flex-1 sm:flex-none" onClick={openNewFlow}><Plus className="size-4" /> مسیر جدید</Button>
           </div>
         }
       >
@@ -283,25 +283,25 @@ export function FlowsTab({ tenantId }: { tenantId: string }) {
         ) : (
           <div className="space-y-2">
             {flows.map((flow) => (
-              <div key={flow.id} className="flex items-center justify-between gap-2 rounded-lg border p-3 flex-wrap">
+              <div key={flow.id} className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-sm font-medium flex-wrap">
                     <span className="truncate">{flow.name || "مسیر گفتگو"}</span>
                     {flow.isActive && <Badge className="text-[10px] bg-emerald-500/15 text-emerald-800">مسیر شروع فعال</Badge>}
                     <Badge variant="outline" className="text-[10px]">{flow.definition?.nodes?.length || 0} مرحله</Badge>
                   </div>
-                  <div className="text-[11px] text-muted-foreground mt-1 truncate">
+                  <div className="text-[11px] text-muted-foreground mt-1 line-clamp-2">
                     شروع: {flow.definition?.nodes?.find((n) => n.id === flow.definition?.startNodeId)?.message || "—"}
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <Button size="sm" variant="outline" className="gap-1" onClick={() => toggleActive(flow)} disabled={busyFlowId === flow.id}>
+                <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto sm:shrink-0">
+                  <Button size="sm" variant="outline" className="gap-1 flex-1 sm:flex-none" onClick={() => toggleActive(flow)} disabled={busyFlowId === flow.id}>
                     {busyFlowId === flow.id ? <Loader2 className="size-3.5 animate-spin" /> : <Power className="size-3.5" />} {flow.isActive ? "غیرفعال‌سازی" : "فعال‌سازی"}
                   </Button>
-                  <Button size="sm" variant="outline" className="gap-1" onClick={() => openEditFlow(flow)}>
+                  <Button size="sm" variant="outline" className="gap-1 flex-1 sm:flex-none" onClick={() => openEditFlow(flow)}>
                     <Pencil className="size-3.5" /> ویرایش
                   </Button>
-                  <Button size="icon" variant="ghost" className="size-8 text-destructive" onClick={() => deleteFlow(flow)} aria-label="حذف مسیر">
+                  <Button size="icon" variant="ghost" className="size-8 text-destructive shrink-0" onClick={() => deleteFlow(flow)} aria-label="حذف مسیر">
                     <Trash2 className="size-4" />
                   </Button>
                 </div>
@@ -316,7 +316,7 @@ export function FlowsTab({ tenantId }: { tenantId: string }) {
           title={draft.id ? "ویرایش مسیر گفتگو" : "ساخت مسیر گفتگوی جدید"}
           description="مرحله‌ها را از بالا به پایین بسازید. تغییرات فقط پس از ذخیره اعمال می‌شوند."
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Button size="sm" variant="outline" onClick={() => setDraft(null)} disabled={saving}>انصراف</Button>
               <Button size="sm" onClick={saveDraft} disabled={saving} className="gap-1.5">
                 {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} ذخیره مسیر
@@ -384,31 +384,33 @@ export function FlowsTab({ tenantId }: { tenantId: string }) {
                       )}
                       {node.options.map((opt) => (
                         <div key={opt.id} className="rounded-lg border bg-background p-2.5 space-y-2">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                             <Input
                               value={opt.label}
                               onChange={(e) => updateOption(node.id, opt.id, { label: e.target.value })}
                               placeholder="متن دکمه، مثلاً: مسافر هستم"
-                              className="h-8 text-xs"
+                              className="h-8 text-xs flex-1 min-w-0"
                               maxLength={120}
                             />
-                            <Select value={opt.action} onValueChange={(v) => setOptionAction(node.id, opt, v as FlowOptionAction)}>
-                              <SelectTrigger className="h-8 text-xs w-[170px] shrink-0"><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                {(Object.keys(ACTION_LABEL) as FlowOptionAction[]).map((a) => (
-                                  <SelectItem key={a} value={a} disabled={a === "faq" && faqs.length === 0}>{ACTION_LABEL[a]}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <Button type="button" size="icon" variant="ghost" className="size-7 text-destructive shrink-0" onClick={() => removeOption(node.id, opt.id)} aria-label="حذف دکمه">
-                              <Trash2 className="size-3.5" />
-                            </Button>
+                            <div className="flex items-center gap-2">
+                              <Select value={opt.action} onValueChange={(v) => setOptionAction(node.id, opt, v as FlowOptionAction)}>
+                                <SelectTrigger className="h-8 text-xs flex-1 sm:flex-none sm:w-[170px] shrink-0"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  {(Object.keys(ACTION_LABEL) as FlowOptionAction[]).map((a) => (
+                                    <SelectItem key={a} value={a} disabled={a === "faq" && faqs.length === 0}>{ACTION_LABEL[a]}</SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                              <Button type="button" size="icon" variant="ghost" className="size-8 text-destructive shrink-0" onClick={() => removeOption(node.id, opt.id)} aria-label="حذف دکمه">
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
                           </div>
                           {opt.action === "next" && (
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                               <span className="text-[11px] text-muted-foreground shrink-0">مرحله بعدی:</span>
                               <Select value={opt.nextNodeId || ""} onValueChange={(v) => updateOption(node.id, opt.id, { nextNodeId: v })}>
-                                <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="انتخاب مرحله" /></SelectTrigger>
+                                <SelectTrigger className="h-8 text-xs w-full sm:w-auto"><SelectValue placeholder="انتخاب مرحله" /></SelectTrigger>
                                 <SelectContent>
                                   {draft.definition.nodes.map((n, i) => (
                                     <SelectItem key={n.id} value={n.id}>مرحله {i + 1}: {(n.message || "بدون پیام").slice(0, 40)}</SelectItem>
@@ -418,22 +420,22 @@ export function FlowsTab({ tenantId }: { tenantId: string }) {
                             </div>
                           )}
                           {opt.action === "send" && (
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                               <span className="text-[11px] text-muted-foreground shrink-0 flex items-center gap-1"><Send className="size-3" /> پیام ارسالی به هوش مصنوعی:</span>
                               <Input
                                 value={opt.message || ""}
                                 onChange={(e) => updateOption(node.id, opt.id, { message: e.target.value })}
                                 placeholder={opt.label || "متن پیام"}
-                                className="h-8 text-xs"
+                                className="h-8 text-xs flex-1 min-w-0"
                                 maxLength={500}
                               />
                             </div>
                           )}
                           {opt.action === "faq" && (
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                               <span className="text-[11px] text-muted-foreground shrink-0 flex items-center gap-1"><HelpCircle className="size-3" /> سوال متداول:</span>
                               <Select value={opt.faqId || ""} onValueChange={(v) => updateOption(node.id, opt.id, { faqId: v })}>
-                                <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="انتخاب سوال" /></SelectTrigger>
+                                <SelectTrigger className="h-8 text-xs w-full sm:w-auto"><SelectValue placeholder="انتخاب سوال" /></SelectTrigger>
                                 <SelectContent>
                                   {faqs.map((f) => <SelectItem key={f.id} value={f.id}>{(f.question || f.title).slice(0, 60)}</SelectItem>)}
                                 </SelectContent>
@@ -441,13 +443,13 @@ export function FlowsTab({ tenantId }: { tenantId: string }) {
                             </div>
                           )}
                           {opt.action === "handoff" && (
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                               <span className="text-[11px] text-muted-foreground shrink-0 flex items-center gap-1"><Headphones className="size-3" /> پیام انتقال:</span>
                               <Input
                                 value={opt.message || ""}
                                 onChange={(e) => updateOption(node.id, opt.id, { message: e.target.value })}
                                 placeholder="درخواست شما ثبت شد؛ همکاران ما به‌زودی پاسخ می‌دهند."
-                                className="h-8 text-xs"
+                                className="h-8 text-xs flex-1 min-w-0"
                                 maxLength={500}
                               />
                             </div>

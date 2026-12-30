@@ -146,7 +146,7 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
         <KpiCard
           icon={ShieldCheck}
           label="آخرین عضو"
-          value={users.length > 0 ? formatDate(users[users.length - 1].createdAt) : "—"}
+          value={users.length > 0 ? formatDate(users[users.length - 1].createdAt).split(/[،]| ساعت /)[0] : "—"}
           hint={users.length > 0 ? users[users.length - 1].name : undefined}
         />
       </div>
@@ -229,81 +229,133 @@ export function OperatorsTab({ tenantId }: { tenantId: string }) {
             description="با افزودن اپراتور، کمک‌گرفتن از تیم خود در پاسخ‌گویی به مشتریان را آغاز کنید."
           />
         ) : (
-          <div className="max-h-[60vh] overflow-y-auto scroll-area -mx-2">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>کاربر</TableHead>
-                  <TableHead className="hidden md:table-cell">ایمیل</TableHead>
-                  <TableHead>نقش</TableHead>
-                  <TableHead className="hidden sm:table-cell">تاریخ عضویت</TableHead>
-                  <TableHead className="w-16"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {users.map((u) => {
-                  const isOwner = u.role === "business_owner";
-                  const disabled = isOwner && !canDeleteOwner;
-                  return (
-                    <TableRow key={u.id}>
-                      <TableCell>
-                        <div className="flex items-center gap-3">
-                          <Avatar className="size-9 border">
-                            <AvatarFallback className="bg-primary/15 text-primary text-xs font-bold">
-                              {u.name?.charAt(0) || "U"}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div className="min-w-0">
-                            <div className="font-medium text-sm truncate flex items-center gap-1.5">
-                              {u.name}
-                              {isOwner && <Crown className="size-3 text-primary" />}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground md:hidden flex items-center gap-1 truncate">
-                              <Mail className="size-2.5" /> {u.email}
-                            </div>
-                          </div>
+          <>
+            {/* Mobile card list */}
+            <div className="space-y-2 md:hidden">
+              {users.map((u) => {
+                const isOwner = u.role === "business_owner";
+                const disabled = isOwner && !canDeleteOwner;
+                return (
+                  <div key={u.id} className="rounded-xl border p-3 space-y-2.5">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <Avatar className="size-9 border shrink-0">
+                        <AvatarFallback className="bg-primary/15 text-primary text-xs font-bold">
+                          {u.name?.charAt(0) || "U"}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium text-sm flex items-center gap-1.5">
+                          <span className="truncate">{u.name}</span>
+                          {isOwner && <Crown className="size-3 text-primary shrink-0" />}
                         </div>
-                      </TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        <div className="text-xs text-muted-foreground flex items-center gap-1.5 tabular-nums" dir="ltr">
-                          <Mail className="size-3 shrink-0" /> {u.email}
+                        <div className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                          <Mail className="size-2.5 shrink-0" /> <span className="break-all" dir="ltr">{u.email}</span>
                         </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className={`text-[10px] ${ROLE_BADGE[u.role]?.color || ""}`}>
-                          {ROLE_LABELS[u.role] || u.role}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">
-                        {formatDate(u.createdAt)}
-                      </TableCell>
-                      <TableCell>
+                      </div>
+                      <Badge variant="outline" className={`text-[10px] shrink-0 ${ROLE_BADGE[u.role]?.color || ""}`}>
+                        {ROLE_LABELS[u.role] || u.role}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[10px] text-muted-foreground">عضویت: {formatDate(u.createdAt)}</span>
+                      <div className="flex items-center gap-1">
                         {!isOwner && (
-                          <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" title="ویرایش کاربر / تغییر رمز عبور" onClick={() => { setResetUser(u); setResetPass(""); setResetPhone(u.phone || ""); }}>
-                            <KeyRound className="size-3.5" />
+                          <Button variant="outline" size="sm" className="h-8 gap-1 text-xs" onClick={() => { setResetUser(u); setResetPass(""); setResetPhone(u.phone || ""); }}>
+                            <KeyRound className="size-3.5" /> ویرایش
                           </Button>
                         )}
                         <Button
-                          variant="ghost"
-                          size="icon"
-                          className="size-8 text-muted-foreground hover:text-destructive"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 gap-1 text-xs text-destructive hover:text-destructive"
                           disabled={disabled || deletingId === u.id}
                           onClick={() => removeUser(u)}
                           title={disabled ? "نمی‌توان آخرین صاحب کسب‌وکار را حذف کرد" : "حذف کاربر"}
                         >
-                          {deletingId === u.id ? (
-                            <Loader2 className="size-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="size-3.5" />
-                          )}
+                          {deletingId === u.id ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />} حذف
                         </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden md:block max-h-[60vh] overflow-y-auto scroll-area -mx-2">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>کاربر</TableHead>
+                    <TableHead className="hidden lg:table-cell">ایمیل</TableHead>
+                    <TableHead>نقش</TableHead>
+                    <TableHead className="hidden lg:table-cell">تاریخ عضویت</TableHead>
+                    <TableHead className="w-16"></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {users.map((u) => {
+                    const isOwner = u.role === "business_owner";
+                    const disabled = isOwner && !canDeleteOwner;
+                    return (
+                      <TableRow key={u.id}>
+                        <TableCell>
+                          <div className="flex items-center gap-3">
+                            <Avatar className="size-9 border">
+                              <AvatarFallback className="bg-primary/15 text-primary text-xs font-bold">
+                                {u.name?.charAt(0) || "U"}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div className="min-w-0">
+                              <div className="font-medium text-sm truncate flex items-center gap-1.5">
+                                {u.name}
+                                {isOwner && <Crown className="size-3 text-primary" />}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground lg:hidden flex items-center gap-1 truncate">
+                                <Mail className="size-2.5" /> {u.email}
+                              </div>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          <div className="text-xs text-muted-foreground flex items-center gap-1.5 tabular-nums" dir="ltr">
+                            <Mail className="size-3 shrink-0" /> {u.email}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className={`text-[10px] ${ROLE_BADGE[u.role]?.color || ""}`}>
+                            {ROLE_LABELS[u.role] || u.role}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">
+                          {formatDate(u.createdAt)}
+                        </TableCell>
+                        <TableCell>
+                          {!isOwner && (
+                            <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" title="ویرایش کاربر / تغییر رمز عبور" onClick={() => { setResetUser(u); setResetPass(""); setResetPhone(u.phone || ""); }}>
+                              <KeyRound className="size-3.5" />
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 text-muted-foreground hover:text-destructive"
+                            disabled={disabled || deletingId === u.id}
+                            onClick={() => removeUser(u)}
+                            title={disabled ? "نمی‌توان آخرین صاحب کسب‌وکار را حذف کرد" : "حذف کاربر"}
+                          >
+                            {deletingId === u.id ? (
+                              <Loader2 className="size-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="size-3.5" />
+                            )}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </>
         )}
       </SectionCard>
       <Dialog open={!!resetUser} onOpenChange={(o) => { if (!o) setResetUser(null); }}>

@@ -108,8 +108,8 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
           const Icon = ICON_MAP[ch.icon] || Globe;
           const conn = ch.connection;
           return (
-            <Card key={ch.platform} className={`relative ${ch.connected ? "border-primary/40" : ""}`}>
-              <CardContent className="pt-6 space-y-3">
+            <Card key={ch.platform} className={`relative gap-0 py-0 ${ch.connected ? "border-primary/40" : ""}`}>
+              <CardContent className="p-4 sm:p-6 space-y-3">
                 {/* Header */}
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
@@ -186,7 +186,7 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
                         {testingId === conn.id ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
                         تست
                       </Button>
-                      <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setConfigChannel(ch)}>
+                      <Button variant="outline" size="sm" aria-label={`تنظیمات کانال ${ch.name}`} title="تنظیمات کانال" onClick={() => setConfigChannel(ch)}>
                         <Settings2 className="size-3.5" />
                       </Button>
                       <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => disconnect(conn)}>
@@ -297,8 +297,8 @@ function ChannelConfigDialog({ channel, tenantId, onClose, onSaved }: {
                 const webhookUrl = channel.connection?.webhookUrl || `${typeof window !== "undefined" ? window.location.origin : "https://your-platform.com"}/api/channels/webhook/${channel.platform}?tenantId=${tenantId}`;
                 return (
                   <div className="flex items-center gap-2">
-                    <code className="flex-1 bg-background rounded px-2 py-1.5 text-[10px] font-mono break-all border" dir="ltr">{webhookUrl}</code>
-                    <Button variant="outline" size="icon" className="size-8 shrink-0" onClick={() => { navigator.clipboard.writeText(webhookUrl); toast.success("کپی شد"); }}>
+                    <code className="flex-1 min-w-0 bg-background rounded px-2 py-1.5 text-[10px] font-mono break-all border" dir="ltr">{webhookUrl}</code>
+                    <Button variant="outline" size="icon" className="size-8 shrink-0" aria-label="کپی آدرس Webhook" onClick={() => { navigator.clipboard.writeText(webhookUrl); toast.success("کپی شد"); }}>
                       <Copy className="size-3.5" />
                     </Button>
                   </div>
@@ -316,11 +316,11 @@ function ChannelConfigDialog({ channel, tenantId, onClose, onSaved }: {
               {(channel.platform === "instagram" || channel.platform === "whatsapp" || channel.platform === "tiktok" || channel.platform === "airbnb") && (
                 <div className="mt-2">
                   <Label className="text-[10px] text-muted-foreground">Verify Token (در پنل توسعه‌دهنده وارد کنید)</Label>
-                  <div className="flex items-center gap-2 mt-1">
-                    <code className="flex-1 bg-background rounded px-2 py-1 text-[10px] font-mono border" dir="ltr">
+                  <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-2 mt-1">
+                    <code className="flex-1 min-w-0 bg-background rounded px-2 py-1 text-[10px] font-mono border break-all" dir="ltr">
                       {credentials.verifyToken || channel.connection?.webhookSecret?.slice(0, 20) || "یک کلمه دلخواه وارد کنید و همین را در پنل توسعه‌دهنده بزنید"}
                     </code>
-                    <p className="text-[9px] text-muted-foreground leading-3 max-w-[150px]">Verify Token یک کلمه دلخواه است که هم در پنل توسعه‌دهنده و هم در فیلد Verify Token بالا وارد می‌کنید تا تأیید شود.</p>
+                    <p className="text-[9px] text-muted-foreground leading-4 sm:leading-3 sm:max-w-[150px]">Verify Token یک کلمه دلخواه است که هم در پنل توسعه‌دهنده و هم در فیلد Verify Token بالا وارد می‌کنید تا تأیید شود.</p>
                   </div>
                 </div>
               )}
@@ -333,7 +333,7 @@ function ChannelConfigDialog({ channel, tenantId, onClose, onSaved }: {
               <Label className="text-xs">Webhook URL</Label>
               <div className="flex items-center gap-2">
                 <code className="flex-1 bg-muted rounded px-2 py-1.5 text-[10px] font-mono break-all" dir="ltr">{channel.connection.webhookUrl}</code>
-                <Button variant="outline" size="icon" className="size-8 shrink-0" onClick={() => { navigator.clipboard.writeText(channel.connection.webhookUrl); toast.success("کپی شد"); }}>
+                <Button variant="outline" size="icon" className="size-8 shrink-0" aria-label="کپی آدرس Webhook" onClick={() => { navigator.clipboard.writeText(channel.connection.webhookUrl); toast.success("کپی شد"); }}>
                   <Copy className="size-3.5" />
                 </Button>
               </div>
@@ -400,7 +400,7 @@ function ChannelConfigDialog({ channel, tenantId, onClose, onSaved }: {
 
               <div className="space-y-1.5">
                 <Label className="text-xs">کد امبد</Label>
-                <pre className="bg-muted rounded-lg p-3 text-[10px] overflow-x-auto scroll-area font-mono" dir="ltr">
+                <pre className="bg-muted rounded-lg p-3 text-[10px] overflow-y-auto max-h-48 scroll-area font-mono whitespace-pre-wrap break-all" dir="ltr">
 {buildWidgetSnippet({ origin: typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_SITE_URL || window.location.origin) : "", tenantId })}
                 </pre>
               </div>

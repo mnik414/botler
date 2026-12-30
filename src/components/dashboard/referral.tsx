@@ -46,8 +46,8 @@ export function ReferralTab({ tenantId }: { tenantId: string }) {
   return (
     <div className="space-y-5">
       {/* Hero */}
-      <Card className="bg-gradient-to-l from-primary/10 via-card to-card border-primary/30 overflow-hidden">
-        <CardContent className="pt-6">
+      <Card className="gap-0 py-0 bg-gradient-to-l from-primary/10 via-card to-card border-primary/30 overflow-hidden">
+        <CardContent className="p-4 sm:p-6">
           <div className="flex flex-col md:flex-row items-start md:items-center gap-4 justify-between">
             <div className="flex items-start gap-3">
               <div className="grid place-items-center size-12 rounded-2xl bg-primary text-primary-foreground shrink-0">
@@ -60,7 +60,7 @@ export function ReferralTab({ tenantId }: { tenantId: string }) {
                 </p>
               </div>
             </div>
-            <Button onClick={copyLink} className="gap-1.5 shrink-0">
+            <Button onClick={copyLink} className="gap-1.5 w-full sm:w-auto shrink-0">
               {copied ? <CheckCircle2 className="size-4" /> : <Share2 className="size-4" />}
               {copied ? "کپی شد!" : "اشتراک‌گذاری لینک"}
             </Button>
@@ -74,8 +74,8 @@ export function ReferralTab({ tenantId }: { tenantId: string }) {
           <div>
             <label className="text-xs text-muted-foreground">کد معرفی</label>
             <div className="flex items-center gap-2 mt-1">
-              <Input value={data.code} readOnly dir="ltr" className="font-mono font-bold" />
-              <Button variant="outline" size="icon" onClick={() => { navigator.clipboard.writeText(data.code); toast.success("کد کپی شد."); }}>
+              <Input value={data.code} readOnly dir="ltr" className="font-mono font-bold min-w-0 flex-1" />
+              <Button variant="outline" size="icon" className="shrink-0" aria-label="کپی کد معرفی" onClick={() => { navigator.clipboard.writeText(data.code); toast.success("کد کپی شد."); }}>
                 <Copy className="size-4" />
               </Button>
             </div>
@@ -83,11 +83,11 @@ export function ReferralTab({ tenantId }: { tenantId: string }) {
           <div>
             <label className="text-xs text-muted-foreground">لینک معرفی</label>
             <div className="flex items-center gap-2 mt-1">
-              <Input value={link} readOnly dir="ltr" className="text-xs" />
-              <Button variant="outline" size="icon" onClick={copyLink}>
+              <Input value={link} readOnly dir="ltr" className="text-xs min-w-0 flex-1" />
+              <Button variant="outline" size="icon" className="shrink-0" aria-label="کپی لینک معرفی" onClick={copyLink}>
                 <Copy className="size-4" />
               </Button>
-              <Button variant="outline" size="icon" title="پیش‌نمایش صفحه فرود" onClick={() => { setReferralCode(data.code); setView("referral"); }}>
+              <Button variant="outline" size="icon" className="shrink-0" aria-label="پیش‌نمایش صفحه فرود" title="پیش‌نمایش صفحه فرود" onClick={() => { setReferralCode(data.code); setView("referral"); }}>
                 <ExternalLink className="size-4" />
               </Button>
             </div>

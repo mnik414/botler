@@ -24,19 +24,19 @@ export function KpiCard({
   className?: string;
 }) {
   return (
-    <Card className={cn("relative overflow-hidden", className)}>
-      <CardContent className="pt-6">
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-1.5 min-w-0">
-            <div className="text-xs text-muted-foreground truncate">{label}</div>
-            <div className="text-2xl font-bold tracking-tight tabular-nums truncate">{value}</div>
-            {hint && <div className="text-[11px] text-muted-foreground">{hint}</div>}
+    <Card className={cn("relative overflow-hidden gap-0 py-0", className)}>
+      <CardContent className="p-4 sm:p-6">
+        <div className="flex items-start justify-between gap-2 sm:gap-3">
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="text-[11px] sm:text-xs text-muted-foreground leading-5 sm:leading-normal">{label}</div>
+            <div className="text-lg sm:text-2xl font-bold tracking-tight tabular-nums leading-tight break-words">{value}</div>
+            {hint && <div className="text-[10px] sm:text-[11px] text-muted-foreground leading-4 sm:leading-normal break-words">{hint}</div>}
           </div>
           <div
-            className="grid place-items-center size-10 rounded-xl shrink-0"
+            className="grid place-items-center size-8 sm:size-10 rounded-lg sm:rounded-xl shrink-0"
             style={{ background: (accent || "var(--primary)") + "22", color: accent || "var(--primary)" }}
           >
-            <Icon className="size-5" />
+            <Icon className="size-4 sm:size-5" />
           </div>
         </div>
       </CardContent>
@@ -60,18 +60,19 @@ export function SectionCard({
   className?: string;
   bodyClassName?: string;
 }) {
+  const hasHeader = !!(title || action);
   return (
-    <Card className={className}>
-      {(title || action) && (
-        <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
-          <div className="space-y-1">
-            {title && <CardTitle className="text-base">{title}</CardTitle>}
-            {description && <p className="text-xs text-muted-foreground">{description}</p>}
+    <Card className={cn("gap-0 py-0", className)}>
+      {hasHeader && (
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0 px-4 pt-4 sm:flex-nowrap sm:items-center sm:px-6 sm:pt-6">
+          <div className="min-w-0 flex-1 space-y-1">
+            {title && <CardTitle className="text-[15px] leading-6 sm:text-base">{title}</CardTitle>}
+            {description && <p className="text-[11px] leading-5 text-muted-foreground sm:text-xs sm:leading-normal">{description}</p>}
           </div>
-          {action}
+          {action && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{action}</div>}
         </CardHeader>
       )}
-      <CardContent className={bodyClassName}>{children}</CardContent>
+      <CardContent className={bodyClassName || (hasHeader ? "px-4 pb-4 pt-3 sm:px-6 sm:pb-6 sm:pt-4" : "p-4 sm:p-6")}>{children}</CardContent>
     </Card>
   );
 }
@@ -89,17 +90,17 @@ export function LoadingBlock({ lines = 3 }: { lines?: number }) {
 
 export function KpiSkeleton() {
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
       {Array.from({ length: 4 }).map((_, i) => (
-        <Card key={i}>
-          <CardContent className="pt-6">
-            <div className="flex justify-between">
+        <Card key={i} className="gap-0 py-0">
+          <CardContent className="p-4 sm:p-6">
+            <div className="flex justify-between gap-2">
               <div className="space-y-2 flex-1">
-                <Skeleton className="h-3 w-20" />
-                <Skeleton className="h-7 w-24" />
+                <Skeleton className="h-3 w-16 sm:w-20" />
+                <Skeleton className="h-6 w-20 sm:h-7 sm:w-24" />
                 <Skeleton className="h-3 w-16" />
               </div>
-              <Skeleton className="size-10 rounded-xl" />
+              <Skeleton className="size-8 sm:size-10 rounded-lg sm:rounded-xl" />
             </div>
           </CardContent>
         </Card>
@@ -129,9 +130,9 @@ export function ErrorBlock({ message, onRetry }: { message?: string; onRetry?: (
 /* ───────────────────────────── Empty ───────────────────────────── */
 export function EmptyState({ icon: Icon, title, description, action, illustration }: { icon?: LucideIcon; title: string; description?: string; action?: React.ReactNode; illustration?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-10 px-4">
+    <div className="flex flex-col items-center justify-center text-center py-6 px-3 sm:py-10 sm:px-4">
       {illustration ? (
-        <img src={illustration} alt="" width={210} height={158} loading="lazy" className="w-[180px] sm:w-[210px] h-auto mb-2 select-none" />
+        <img src={illustration} alt="" width={210} height={158} loading="lazy" className="w-[140px] sm:w-[210px] h-auto mb-2 select-none" />
       ) : Icon ? (
         <div className="grid place-items-center size-12 rounded-2xl bg-muted text-muted-foreground mb-3">
           <Icon className="size-6" />

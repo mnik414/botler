@@ -150,15 +150,15 @@ export function KnowledgeTab({ tenantId }: { tenantId: string }) {
         <KpiCard icon={AlertTriangle} label="ناموفق" value={formatNumber(failedCount)} accent="#ef4444" />
       </div>
 
-      <Card className="bg-gradient-to-l from-primary/5 to-transparent border-primary/20">
-        <CardContent className="pt-6">
-          <div className="flex items-center justify-between gap-2 mb-1">
+      <Card className="gap-0 py-0 bg-gradient-to-l from-primary/5 to-transparent border-primary/20">
+        <CardContent className="p-4 sm:p-6">
+          <div className="flex flex-col gap-2 mb-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-sm font-semibold">پایپ‌لاین پردازش دانش (صف پس‌زمینه)</div>
-            <Badge variant="outline" className={tenantReq.data?.retrievalMode === "hybrid" ? "border-emerald-500/30 text-emerald-700 text-[10px]" : "border-amber-500/30 text-amber-700 text-[10px]"}>
+            <Badge variant="outline" className={`w-fit whitespace-normal text-right leading-5 ${tenantReq.data?.retrievalMode === "hybrid" ? "border-emerald-500/30 text-emerald-700 text-[10px]" : "border-amber-500/30 text-amber-700 text-[10px]"}`}>
               حالت بازیابی: {tenantReq.data?.retrievalMode === "hybrid" ? "ترکیبی (Embedding + BM25)" : "واژگانی-improved (BM25 فارسی)"}
             </Badge>
           </div>
-          <p className="text-xs text-muted-foreground mb-3">
+          <p className="text-xs text-muted-foreground mb-3 leading-5 break-words">
             بارگذاری → اعتبارسنجی نوع/امنیت فایل → تقطیع با هم‌پوشانی و نرمال‌سازی فارسی → Embedding (در صورت پیکربندی ارائه‌دهنده Embedding توسط مدیر) → ذخیره در پایگاه‌داده با ایزolation هر کسب‌وکار. در نبود Embedding، جستجوی واژگانی-improved (BM25 فارسی) فعال است.
           </p>
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground flex-wrap">
@@ -232,60 +232,105 @@ export function KnowledgeTab({ tenantId }: { tenantId: string }) {
         {items.length === 0 ? (
           <EmptyState icon={BookOpen} title="هنوز دانشی ثبت نشده" description="برای پاسخ‌گویی دقیق منشی، دانش کسب‌وکار خود را اضافه کنید." illustration="/illustrations/empty-knowledge.svg" />
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>عنوان</TableHead>
-                <TableHead className="w-28">نوع</TableHead>
-                <TableHead className="w-28 hidden md:table-cell">حجم</TableHead>
-                <TableHead className="w-36 hidden sm:table-cell">تاریخ</TableHead>
-                <TableHead className="w-40">وضعیت</TableHead>
-                <TableHead className="w-28"></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
+          <>
+            {/* Mobile card list */}
+            <div className="space-y-2 md:hidden">
               {items.map((it) => {
                 const meta = TYPE_META[it.type] || TYPE_META.text;
                 const st = STATUS_LABEL[it.status] || { label: it.status, cls: "" };
                 const failedJob = it.jobs?.find((j) => j.status === "failed" || j.status === "queued");
                 return (
-                  <TableRow key={it.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="grid place-items-center size-8 rounded-lg text-white shrink-0" style={{ background: meta.color }}><meta.icon className="size-4" /></div>
-                        <div className="min-w-0">
-                          <div className="font-medium text-sm truncate max-w-[240px]">{it.title}</div>
-                          {(it.question || it.url) && <div className="text-[11px] text-muted-foreground truncate max-w-[240px]" dir={it.url ? "ltr" : undefined}>{it.question || it.url}</div>}
-                          {it.status === "failed" && it.errorMessage && <div className="text-[11px] text-rose-700 mt-0.5 max-w-[260px] whitespace-normal">{it.errorMessage}</div>}
-                        </div>
+                  <div key={it.id} className="rounded-xl border p-3 space-y-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="grid place-items-center size-8 rounded-lg text-white shrink-0" style={{ background: meta.color }}><meta.icon className="size-4" /></div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium text-sm break-words">{it.title}</div>
+                        {(it.question || it.url) && <div className="text-[11px] text-muted-foreground mt-0.5 break-all" dir={it.url ? "ltr" : undefined}>{it.question || it.url}</div>}
                       </div>
-                    </TableCell>
-                    <TableCell><Badge variant="outline" className="text-[10px]">{meta.label}</Badge></TableCell>
-                    <TableCell className="hidden md:table-cell tabular-nums text-xs text-muted-foreground">{formatBytes(it.size)}</TableCell>
-                    <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">{formatDate(it.createdAt)}</TableCell>
-                    <TableCell>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Badge variant="outline" className="text-[10px]">{meta.label}</Badge>
                       <Badge variant="outline" className={`text-[10px] ${st.cls}`}>
                         {["queued", "processing"].includes(it.status) && <Loader2 className="size-3 ml-1 animate-spin" />}
                         {st.label}{["queued", "processing"].includes(it.status) && typeof it.progress === "number" ? ` ${toFa(it.progress)}٪` : ""}
                       </Badge>
-                      {failedJob?.errorMessage && failedJob.status === "failed" && (
-                        <Button size="sm" variant="ghost" className="h-6 text-[10px] mt-1 gap-1" onClick={() => reopenJob(failedJob.id)}><RefreshCw className="size-3" /> تلاش مجدد</Button>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center">
-                        <Button variant="ghost" size="icon" className="size-8" title="ویرایش" onClick={() => openEdit(it)} disabled={busyId === it.id}><Pencil className="size-3.5" /></Button>
-                        {it.type !== "website" && <Button variant="ghost" size="icon" className="size-8" title="بازایندکس" onClick={() => reindex(it.id)} disabled={busyId === it.id}><RefreshCw className="size-3.5" /></Button>}
-                        <Button variant="ghost" size="icon" className="size-8 text-destructive hover:text-destructive" title="حذف" disabled={busyId === it.id} onClick={() => remove(it.id)}>
-                          {busyId === it.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
+                      <span className="text-[10px] text-muted-foreground tabular-nums">{formatBytes(it.size)}</span>
+                      <span className="text-[10px] text-muted-foreground">{formatDate(it.createdAt)}</span>
+                    </div>
+                    {it.status === "failed" && it.errorMessage && (
+                      <div className="text-[11px] text-rose-700 whitespace-pre-wrap break-words">{it.errorMessage}</div>
+                    )}
+                    {failedJob?.errorMessage && failedJob.status === "failed" && (
+                      <Button size="sm" variant="ghost" className="h-7 text-[10px] gap-1 px-2" onClick={() => reopenJob(failedJob.id)}><RefreshCw className="size-3" /> تلاش مجدد</Button>
+                    )}
+                    <div className="flex items-center gap-1 border-t pt-2 -mx-1">
+                      <Button variant="ghost" size="sm" className="h-8 gap-1 text-xs" onClick={() => openEdit(it)} disabled={busyId === it.id}><Pencil className="size-3.5" /> ویرایش</Button>
+                      {it.type !== "website" && <Button variant="ghost" size="sm" className="h-8 gap-1 text-xs" onClick={() => reindex(it.id)} disabled={busyId === it.id}><RefreshCw className="size-3.5" /> بازایندکس</Button>}
+                      <Button variant="ghost" size="sm" className="h-8 gap-1 text-xs text-destructive hover:text-destructive mr-auto" disabled={busyId === it.id} onClick={() => remove(it.id)}>
+                        {busyId === it.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-3.5" />} حذف
+                      </Button>
+                    </div>
+                  </div>
                 );
               })}
-            </TableBody>
-          </Table>
+            </div>
+            <div className="hidden md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>عنوان</TableHead>
+                    <TableHead className="w-28">نوع</TableHead>
+                    <TableHead className="w-28 hidden lg:table-cell">حجم</TableHead>
+                    <TableHead className="w-36 hidden lg:table-cell">تاریخ</TableHead>
+                    <TableHead className="w-40">وضعیت</TableHead>
+                    <TableHead className="w-28"></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((it) => {
+                    const meta = TYPE_META[it.type] || TYPE_META.text;
+                    const st = STATUS_LABEL[it.status] || { label: it.status, cls: "" };
+                    const failedJob = it.jobs?.find((j) => j.status === "failed" || j.status === "queued");
+                    return (
+                      <TableRow key={it.id}>
+                        <TableCell>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="grid place-items-center size-8 rounded-lg text-white shrink-0" style={{ background: meta.color }}><meta.icon className="size-4" /></div>
+                            <div className="min-w-0">
+                              <div className="font-medium text-sm truncate max-w-[240px]">{it.title}</div>
+                              {(it.question || it.url) && <div className="text-[11px] text-muted-foreground truncate max-w-[240px]" dir={it.url ? "ltr" : undefined}>{it.question || it.url}</div>}
+                              {it.status === "failed" && it.errorMessage && <div className="text-[11px] text-rose-700 mt-0.5 max-w-[260px] whitespace-normal">{it.errorMessage}</div>}
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell><Badge variant="outline" className="text-[10px]">{meta.label}</Badge></TableCell>
+                        <TableCell className="hidden lg:table-cell tabular-nums text-xs text-muted-foreground">{formatBytes(it.size)}</TableCell>
+                        <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">{formatDate(it.createdAt)}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className={`text-[10px] ${st.cls}`}>
+                            {["queued", "processing"].includes(it.status) && <Loader2 className="size-3 ml-1 animate-spin" />}
+                            {st.label}{["queued", "processing"].includes(it.status) && typeof it.progress === "number" ? ` ${toFa(it.progress)}٪` : ""}
+                          </Badge>
+                          {failedJob?.errorMessage && failedJob.status === "failed" && (
+                            <Button size="sm" variant="ghost" className="h-6 text-[10px] mt-1 gap-1" onClick={() => reopenJob(failedJob.id)}><RefreshCw className="size-3" /> تلاش مجدد</Button>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center">
+                            <Button variant="ghost" size="icon" className="size-8" title="ویرایش" onClick={() => openEdit(it)} disabled={busyId === it.id}><Pencil className="size-3.5" /></Button>
+                            {it.type !== "website" && <Button variant="ghost" size="icon" className="size-8" title="بازایندکس" onClick={() => reindex(it.id)} disabled={busyId === it.id}><RefreshCw className="size-3.5" /></Button>}
+                            <Button variant="ghost" size="icon" className="size-8 text-destructive hover:text-destructive" title="حذف" disabled={busyId === it.id} onClick={() => remove(it.id)}>
+                              {busyId === it.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </>
         )}
       </SectionCard>
 

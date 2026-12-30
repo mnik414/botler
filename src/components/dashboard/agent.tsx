@@ -92,7 +92,7 @@ function ProviderManager({ tenantId, providers, reload, onChanged }: { tenantId:
           </div>
         )}
         {providers.map((p) => (
-          <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg border p-3 flex-wrap">
+          <div key={p.id} className="flex flex-col gap-2.5 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-sm font-medium flex-wrap">
                 <span className="truncate">{p.name}</span>
@@ -107,12 +107,12 @@ function ProviderManager({ tenantId, providers, reload, onChanged }: { tenantId:
               {p.lastError && <div className="text-[11px] text-rose-700 mt-1 truncate">{p.lastError}</div>}
               <div className="text-[10px] text-muted-foreground mt-1" dir="ltr">{p.baseUrl}</div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
               <Button size="sm" variant="outline" className="gap-1" onClick={() => test(p)} disabled={testingId === p.id}>
                 {testingId === p.id ? <Loader2 className="size-3.5 animate-spin" /> : <PlugZap className="size-3.5" />} تست اتصال
               </Button>
               {!p.isGlobal && (
-                <Button size="icon" variant="ghost" className="size-8 text-destructive" onClick={() => remove(p)}><Trash2 className="size-4" /></Button>
+                <Button size="icon" variant="ghost" className="size-8 text-destructive" aria-label={`حذف ارائه‌دهنده ${p.name}`} onClick={() => remove(p)}><Trash2 className="size-4" /></Button>
               )}
             </div>
           </div>
@@ -126,7 +126,7 @@ function ProviderManager({ tenantId, providers, reload, onChanged }: { tenantId:
             <DialogDescription>کلید API فقط رمزنگاری‌شده ذخیره می‌شود و هرگز به مرورگر بازگردانده نمی‌شود. آدرس‌های داخلی/خصوصی مسدود هستند.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5"><Label>نام نمایشی</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثلاً OpenAI شرکت" /></div>
               <div className="space-y-1.5">
                 <Label>نوع ارائه‌دهنده</Label>
@@ -362,8 +362,8 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
       </div>
 
       <div className="space-y-4 lg:sticky lg:top-20 h-fit">
-        <Card className="bg-primary/5 border-primary/20">
-          <CardContent className="pt-6">
+        <Card className="gap-0 py-0 bg-primary/5 border-primary/20">
+          <CardContent className="p-4 sm:p-6">
             <div className="flex items-center gap-2 mb-3"><Sparkles className="size-4 text-primary" /><div className="font-semibold text-sm">تست زنده منشی</div></div>
             <p className="text-xs text-muted-foreground mb-3">پس از ذخیره تغییرات، منشی را همین‌جا امتحان کنید.</p>
             <div className="h-[460px]"><FloatingWidget tenantId={tenantId} variant="panel" initialOpen /></div>

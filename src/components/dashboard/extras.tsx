@@ -105,14 +105,14 @@ export function ProfileTab({ tenantId }: { tenantId: string }) {
         <SectionCard title="نمایش عمومی و موتور جستجو" description="کنترل کنید صفحه عمومی کسب‌وکار چگونه در موتورهای جستجو و برای مشتریان نمایش داده شود">
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
-              <div>
+              <div className="min-w-0 flex-1">
                 <Label htmlFor="profile-indexable" className="cursor-pointer">اجازه ثبت صفحه عمومی در موتورهای جستجو</Label>
                 <p className="text-[11px] text-muted-foreground leading-5 mt-1">در صورت فعال بودن، صفحه عمومی «{data.name}» در sitemap قرار می‌گیرد و برای گوگل و سایر موتورهای جستجو قابل ایندکس است.</p>
               </div>
               <Switch id="profile-indexable" checked={!!form.indexable} onCheckedChange={(v) => set("indexable", v)} />
             </div>
             <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
-              <div>
+              <div className="min-w-0 flex-1">
                 <Label htmlFor="profile-public-faq" className="cursor-pointer">نمایش سوالات متداول پایگاه دانش در صفحه عمومی</Label>
                 <p className="text-[11px] text-muted-foreground leading-5 mt-1">سوالات متداول آماده (FAQ) به‌صورت بخش سوالات متداول در صفحه عمومی نمایش داده می‌شوند و در داده ساختاریافته صفحه قرار می‌گیرند.</p>
               </div>
@@ -129,7 +129,7 @@ export function ProfileTab({ tenantId }: { tenantId: string }) {
           </div>
         </SectionCard>
 
-        <div className="flex justify-end"><Button onClick={save} disabled={saving} className="gap-1.5">{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} ذخیره پروفایل</Button></div>
+        <div className="flex justify-end"><Button onClick={save} disabled={saving} className="gap-1.5 w-full sm:w-auto">{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} ذخیره پروفایل</Button></div>
       </div>
 
       <div className="space-y-4">
@@ -180,37 +180,67 @@ export function BookingsTab({ tenantId }: { tenantId: string }) {
     <SectionCard title="رزروها و سفارش‌ها" description="درخواست‌های ثبت‌شده از سوی منشی با امکان تغییر وضعیت"
       action={<a href={`/api/export?tenantId=${tenantId}&type=bookings`} className="inline-flex items-center gap-1 text-xs text-primary hover:underline"><Download className="size-3.5" /> خروجی CSV</a>}
     >
-      <div className="flex flex-wrap gap-2 mb-4">
-        <Select value={status} onValueChange={setStatus}><SelectTrigger className="w-36 h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">همه وضعیت‌ها</SelectItem><SelectItem value="pending">در انتظار</SelectItem><SelectItem value="confirmed">تأیید شده</SelectItem><SelectItem value="cancelled">لغو شده</SelectItem></SelectContent></Select>
-        <Select value={type} onValueChange={setType}><SelectTrigger className="w-36 h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">همه انواع</SelectItem>{Object.entries(B_TYPE).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>
+      <div className="grid grid-cols-2 gap-2 mb-4 sm:flex sm:flex-wrap">
+        <Select value={status} onValueChange={setStatus}><SelectTrigger className="w-full sm:w-36 h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">همه وضعیت‌ها</SelectItem><SelectItem value="pending">در انتظار</SelectItem><SelectItem value="confirmed">تأیید شده</SelectItem><SelectItem value="cancelled">لغو شده</SelectItem></SelectContent></Select>
+        <Select value={type} onValueChange={setType}><SelectTrigger className="w-full sm:w-36 h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">همه انواع</SelectItem>{Object.entries(B_TYPE).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>
       </div>
       {loading ? <LoadingBlock lines={4} /> : error ? <ErrorBlock message={error} onRetry={reload} /> : !data || data.length === 0 ? (
         <EmptyState icon={CalendarCheck} title="هنوز رزروی ثبت نشده" description="درخواست‌های رزرو، سفارش و نوبت مشتریان اینجا نمایش داده می‌شود." illustration="/illustrations/empty-leads.svg" />
       ) : (
-        <Table>
-          <TableHeader><TableRow><TableHead>نوع</TableHead><TableHead>مشتری</TableHead><TableHead>جزئیات</TableHead><TableHead>وضعیت</TableHead><TableHead className="hidden sm:table-cell">تاریخ</TableHead><TableHead></TableHead></TableRow></TableHeader>
-          <TableBody>
+        <>
+          <div className="space-y-2 md:hidden">
             {data.map((b) => {
               const p = b.payload || {};
               const st = B_STATUS[b.status] || B_STATUS.pending;
               return (
-                <TableRow key={b.id}>
-                  <TableCell><Badge variant="outline" className="text-[10px]">{B_TYPE[b.type] || b.type}</Badge></TableCell>
-                  <TableCell className="text-xs"><div className="font-medium">{p.endUserName || b.lead?.name || "مهمان"}</div><div className="text-muted-foreground" dir="ltr">{p.endUserPhone || b.lead?.phone || ""}</div></TableCell>
-                  <TableCell className="text-xs text-muted-foreground max-w-[260px]"><div className="line-clamp-2">{p.details || "—"}</div></TableCell>
-                  <TableCell><Badge variant="outline" className={`text-[10px] ${st.cls}`}>{st.label}</Badge></TableCell>
-                  <TableCell className="hidden sm:table-cell text-[11px] text-muted-foreground">{formatDate(b.createdAt)}</TableCell>
-                  <TableCell>
+                <div key={b.id} className="rounded-xl border p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Badge variant="outline" className="text-[10px]">{B_TYPE[b.type] || b.type}</Badge>
+                      <Badge variant="outline" className={`text-[10px] ${st.cls}`}>{st.label}</Badge>
+                    </div>
                     <Select value={b.status} onValueChange={(v) => updateStatus(b.id, v)} disabled={busyId === b.id}>
-                      <SelectTrigger className="w-24 h-8 text-[11px]"><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="w-28 h-8 text-[11px]"><SelectValue /></SelectTrigger>
                       <SelectContent><SelectItem value="pending">در انتظار</SelectItem><SelectItem value="confirmed">تأیید</SelectItem><SelectItem value="cancelled">لغو</SelectItem></SelectContent>
                     </Select>
-                  </TableCell>
-                </TableRow>
+                  </div>
+                  <div className="text-xs">
+                    <div className="font-medium text-sm">{p.endUserName || b.lead?.name || "مهمان"}</div>
+                    {(p.endUserPhone || b.lead?.phone) && <div className="text-muted-foreground mt-0.5" dir="ltr">{p.endUserPhone || b.lead?.phone}</div>}
+                  </div>
+                  <div className="text-xs text-muted-foreground whitespace-pre-wrap break-words">{p.details || "—"}</div>
+                  <div className="text-[10px] text-muted-foreground">{formatDate(b.createdAt)}</div>
+                </div>
               );
             })}
-          </TableBody>
-        </Table>
+          </div>
+          <div className="hidden md:block">
+            <Table>
+              <TableHeader><TableRow><TableHead>نوع</TableHead><TableHead>مشتری</TableHead><TableHead>جزئیات</TableHead><TableHead>وضعیت</TableHead><TableHead className="hidden sm:table-cell">تاریخ</TableHead><TableHead></TableHead></TableRow></TableHeader>
+              <TableBody>
+                {data.map((b) => {
+                  const p = b.payload || {};
+                  const st = B_STATUS[b.status] || B_STATUS.pending;
+                  return (
+                    <TableRow key={b.id}>
+                      <TableCell><Badge variant="outline" className="text-[10px]">{B_TYPE[b.type] || b.type}</Badge></TableCell>
+                      <TableCell className="text-xs"><div className="font-medium">{p.endUserName || b.lead?.name || "مهمان"}</div><div className="text-muted-foreground" dir="ltr">{p.endUserPhone || b.lead?.phone || ""}</div></TableCell>
+                      <TableCell className="text-xs text-muted-foreground max-w-[260px]"><div className="line-clamp-2">{p.details || "—"}</div></TableCell>
+                      <TableCell><Badge variant="outline" className={`text-[10px] ${st.cls}`}>{st.label}</Badge></TableCell>
+                      <TableCell className="hidden sm:table-cell text-[11px] text-muted-foreground">{formatDate(b.createdAt)}</TableCell>
+                      <TableCell>
+                        <Select value={b.status} onValueChange={(v) => updateStatus(b.id, v)} disabled={busyId === b.id}>
+                          <SelectTrigger className="w-24 h-8 text-[11px]"><SelectValue /></SelectTrigger>
+                          <SelectContent><SelectItem value="pending">در انتظار</SelectItem><SelectItem value="confirmed">تأیید</SelectItem><SelectItem value="cancelled">لغو</SelectItem></SelectContent>
+                        </Select>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        </>
       )}
     </SectionCard>
   );
@@ -244,17 +274,17 @@ export function UnansweredTab({ tenantId }: { tenantId: string }) {
       ) : (
         <div className="space-y-2">
           {data.map((q) => (
-            <div key={q.id} className="rounded-lg border p-3 flex items-start justify-between gap-3 flex-wrap">
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium">{q.question}</div>
-                <div className="text-[11px] text-muted-foreground mt-1 flex items-center gap-2">
+            <div key={q.id} className="rounded-lg border p-3 flex flex-col gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-medium leading-6 break-words">{q.question}</div>
+                <div className="text-[11px] text-muted-foreground mt-1 flex items-center gap-2 flex-wrap">
                   <span>دلیل: {q.reason === "no_source" ? "منبع دانش مرتبط یافت نشد" : q.reason === "low_confidence" ? "اطمینان پایین (ارجاع به اپراتور)" : q.reason}</span>
                   <span>·</span><span>{timeAgo(q.createdAt)}</span>
                 </div>
               </div>
-              <div className="flex gap-1.5 shrink-0">
-                <Button size="sm" onClick={() => { setAnswerFor(q); setAnswer(""); }}>افزودن به دانش</Button>
-                <Button size="sm" variant="outline" onClick={() => resolve(q.id)}>پاسخ داده شد</Button>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" className="flex-1 sm:flex-none" onClick={() => { setAnswerFor(q); setAnswer(""); }}>افزودن به دانش</Button>
+                <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => resolve(q.id)}>پاسخ داده شد</Button>
               </div>
             </div>
           ))}
@@ -283,14 +313,14 @@ export function NotificationsTab({ tenantId }: { tenantId: string }) {
       ) : (
         <div className="space-y-2">
           {data.notifications.map((n: any) => (
-            <div key={n.id} className={`rounded-lg border p-3 flex items-start gap-3 ${n.readAt ? "opacity-70" : "bg-primary/5 border-primary/20"}`}>
+            <div key={n.id} className={`rounded-lg border p-3 flex items-start gap-2.5 sm:gap-3 ${n.readAt ? "opacity-70" : "bg-primary/5 border-primary/20"}`}>
               <Send className="size-4 text-primary mt-0.5 shrink-0" />
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium">{n.title}</div>
-                {n.body && <div className="text-xs text-muted-foreground mt-0.5">{n.body}</div>}
+                <div className="text-sm font-medium break-words">{n.title}</div>
+                {n.body && <div className="text-xs text-muted-foreground mt-0.5 leading-5 break-words">{n.body}</div>}
                 <div className="text-[10px] text-muted-foreground mt-1">{timeAgo(n.createdAt)}</div>
               </div>
-              {!n.readAt && <Button size="sm" variant="ghost" onClick={async () => { try { await api("/api/notifications", { method: "PATCH", body: JSON.stringify({ tenantId, id: n.id }) }); reload(); } catch {} }}>خواندم</Button>}
+              {!n.readAt && <Button size="sm" variant="ghost" className="shrink-0 h-8 px-2.5 text-xs" onClick={async () => { try { await api("/api/notifications", { method: "PATCH", body: JSON.stringify({ tenantId, id: n.id }) }); reload(); } catch {} }}>خواندم</Button>}
             </div>
           ))}
         </div>
@@ -385,10 +415,12 @@ export function SecurityTab() {
           ) : (
             <div className="space-y-2 rounded-lg border p-3">
               <p className="text-xs text-muted-foreground">کد ۶ رقمی ارسال‌شده به <span dir="ltr">{phoneMasked}</span> را وارد کنید.</p>
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <Input dir="ltr" inputMode="numeric" maxLength={6} value={phoneCode} onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="123456" className="text-left font-mono tracking-widest" />
-                <Button onClick={verifyPhoneChange} disabled={phoneBusy}>تأیید شماره</Button>
-                <Button variant="outline" onClick={() => { setPhoneChallenge(""); setPhoneCode(""); }}>لغو</Button>
+                <div className="flex gap-2">
+                  <Button onClick={verifyPhoneChange} disabled={phoneBusy} className="flex-1 sm:flex-none">تأیید شماره</Button>
+                  <Button variant="outline" onClick={() => { setPhoneChallenge(""); setPhoneCode(""); }} className="flex-1 sm:flex-none">لغو</Button>
+                </div>
               </div>
             </div>
           )}
@@ -432,12 +464,12 @@ export function SecurityTab() {
       <SectionCard title="نشست‌های فعال" description="دستگاه‌ها و مرورگرهای واردشده به حساب" action={<Button size="sm" variant="outline" onClick={revokeOthers}>باطل‌کردن سایر نشست‌ها</Button>}>
         <div className="space-y-2">
           {sessions.map((s) => (
-            <div key={s.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-xs">
+            <div key={s.id} className="flex flex-col gap-2 rounded-lg border p-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <div className="font-medium truncate" dir="ltr">{s.userAgent || "نامشخص"}</div>
-                <div className="text-muted-foreground">{s.ip || "—"} · آخرین فعالیت {timeAgo(s.lastSeenAt)} {s.current && <Badge variant="outline" className="text-[9px] mr-1">نشست فعلی</Badge>}</div>
+                <div className="font-medium break-all" dir="ltr">{s.userAgent || "نامشخص"}</div>
+                <div className="text-muted-foreground leading-5 break-words">{s.ip || "—"} · آخرین فعالیت {timeAgo(s.lastSeenAt)} {s.current && <Badge variant="outline" className="text-[9px] mr-1">نشست فعلی</Badge>}</div>
               </div>
-              {!s.current && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => revoke(s.id)}>ابطال</Button>}
+              {!s.current && <Button size="sm" variant="ghost" className="text-destructive shrink-0 self-start sm:self-center" onClick={() => revoke(s.id)}>ابطال</Button>}
             </div>
           ))}
           {sessions.length === 0 && <p className="text-xs text-muted-foreground">نشستی یافت نشد.</p>}

@@ -227,17 +227,7 @@ export function DashboardView() {
 
       {/* Mobile sidebar */}
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-        <SheetTrigger asChild>
-          <Button
-            variant="outline"
-            size="icon"
-            className="lg:hidden fixed top-3 right-3 z-30 bg-card shadow size-11"
-            aria-label="باز کردن منوی داشبورد"
-          >
-            <Menu className="size-5" />
-          </Button>
-        </SheetTrigger>
-        <SheetContent side="right" className="p-0 w-72 max-w-[85vw]">
+        <SheetContent side="right" className="p-0 pr-10 w-72 max-w-[85vw]">
           <SheetTitle className="sr-only">منو</SheetTitle>
           {SidebarBody}
         </SheetContent>
@@ -247,12 +237,23 @@ export function DashboardView() {
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top bar */}
         <header className="sticky top-0 z-20 bg-card/80 backdrop-blur-md border-b">
-          <div className="flex items-center justify-between gap-3 px-4 lg:px-6 py-3">
-            <div className="lg:pr-10 pr-10">
-              <h1 className="text-base lg:text-lg font-bold leading-tight">{meta.title}</h1>
-              <p className="text-[11px] lg:text-xs text-muted-foreground hidden sm:block">{meta.subtitle}</p>
+          <div className="flex items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3 lg:px-6">
+            <div className="flex items-center gap-2 min-w-0">
+              <Button
+                variant="outline"
+                size="icon"
+                className="lg:hidden size-10 shrink-0"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="باز کردن منوی داشبورد"
+              >
+                <Menu className="size-5" />
+              </Button>
+              <div className="min-w-0">
+                <h1 className="text-sm sm:text-base lg:text-lg font-bold leading-tight truncate">{meta.title}</h1>
+                <p className="text-[11px] lg:text-xs text-muted-foreground hidden sm:block truncate">{meta.subtitle}</p>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <Button
                 variant="ghost"
                 size="sm"
@@ -264,7 +265,7 @@ export function DashboardView() {
               </Button>
               <Sheet open={chatOpen} onOpenChange={setChatOpen}>
                 <SheetTrigger asChild>
-                  <Button size="sm" className="gap-1.5">
+                  <Button size="sm" className="gap-1.5 h-10 sm:h-9 px-2.5 sm:px-3">
                     <MessageSquare className="size-4" />
                     <span className="hidden sm:inline">گفتگو با منشی</span>
                     <span className="sm:hidden">منشی</span>
@@ -285,7 +286,7 @@ export function DashboardView() {
 
         {/* Tab content */}
         <main id="main-content" className="flex-1 overflow-y-auto">
-          <div className="container mx-auto px-4 lg:px-6 py-5 lg:py-6 max-w-7xl">
+          <div className="container mx-auto px-3 py-4 sm:px-4 sm:py-5 lg:px-6 lg:py-6 max-w-7xl">
             <PaymentAlert tenantId={tenant.id} />
             <Banners session={session} />
             <AnimatePresence mode="wait">

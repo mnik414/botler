@@ -1,6 +1,5 @@
 "use client";
 import * as React from "react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -138,7 +137,7 @@ export function LeadsTab({ tenantId }: { tenantId: string }) {
         title="لیست لیدها"
         description={`${toFa(filtered.length)} لید`}
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Button variant="outline" size="sm" onClick={exportCsv} className="gap-1.5">
               <Download className="size-4" /> خروجی CSV
             </Button>
@@ -156,7 +155,7 @@ export function LeadsTab({ tenantId }: { tenantId: string }) {
                     <Label>نام *</Label>
                     <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="نام مشتری" />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label>تلفن *</Label>
                       <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="۰۹۱۲…" dir="ltr" />
@@ -166,7 +165,7 @@ export function LeadsTab({ tenantId }: { tenantId: string }) {
                       <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@example.com" dir="ltr" />
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label>منبع</Label>
                       <Select value={source} onValueChange={setSource}>
@@ -200,13 +199,13 @@ export function LeadsTab({ tenantId }: { tenantId: string }) {
       >
         <div className="space-y-3">
           {/* Filters */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="relative flex-1 min-w-0">
               <Search className="size-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="جستجوی نام، تلفن یا ایمیل…" className="pr-8 h-9 text-sm" />
             </div>
             <Select value={filter} onValueChange={setFilter}>
-              <SelectTrigger className="w-44 h-9 text-sm"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full sm:w-44 h-9 text-sm shrink-0"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">همه وضعیت‌ها</SelectItem>
                 {Object.entries(LEAD_STATUS).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}
@@ -217,7 +216,46 @@ export function LeadsTab({ tenantId }: { tenantId: string }) {
           {filtered.length === 0 ? (
             <EmptyState icon={UserPlus} title="لیدی یافت نشد" description="فیلتر یا جستجوی خود را تغییر دهید." illustration="/illustrations/empty-leads.svg" />
           ) : (
-            <div className="max-h-[60vh] overflow-y-auto scroll-area -mx-2">
+            <>
+            {/* Mobile card list */}
+            <div className="space-y-2 md:hidden">
+              {filtered.map((l) => {
+                const st = LEAD_STATUS[l.status] || LEAD_STATUS.new;
+                return (
+                  <div key={l.id} className="rounded-xl border p-3 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium text-sm break-words">{l.name}</div>
+                        {l.email && <div className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5"><Mail className="size-2.5 shrink-0" /> <span className="break-all">{l.email}</span></div>}
+                      </div>
+                      <Select value={l.status} onValueChange={(v) => updateStatus(l.id, v)}>
+                        <SelectTrigger className="h-8 w-auto min-w-24 max-w-32 shrink-0 text-[11px] gap-1">
+                          <Badge variant="outline" className={`text-[10px] ${st.color}`}>{st.label}</Badge>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(LEAD_STATUS).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-muted-foreground">
+                      <a href={`tel:${l.phone}`} className="text-sm font-medium tabular-nums text-foreground hover:text-primary flex items-center gap-1.5">
+                        <Phone className="size-3 text-muted-foreground" /> <span dir="ltr">{toFa(l.phone)}</span>
+                      </a>
+                      <span>منبع: {SOURCE_LABELS[l.source] || l.source}</span>
+                      <span>نوع: {INTENT_LABELS[l.intent] || l.intent}</span>
+                      {l.value > 0 && <span className="tabular-nums">ارزش: {formatToman(l.value)}</span>}
+                      <span>{formatDate(l.createdAt)}</span>
+                    </div>
+                    {l.conversationId && (
+                      <Button variant="outline" size="sm" className="w-full gap-1.5 h-8 text-xs" onClick={() => setDashboardTab("conversations")}>
+                        <ExternalLink className="size-3.5" /> مشاهده گفتگو
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden md:block max-h-[60vh] overflow-y-auto scroll-area -mx-2">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -272,6 +310,7 @@ export function LeadsTab({ tenantId }: { tenantId: string }) {
                 </TableBody>
               </Table>
             </div>
+            </>
           )}
         </div>
       </SectionCard>

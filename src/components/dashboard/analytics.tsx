@@ -76,7 +76,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
           description="گفتگوها و لیدهای روزانه"
           className="lg:col-span-2"
         >
-          <div dir="ltr" className="h-72 -ml-2">
+          <div dir="ltr" className="h-56 sm:h-72 -ml-2">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart role="img" aria-label="نمودار روند گفتگوها و لیدها" data={data.trends} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                 <defs>
@@ -105,7 +105,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
           {channelData.length === 0 ? (
             <EmptyState icon={PieIcon} title="داده‌ای موجود نیست" />
           ) : (
-            <div dir="ltr" className="h-72">
+            <div dir="ltr" className="h-56 sm:h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart role="img" aria-label="نمودار توزیع کانال‌ها">
                   <Pie
@@ -132,7 +132,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
       {/* Leads by status + Top questions */}
       <div className="grid lg:grid-cols-2 gap-4">
         <SectionCard title="لیدها بر اساس وضعیت" description="گزارش سرنخ‌های فروش">
-          <div dir="ltr" className="h-64 -ml-2">
+          <div dir="ltr" className="h-52 sm:h-64 -ml-2">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart role="img" aria-label="نمودار لیدها بر اساس وضعیت" data={statusData} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" vertical={false} />
@@ -170,7 +170,7 @@ export function AnalyticsTab({ tenantId }: { tenantId: string }) {
                     const p = Math.round((q.count / max) * 100);
                     return (
                       <div key={i} className="flex items-center gap-2">
-                        <span className="text-xs w-20 truncate" dir="rtl">{(q.question || q.word || "")}</span>
+                        <span className="text-xs w-24 sm:w-28 truncate" dir="rtl">{(q.question || q.word || "")}</span>
                         <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
                           <div className="h-full bg-primary" style={{ width: `${p}%` }} />
                         </div>

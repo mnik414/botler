@@ -86,8 +86,8 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
 
       {/* Current plan + Usage */}
       <div className="grid lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-1 bg-gradient-to-br from-primary/10 via-card to-card border-primary/30">
-          <CardContent className="pt-6">
+        <Card className="lg:col-span-1 gap-0 py-0 bg-gradient-to-br from-primary/10 via-card to-card border-primary/30">
+          <CardContent className="p-4 sm:p-6">
             <div className="flex items-center justify-between mb-3">
               <div className="text-xs text-muted-foreground">پلن فعلی</div>
               <Badge variant="secondary" className="text-[10px] gap-1">
@@ -153,9 +153,9 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
             const isCurrent = currentPlanId === p.id;
             const original = p.originalPrice && p.originalPrice > p.priceMonthly ? Math.round((1 - p.priceMonthly / p.originalPrice) * 100) : 0;
             return (
-              <Card key={p.id} className={`relative overflow-hidden ${isCurrent ? "border-primary ring-1 ring-primary" : p.popular ? "border-primary/50" : ""}`}>
+              <Card key={p.id} className={`relative overflow-hidden gap-0 py-0 ${isCurrent ? "border-primary ring-1 ring-primary" : p.popular ? "border-primary/50" : ""}`}>
                 <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-l ${PLAN_TONES[i % PLAN_TONES.length]}`} />
-                <CardContent className="pt-6 space-y-3">
+                <CardContent className="p-4 sm:p-6 space-y-3">
                   {p.popular && <Badge className="absolute top-2 left-3 text-[10px] gap-1"><Star className="size-2.5" /> محبوب</Badge>}
                   <div className="flex items-center gap-2 pt-2">
                     <div className={`grid place-items-center size-9 rounded-lg ${isCurrent ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}><Sparkles className="size-4" /></div>
@@ -170,7 +170,7 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
                       {original > 0 && <Badge className="mr-1.5 text-[9px] bg-rose-500/15 text-rose-800 border-rose-500/30">{toFa(original)}٪ تخفیف</Badge>}
                     </div>
                   </div>
-                  <div className="space-y-1 text-[11px] text-muted-foreground min-h-[74px]">
+                  <div className="space-y-1 text-[11px] text-muted-foreground sm:min-h-[74px]">
                     <div className="flex items-center gap-1.5"><Check className="size-3 text-emerald-500 shrink-0" /> {planLimitKind(p.messageLimit) === "limited" ? `${formatNumber(p.messageLimit)} پیام` : `پیام: ${formatPlanLimit(p.messageLimit)}`}</div>
                     <div className="flex items-center gap-1.5"><Check className="size-3 text-emerald-500 shrink-0" /> {planLimitKind(p.conversationLimit) === "limited" ? `${formatNumber(p.conversationLimit)} گفتگو` : `گفتگو: ${formatPlanLimit(p.conversationLimit)}`}</div>
                     <div className="flex items-center gap-1.5"><Check className="size-3 text-emerald-500 shrink-0" /> {planLimitKind(p.knowledgeItemsLimit) === "limited" ? `${formatPlanLimit(p.knowledgeItemsLimit)} منبع دانش` : `منابع دانش: ${formatPlanLimit(p.knowledgeItemsLimit)}`}</div>
@@ -204,39 +204,64 @@ export function BillingTab({ tenantId }: { tenantId: string }) {
             <p className="text-sm text-muted-foreground">هنوز فاکتوری صادر نشده است. یک پلن انتخاب کنید تا فاکتور و شماره کارت نمایش داده شود.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-xs text-muted-foreground">
-                  <th className="text-right font-medium py-2">شماره فاکتور</th>
-                  <th className="text-right font-medium py-2">پلن</th>
-                  <th className="text-right font-medium py-2">مبلغ</th>
-                  <th className="text-right font-medium py-2 hidden sm:table-cell">تاریخ</th>
-                  <th className="text-right font-medium py-2">وضعیت</th>
-                  <th className="text-right font-medium py-2">عملیات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoices.slice(0, 20).map((inv) => {
-                  const st = INVOICE_STATUS[inv.status] || { label: inv.status, cls: "" };
-                  const needsAction = ["pending_payment", "pending", "rejected"].includes(inv.status);
-                  return (
-                    <tr key={inv.id} className="border-b last:border-0">
-                      <td className="py-2.5 font-medium font-mono text-xs" dir="ltr">{inv.invoiceNumber || inv.id.slice(-8).toUpperCase()}</td>
-                      <td className="py-2.5">{inv.planSnapshot?.name || inv.plan?.name || inv.plan?.code || "—"}</td>
-                      <td className="py-2.5 tabular-nums">{formatCurrencyAmount(inv.amount, currency)}</td>
-                      <td className="py-2.5 text-muted-foreground hidden sm:table-cell">{formatDate(inv.createdAt)}</td>
-                      <td className="py-2.5"><Badge variant="outline" className={`text-[10px] ${st.cls}`}>{st.label}</Badge></td>
-                      <td className="py-2.5">
-                        {needsAction ? <Button size="sm" className="h-7 text-[11px]" asChild><Link href={`/checkout/${inv.id}`}>{inv.status === "rejected" ? "بارگذاری مجدد رسید" : "پرداخت / بارگذاری رسید"}</Link></Button>
-                          : <Button size="sm" variant="ghost" className="h-7 text-[11px]" asChild><Link href={`/checkout/${inv.id}`}>مشاهده</Link></Button>}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            {/* Mobile invoices */}
+            <div className="space-y-2 md:hidden">
+              {invoices.slice(0, 20).map((inv) => {
+                const st = INVOICE_STATUS[inv.status] || { label: inv.status, cls: "" };
+                const needsAction = ["pending_payment", "pending", "rejected"].includes(inv.status);
+                return (
+                  <div key={inv.id} className="rounded-xl border p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-medium font-mono text-xs" dir="ltr">{inv.invoiceNumber || inv.id.slice(-8).toUpperCase()}</span>
+                      <Badge variant="outline" className={`text-[10px] ${st.cls}`}>{st.label}</Badge>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span>{inv.planSnapshot?.name || inv.plan?.name || inv.plan?.code || "—"}</span>
+                      <span className="font-medium tabular-nums">{formatCurrencyAmount(inv.amount, currency)}</span>
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">{formatDate(inv.createdAt)}</div>
+                    <Button size="sm" variant={needsAction ? "default" : "outline"} className="w-full h-8 text-xs" asChild>
+                      <Link href={`/checkout/${inv.id}`}>{needsAction ? (inv.status === "rejected" ? "بارگذاری مجدد رسید" : "پرداخت / بارگذاری رسید") : "مشاهده فاکتور"}</Link>
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-xs text-muted-foreground">
+                    <th className="text-right font-medium py-2">شماره فاکتور</th>
+                    <th className="text-right font-medium py-2">پلن</th>
+                    <th className="text-right font-medium py-2">مبلغ</th>
+                    <th className="text-right font-medium py-2 hidden lg:table-cell">تاریخ</th>
+                    <th className="text-right font-medium py-2">وضعیت</th>
+                    <th className="text-right font-medium py-2">عملیات</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invoices.slice(0, 20).map((inv) => {
+                    const st = INVOICE_STATUS[inv.status] || { label: inv.status, cls: "" };
+                    const needsAction = ["pending_payment", "pending", "rejected"].includes(inv.status);
+                    return (
+                      <tr key={inv.id} className="border-b last:border-0">
+                        <td className="py-2.5 font-medium font-mono text-xs" dir="ltr">{inv.invoiceNumber || inv.id.slice(-8).toUpperCase()}</td>
+                        <td className="py-2.5">{inv.planSnapshot?.name || inv.plan?.name || inv.plan?.code || "—"}</td>
+                        <td className="py-2.5 tabular-nums">{formatCurrencyAmount(inv.amount, currency)}</td>
+                        <td className="py-2.5 text-muted-foreground hidden lg:table-cell">{formatDate(inv.createdAt)}</td>
+                        <td className="py-2.5"><Badge variant="outline" className={`text-[10px] ${st.cls}`}>{st.label}</Badge></td>
+                        <td className="py-2.5">
+                          {needsAction ? <Button size="sm" className="h-7 text-[11px]" asChild><Link href={`/checkout/${inv.id}`}>{inv.status === "rejected" ? "بارگذاری مجدد رسید" : "پرداخت / بارگذاری رسید"}</Link></Button>
+                            : <Button size="sm" variant="ghost" className="h-7 text-[11px]" asChild><Link href={`/checkout/${inv.id}`}>مشاهده</Link></Button>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </SectionCard>
     </div>

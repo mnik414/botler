@@ -74,15 +74,15 @@ export function StatCard({
     sky: "bg-sky-500/10 text-sky-800",
   };
   return (
-    <Card className="gap-0 p-4 py-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-xs text-muted-foreground mb-1.5">{label}</div>
-          <div className="text-xl font-bold tracking-tight truncate">{value}</div>
-          {hint && <div className="text-[11px] text-muted-foreground mt-1">{hint}</div>}
+    <Card className="gap-0 p-3 py-3 sm:p-4">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] sm:text-xs text-muted-foreground mb-1 leading-5 sm:leading-normal">{label}</div>
+          <div className="text-base sm:text-xl font-bold tracking-tight break-words leading-tight">{value}</div>
+          {hint && <div className="text-[10px] sm:text-[11px] text-muted-foreground mt-1 break-words">{hint}</div>}
         </div>
         {icon && (
-          <div className={`grid place-items-center size-9 rounded-lg shrink-0 ${accentMap[accent]}`}>
+          <div className={`grid place-items-center size-8 sm:size-9 rounded-lg shrink-0 ${accentMap[accent]}`}>
             {icon}
           </div>
         )}
@@ -137,14 +137,14 @@ export function SectionCard({
 }) {
   return (
     <Card className={`p-0 gap-0 ${className || ""}`}>
-      <div className="flex items-start justify-between gap-3 px-5 py-4 border-b">
-        <div className="min-w-0">
+      <div className="flex flex-col gap-3 px-4 py-3 border-b sm:flex-row sm:items-start sm:justify-between sm:px-5 sm:py-4">
+        <div className="min-w-0 flex-1">
           <h3 className="font-semibold text-sm">{title}</h3>
-          {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
+          {description && <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 leading-5 sm:leading-normal">{description}</p>}
         </div>
-        {action && <div className="shrink-0">{action}</div>}
+        {action && <div className="shrink-0 flex flex-wrap items-center gap-2">{action}</div>}
       </div>
-      <div className="p-5">{children}</div>
+      <div className="p-4 sm:p-5">{children}</div>
     </Card>
   );
 }

@@ -268,7 +268,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
                 <strong>اسنیپت واحد:</strong> این کد در همه بخش‌ها یکسان است، در حالت async هم بدون خطا کار می‌کند، لودر با Shadow DOM از استایل سایت شما ایزوله است و iframe فقط پس از کلیک باز می‌شود (سبک و سریع).
               </div>
             </div>
-            <pre tabIndex={0} aria-label="کد امبد ویجت" dir="ltr" className="bg-muted/40 border rounded-lg p-3 text-[11px] leading-5 overflow-x-auto max-h-64 font-mono">
+            <pre tabIndex={0} aria-label="کد امبد ویجت" dir="ltr" className="bg-muted/40 border rounded-lg p-3 text-[11px] leading-5 overflow-y-auto max-h-64 font-mono whitespace-pre-wrap break-all">
 {embedCode}
             </pre>
             <div className="flex flex-wrap gap-2">
@@ -791,7 +791,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
               type="button"
               variant="outline"
               size="sm"
-              className="gap-1.5"
+              className="gap-1.5 w-full sm:w-auto"
               disabled={routeRules.length >= WIDGET_ROUTE_RULES_MAX}
               onClick={() => setRouteRules((prev) => [
                 ...prev,
@@ -952,8 +952,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
               <Label htmlFor="widget-voice-lang">زبان تشخیص گفتار (اختیاری؛ BCP-47 مثل fa-IR یا en-US)</Label>
               <Input id="widget-voice-lang" dir="ltr" value={assistantVoiceLang} onChange={(e) => setAssistantVoiceLang(e.target.value)} placeholder={tenant.language === "fa" ? "fa-IR" : tenant.language} maxLength={16} />
             </div>
-            <div className="flex items-center gap-2">
-              <Button onClick={save} disabled={saving} className="gap-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button onClick={save} disabled={saving} className="gap-1.5 w-full sm:w-auto">
                 {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} ذخیره تنظیمات ویجت
               </Button>
               {accent !== (tenant.accentColor || "") && <span className="text-xs text-amber-700">تغییرات ذخیره نشده</span>}
@@ -961,8 +961,8 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
           </div>
         </SectionCard>
 
-        <Card>
-          <CardContent className="pt-6">
+        <Card className="gap-0 py-0">
+          <CardContent className="p-4 sm:p-6">
             <div className="text-sm font-semibold mb-3 flex items-center gap-1.5"><Smartphone className="size-4 text-primary" /> پیش‌نمایش زنده</div>
             <div className="mx-auto w-full max-w-[280px]">
               <div className="rounded-[2rem] border-4 border-foreground/80 p-2 bg-foreground/80 shadow-2xl">

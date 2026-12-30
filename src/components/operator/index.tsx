@@ -3,7 +3,7 @@ import * as React from "react";
 import { useApp } from "@/store/app-store";
 import { api, type Conversation } from "@/lib/api-client";
 import type { ChatMessage, RagSource } from "@/lib/types";
-import { toFa, timeAgo, formatDate, formatNumber, CONVO_STATUS } from "@/lib/format";
+import { toFa, timeAgo, formatDate, CONVO_STATUS } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -254,7 +254,7 @@ export function OperatorView() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-muted/30">
+    <div className="h-[100dvh] overflow-hidden flex flex-col bg-muted/30">
       {/* Top bar */}
       <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b">
         <div className="flex items-center justify-between gap-3 px-4 py-3">
@@ -333,7 +333,7 @@ export function OperatorView() {
       {/* Main: queue + conversation */}
       <div className="flex-1 flex min-h-0">
         {/* Conversation queue (left) */}
-        <aside className={`w-full md:w-80 lg:w-96 border-l bg-background flex-col shrink-0 ${selectedId ? "hidden md:flex" : "flex"}`}>
+        <aside className={`w-full min-h-0 md:w-80 lg:w-96 border-l bg-background flex-col shrink-0 ${selectedId ? "hidden md:flex" : "flex"}`}>
           <div className="p-3 border-b space-y-2">
             <div className="relative">
               <Search className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
@@ -354,7 +354,7 @@ export function OperatorView() {
             </Select>
           </div>
 
-          <div className="flex-1 overflow-y-auto scroll-area max-h-[60vh] md:max-h-none">
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-area">
             {loadingList ? (
               <div className="p-3 space-y-2">
                 {Array.from({ length: 6 }).map((_, i) => (
@@ -435,7 +435,7 @@ export function OperatorView() {
         </aside>
 
         {/* Active conversation (right) */}
-        <main id="main-content" className={`flex-1 flex flex-col min-w-0 ${selectedId ? "flex" : "hidden md:flex"}`}>
+        <main id="main-content" className={`flex-1 flex flex-col min-w-0 min-h-0 ${selectedId ? "flex" : "hidden md:flex"}`}>
           {!selected ? (
             <div className="flex-1 grid place-items-center p-6">
               <div className="flex flex-col items-center gap-3 text-center max-w-sm">
@@ -451,14 +451,15 @@ export function OperatorView() {
           ) : (
             <>
               {/* Conversation header */}
-              <div className="border-b bg-background px-4 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
+              <div className="border-b bg-background px-3 py-2.5 sm:px-4 sm:py-3">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-2 min-w-0">
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="md:hidden -mr-1"
+                      className="md:hidden -mr-1 size-9 shrink-0"
                       onClick={() => setSelectedId(null)}
+                      aria-label="بازگشت به فهرست گفتگوها"
                     >
                       <ChevronRight className="size-5" />
                     </Button>
@@ -467,17 +468,17 @@ export function OperatorView() {
                         {selected.endUserName?.[0] || "?"}
                       </AvatarFallback>
                     </Avatar>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="font-semibold text-sm truncate">{selected.endUserName || "مهمان"}</div>
-                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground flex-wrap">
                         <ChannelIcon channel={selected.channel} />
-                        <span className="font-mono">{selected.endUserPhone || selected.channel}</span>
+                        <span className="font-mono break-all">{selected.endUserPhone || selected.channel}</span>
                         <span>•</span>
                         <span>{timeAgo(selected.updatedAt)}</span>
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <Badge variant="outline" className={`text-[10px] ${CONVO_STATUS[selected.status]?.color}`}>
                       {CONVO_STATUS[selected.status]?.label}
                     </Badge>
@@ -488,8 +489,8 @@ export function OperatorView() {
                     )}
                     {selected.status === "handoff" && (
                       <>
-                        <Button size="sm" variant="outline" className="h-7 text-xs" disabled={resolving} onClick={() => resolveConversation("ai")}>بازگشت به منشی</Button>
-                        <Button size="sm" className="h-7 text-xs gap-1" disabled={resolving} onClick={() => resolveConversation("closed")}><CheckCircle2 className="size-3" /> حل شد</Button>
+                        <Button size="sm" variant="outline" className="h-8 text-xs flex-1 sm:flex-none" disabled={resolving} onClick={() => resolveConversation("ai")}>بازگشت به منشی</Button>
+                        <Button size="sm" className="h-8 text-xs gap-1 flex-1 sm:flex-none" disabled={resolving} onClick={() => resolveConversation("closed")}><CheckCircle2 className="size-3" /> حل شد</Button>
                       </>
                     )}
                   </div>
@@ -513,7 +514,7 @@ export function OperatorView() {
               </div>
 
               {/* Messages */}
-              <div ref={msgScrollRef} onScroll={onMsgScroll} className="flex-1 overflow-y-auto scroll-area p-4 space-y-3 bg-muted/20">
+              <div ref={msgScrollRef} onScroll={onMsgScroll} className="flex-1 min-h-0 overflow-y-auto scroll-area p-3 sm:p-4 space-y-3 bg-muted/20">
                 {loadingMsg ? (
                   <div className="space-y-3">
                     {Array.from({ length: 4 }).map((_, i) => (
@@ -532,7 +533,7 @@ export function OperatorView() {
               </div>
 
               {/* Reply box */}
-              <div className="border-t bg-background p-3">
+              <div className="border-t bg-background p-2.5 sm:p-3 shrink-0">
                 {answered[selected.id] ? (
                   <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
                     <div className="flex items-center gap-2 text-sm text-emerald-700">
@@ -550,7 +551,7 @@ export function OperatorView() {
                     value={reply}
                     onChange={(e) => setReply(e.target.value)}
                     placeholder="پاسخ خود را بنویسید…"
-                    className="min-h-12 max-h-32 resize-none"
+                    className="min-h-12 max-h-32 resize-none min-w-0 flex-1"
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                         e.preventDefault();
@@ -567,9 +568,9 @@ export function OperatorView() {
                     <Send className="size-4" />
                   </Button>
                 </div>
-                <div className="flex items-center justify-between mt-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap mt-2">
                   <div className="flex items-center gap-1.5">
-                    <Button size="sm" variant="outline" onClick={markAnswered} className="gap-1.5 h-7 text-xs">
+                    <Button size="sm" variant="outline" onClick={markAnswered} className="gap-1.5 h-8 text-xs">
                       <Check className="size-3.5" />
                       {answered[selected.id] ? "برداشتن علامت" : "پاسخ‌داده‌شده"}
                     </Button>
@@ -663,8 +664,8 @@ function MessageBubble({ msg }: { msg: ConvMessage }) {
             {isUser ? <User className="size-3.5" /> : isAssistant ? <Bot className="size-3.5" /> : <Headphones className="size-3.5" />}
           </AvatarFallback>
         </Avatar>
-        <div className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
-          <div className={`rounded-2xl px-3.5 py-2 text-sm leading-6 ${
+        <div className={`flex flex-col min-w-0 ${isUser ? "items-end" : "items-start"}`}>
+          <div className={`rounded-2xl px-3 sm:px-3.5 py-2 text-[13px] sm:text-sm leading-6 whitespace-pre-wrap break-words ${
             isUser ? "bg-sky-500/15 text-foreground rounded-tl-sm" :
             isAssistant ? "bg-primary text-primary-foreground rounded-tr-sm" :
             "bg-amber-500/15 text-foreground border border-amber-500/30 rounded-tr-sm"

@@ -48,7 +48,7 @@ export function OverviewTab({ tenantId }: { tenantId: string }) {
       <div className="space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i}><CardContent className="pt-6"><Skeleton className="h-20 w-full" /></CardContent></Card>
+            <Card key={i} className="gap-0 py-0"><CardContent className="p-4 sm:p-6"><Skeleton className="h-16 sm:h-20 w-full" /></CardContent></Card>
           ))}
         </div>
         <LoadingBlock lines={4} />
@@ -79,7 +79,7 @@ export function OverviewTab({ tenantId }: { tenantId: string }) {
           {usageWarnings.map((m) => {
             const p = pct(m.used, m.limit);
             return (
-              <div key={m.label} className={`flex items-center gap-2 rounded-lg border p-2.5 text-xs ${p >= 100 ? "border-rose-500/30 bg-rose-500/10 text-rose-800" : "border-amber-500/30 bg-amber-500/10 text-amber-800"}`}>
+              <div key={m.label} className={`flex flex-wrap items-center gap-2 rounded-lg border p-2.5 text-xs ${p >= 100 ? "border-rose-500/30 bg-rose-500/10 text-rose-800" : "border-amber-500/30 bg-amber-500/10 text-amber-800"}`}>
                 <Activity className="size-4 shrink-0" /> {p >= 100 ? `سقف ${m.label} به پایان رسیده است؛ برای ادامه سرویس، پلن را ارتقا دهید یا منتظر تمدید دوره بمانید.` : `مصرف ${m.label} به ${toFa(p)}٪ سقف پلن رسیده است.`}
                 <Button size="sm" variant="outline" className="h-6 text-[10px] mr-auto" onClick={() => setDashboardTab("billing")}>مشاهده پلن‌ها</Button>
               </div>
@@ -246,8 +246,8 @@ export function OverviewTab({ tenantId }: { tenantId: string }) {
                         {l.phone} · {l.intent} · {timeAgo(l.createdAt)}
                       </div>
                     </div>
-                    {l.value > 0 && <span className="text-[11px] tabular-nums text-muted-foreground">{formatToman(l.value)}</span>}
-                    <Badge variant="outline" className={`text-[10px] ${st.color}`}>{st.label}</Badge>
+                    {l.value > 0 && <span className="text-[11px] tabular-nums text-muted-foreground shrink-0">{formatToman(l.value)}</span>}
+                    <Badge variant="outline" className={`text-[10px] shrink-0 ${st.color}`}>{st.label}</Badge>
                   </button>
                 );
               })}
