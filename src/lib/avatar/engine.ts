@@ -7,6 +7,7 @@ import {
   AVATAR_CHARACTERS,
   AVATAR_MOOD_IDS,
   normalizeAvatarCharacterId,
+  normalizeHexColor,
   AVATAR_SIZE_PX,
   defaultInteractions,
   getCharacterDef,
@@ -436,12 +437,15 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
 
   const character = normalizeAvatarCharacterId(options.character) as AvatarCharacterId;
   const charDef = getCharacterDef(character);
-  const palette = charDef.palettes.length
-    ? (typeof options.palette === "string" && (options.palette === "custom" || charDef.palettes.some((p) => p.id === options.palette))
-        ? options.palette
-        : charDef.palettes[0].id)
-    : "default";
-  const customColor = options.customColor;
+  const requestedCustom = normalizeHexColor(options.customColor);
+  const palette = charDef.kind === "job"
+    ? (options.palette === "custom" && requestedCustom ? "custom" : "default")
+    : charDef.palettes.length
+      ? (typeof options.palette === "string" && (options.palette === "custom" || charDef.palettes.some((p) => p.id === options.palette))
+          ? options.palette
+          : charDef.palettes[0].id)
+      : "default";
+  const customColor = charDef.kind === "job" ? (palette === "custom" ? requestedCustom : "") : options.customColor;
   const mascotName = String(options.name || "").trim().slice(0, 60);
   const size = Math.max(48, Math.round(options.size || AVATAR_SIZE_PX.md));
   const initialCorner: AvatarCorner = isValidCorner(options.corner)

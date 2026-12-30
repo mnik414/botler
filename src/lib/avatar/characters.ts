@@ -6,6 +6,7 @@ import {
   getAvatarColors,
   getCharacterDef,
   normalizeAvatarCharacterId,
+  normalizeHexColor,
   type AvatarCharacterId,
 } from "./config";
 import { buildJobMascotSvg } from "./mascots";
@@ -187,7 +188,10 @@ function sproutMarkup(p: string): string {
 export function buildCharacterSvg(character: AvatarCharacterId, palette: string, customColor: string | undefined, prefix: string): string {
   const id = normalizeAvatarCharacterId(character);
   const def = getCharacterDef(id);
-  if (def.kind === "job") return buildJobMascotSvg(id, prefix);
+  if (def.kind === "job") {
+    const custom = palette === "custom" ? normalizeHexColor(customColor) : "";
+    return buildJobMascotSvg(id, prefix, custom ? { customColor: custom } : undefined);
+  }
   const colors = getAvatarColors(id, palette, customColor);
   const c = buildPalette(colors.body, colors.accent);
   const svgPrefix = prefix || "bav";

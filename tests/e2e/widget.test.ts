@@ -646,3 +646,50 @@ test("e2e 11: pasted widget adds a blurred click-blocking scrim behind the open 
   await waitUntil(async () => await cdp.evaluate(`(() => { const sr = document.getElementById('ai-receptionist-host').shadowRoot; return !sr.querySelector('.panel').classList.contains('open') && !sr.querySelector('.scrim').classList.contains('open'); })()`), 5000);
   await cdp.send("Emulation.clearDeviceMetricsOverride");
 });
+
+test("e2e 14: saved accent wins over a stale green snippet and first open uses the chat skeleton", async () => {
+  const tenant = await env.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+  const originalSettings = tenant.widgetSettingsJson || "{}";
+  const nextSettings = JSON.parse(originalSettings);
+  nextSettings.accentColor = "#8b5cf6";
+  await env.prisma.tenant.update({
+    where: { id: tenantId },
+    data: { accentColor: "#8b5cf6", widgetSettingsJson: JSON.stringify(nextSettings) },
+  });
+  try {
+    // async.html still embeds the old green #10b981 snippet on purpose.
+    await openHost("async.html");
+    await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+    const accent = await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').style.getPropertyValue('--b-accent')");
+    assert.equal(accent, "#8b5cf6", "loader must mount with the saved accent, never the stale snippet green");
+
+    await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+    const skeleton = await cdp.evaluate(`(() => {
+      const sr = document.getElementById('ai-receptionist-host').shadowRoot;
+      const sk = sr.querySelector('.panel-skeleton');
+      const panel = sr.querySelector('.panel');
+      return { exists: !!sk, accent: sk ? sk.style.getPropertyValue('--sk-accent') : '', open: !!panel?.classList.contains('open') };
+    })()`);
+    assert.equal(skeleton.exists, true, "opening the chat must immediately show the panel skeleton");
+    assert.equal(skeleton.open, true);
+    assert.equal(skeleton.accent, "#8b5cf6");
+
+    const { contextId } = await childFrameContextId(cdp, "embed=1");
+    await waitUntil(async () => await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.panel')?.classList.contains('sk-ready')"), 15000);
+    const iframeText = await cdp.evaluate("document.body.innerText", contextId);
+    assert.ok(iframeText.includes("کافه آزمون"), "chat content must render after the skeleton");
+    assert.ok(!iframeText.includes("آماده‌سازی پلتفرم"), "embed mode must never show the platform loading splash");
+    await waitUntil(async () => await cdp.evaluate("getComputedStyle(document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.panel iframe')).opacity === '1'"), 5000, 50);
+    const ready = await cdp.evaluate(`(() => {
+      const sr = document.getElementById('ai-receptionist-host').shadowRoot;
+      return { ready: sr.querySelector('.panel')?.classList.contains('sk-ready'), opacity: getComputedStyle(sr.querySelector('.panel iframe')).opacity };
+    })()`);
+    assert.equal(ready.ready, true);
+    assert.equal(ready.opacity, "1");
+  } finally {
+    await env.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { accentColor: "#10b981", widgetSettingsJson: originalSettings },
+    });
+  }
+});

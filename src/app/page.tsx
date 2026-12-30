@@ -59,7 +59,14 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     if (session) redirect(homePathForRole(session.role));
   }
   const needsSpa = !!(view || first(sp.embed) || first(sp.ref) || first(sp.tenant) || first(sp.business) || sp.invoice);
-  if (needsSpa) return <HomeApp />;
+  if (needsSpa) {
+    const embedTenantId = first(sp.embed) === "1" ? first(sp.tenantId) : undefined;
+    const rawEmbedAccent = first(sp.accent) || "";
+    const initialEmbed = embedTenantId
+      ? { tenantId: embedTenantId, accentColor: /^#[0-9a-fA-F]{3,8}$/.test(rawEmbedAccent) ? rawEmbedAccent : "" }
+      : null;
+    return <HomeApp initialEmbed={initialEmbed} />;
+  }
 
   let plans: PlanSnapshot[] = [];
   let currency = "toman";

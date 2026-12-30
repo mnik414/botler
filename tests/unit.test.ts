@@ -551,15 +551,16 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
   const loader = fs.readFileSync("public/widget.js", "utf8");
   const hashed = fs.readFileSync(`public/${WIDGET_FILE}`, "utf8");
   assert.equal(crypto.createHash("sha256").update(hashed).digest("hex").slice(0, 10), WIDGET_CONTENT_HASH, "hashed loader must be the minified build of public/widget.js");
-  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "launcherSize", "--b-scale", "smartPlacementEnabled", "b-place-wait", "corner-top", "routeRules", "applyActiveRouteRule", "setMargins", "showShadow", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch"]) {
+  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "launcherSize", "--b-scale", "smartPlacementEnabled", "b-place-wait", "corner-top", "routeRules", "applyActiveRouteRule", "setMargins", "showShadow", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch", "appearanceReady", "panel-skeleton", "configTimer"]) {
     assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
   }
   assert.ok(!/\bpoint\s*:/.test(loader), "smart placement must only allow the four corners");
   assert.ok(!/new Function|eval\s*\(/.test(loader), "loader must not use eval/new Function (host CSP safe)");
   const snippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t" });
   assert.ok(snippet.includes(WIDGET_FILE));
-  const mascotSnippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t", launcherStyle: "mascot" });
+  const mascotSnippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t", launcherStyle: "mascot", accentColor: "#8b5cf6" });
   assert.ok(mascotSnippet.includes("\"launcherStyle\":\"mascot\""));
+  assert.ok(mascotSnippet.includes("\"accentColor\":\"#8b5cf6\""));
   const smartSnippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t", smartPlacementEnabled: true, smartPlacementMode: "hide" });
   assert.ok(smartSnippet.includes("\"smartPlacementEnabled\":true"));
   assert.ok(smartSnippet.includes("\"smartPlacementMode\":\"hide\""));
@@ -634,7 +635,7 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(parsed.smartPlacementMode, "hide");
   assert.equal(parsed.avatar.character, "choux");
   assert.equal(parsed.avatar.name, "آرزو");
-  assert.equal(parsed.avatar.palette, "default");
+  assert.equal(parsed.avatar.palette, "custom", "job mascots keep their custom color palette");
   assert.equal(parsed.avatar.customColor, "#abcdef");
   assert.equal(parsed.avatar.preset, "freedom");
   assert.equal(parsed.avatar.size, "lg");
@@ -697,6 +698,15 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(getAvatarColors("pip", "custom", "not-a-color").body, "#b7a4ff");
   assert.equal(getAvatarColors("pip", "sky").body, "#7fc8f8");
   assert.equal(normalizeAvatarSettings({ palette: "aqua", character: "mochi" }).palette, "cream", "unknown palette falls back to the character default");
+  const jobBaseColor = getAvatarColors("choux", "default").body;
+  assert.match(jobBaseColor, /^#[0-9a-f]{6}$/);
+  assert.equal(getAvatarColors("choux", "default", "#123456").body, jobBaseColor, "default job palette ignores a stale custom color");
+  assert.equal(getAvatarColors("choux", "custom", "#123456").body, "#123456");
+  const customJob = normalizeAvatarSettings({ character: "choux", palette: "custom", customColor: "#123456" });
+  assert.equal(customJob.palette, "custom");
+  assert.equal(customJob.customColor, "#123456");
+  assert.equal(mergeWidgetSettings(JSON.stringify({ avatar: customJob }), { avatar: { name: "آرزو" } }).avatar.palette, "custom", "custom job color survives unrelated avatar updates");
+  assert.equal(normalizeAvatarSettings({ character: "choux", palette: "custom", customColor: "bad" }).palette, "default", "invalid custom color falls back to the built-in job color");
 
   // Mascot naming helpers + custom name awareness.
   assert.equal(defaultMascotName("pip"), "Pip");
@@ -942,6 +952,9 @@ test("avatar runtime asset, the 4 funny rigs and all 100 dynamic job mascots are
     assert.ok(svg.startsWith("<svg") && svg.includes('data-rig="job"') && svg.includes('class="mascot bav-svg"'), `${m.id} must render the dynamic job-mascot rig`);
     assert.ok(svg.includes('aria-label="' + m.name + ', ' + m.job + '"'));
     assert.ok(svg.includes(`t-${m.id}${m.index}`), `${m.id} must use a unique gradient/clip prefix`);
+    assert.ok(svg.includes("#336699"), `${m.id} must honor a custom body color`);
+    const defaultSvg = buildCharacterSvg(m.id, "default", "#336699", `d-${m.id}`);
+    assert.ok(!defaultSvg.includes("#336699"), `${m.id} default palette must keep its original fixed hue`);
     assert.ok(svg.includes('class="bav-face"') && svg.includes('class="bav-eL"') && svg.includes('class="bav-mLine"'));
     assert.ok(svg.includes('class="bav-handL"') || svg.includes('class="bav-hands-both"'), `${m.id} must expose hand rig groups`);
     assert.ok(svg.includes('class="bav-earL"') || svg.includes('bav-ears-static'), `${m.id} must expose ear rig groups`);

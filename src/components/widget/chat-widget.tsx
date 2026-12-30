@@ -296,6 +296,67 @@ async function fetchWidgetSession(
   };
 }
 
+function WidgetChatSkeleton({ accent }: { accent?: string }) {
+  const knownAccent = !!accent && /^#[0-9a-fA-F]{3,8}$/.test(accent);
+  const headerStyle = knownAccent
+    ? { background: `linear-gradient(135deg, ${accessibleAccent(accent!)}, ${accent})` }
+    : undefined;
+  const pulse = "animate-pulse motion-reduce:animate-none";
+  return (
+    <div
+      dir="rtl"
+      data-botler-widget="1"
+      data-widget-skeleton="1"
+      aria-busy="true"
+      aria-label="در حال بارگذاری گفتگو"
+      className="relative flex flex-col h-full min-h-0 bg-card rounded-2xl overflow-hidden shadow-2xl border"
+    >
+      <div className={`px-4 py-3 flex items-center justify-between gap-3 shrink-0 ${knownAccent ? "text-white" : "bg-muted/70"}`} style={headerStyle}>
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <span className={`size-10 shrink-0 rounded-full ${knownAccent ? "bg-white/25" : "bg-muted"} ${pulse}`} />
+          <span className="flex-1 min-w-0 space-y-2">
+            <span className={`block h-3 w-1/2 rounded-full ${knownAccent ? "bg-white/45" : "bg-muted-foreground/20"} ${pulse}`} />
+            <span className={`block h-2 w-1/3 rounded-full ${knownAccent ? "bg-white/30" : "bg-muted-foreground/15"} ${pulse}`} />
+          </span>
+        </div>
+        <span className="flex items-center gap-2 shrink-0">
+          <span className={`size-6 rounded-full ${knownAccent ? "bg-white/20" : "bg-muted"} ${pulse}`} />
+          <span className={`size-6 rounded-full ${knownAccent ? "bg-white/20" : "bg-muted"} ${pulse}`} />
+        </span>
+      </div>
+      <div className="flex-1 min-h-0 overflow-hidden bg-muted/30 px-3 py-4 space-y-3">
+        <div className="flex justify-end">
+          <span className={`block h-14 w-[74%] rounded-2xl rounded-tl-sm bg-muted ${pulse}`} />
+        </div>
+        <div className="flex justify-start">
+          <span className={`block h-10 w-[56%] rounded-2xl rounded-tr-sm bg-muted/80 ${pulse}`} style={{ animationDelay: "120ms" }} />
+        </div>
+        <div className="flex justify-end">
+          <span className={`block h-12 w-[62%] rounded-2xl rounded-tl-sm bg-muted ${pulse}`} style={{ animationDelay: "240ms" }} />
+        </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <span className={`block h-7 w-20 rounded-full border bg-background ${pulse}`} />
+          <span className={`block h-7 w-16 rounded-full border bg-background ${pulse}`} style={{ animationDelay: "120ms" }} />
+          <span className={`block h-7 w-[4.5rem] rounded-full border bg-background ${pulse}`} style={{ animationDelay: "240ms" }} />
+        </div>
+      </div>
+      <div className="border-t p-2.5 bg-card shrink-0" style={{ paddingBottom: "calc(10px + env(safe-area-inset-bottom, 0px))" }}>
+        <div className="flex items-center gap-1.5">
+          <span className={`size-8 shrink-0 rounded-lg bg-muted ${pulse}`} />
+          <span className={`size-8 shrink-0 rounded-lg bg-muted ${pulse}`} />
+          <span className={`h-10 flex-1 rounded-md bg-muted ${pulse}`} />
+          <span className={`size-9 shrink-0 rounded-md ${pulse}`} style={{ background: knownAccent ? accent : "var(--muted)" }} />
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-2 px-1">
+          <span className={`block h-2 w-24 rounded-full bg-muted ${pulse}`} />
+          <span className={`block h-2 w-16 rounded-full bg-muted ${pulse}`} />
+        </div>
+      </div>
+      <span className="sr-only">در حال بارگذاری گفتگو…</span>
+    </div>
+  );
+}
+
 export function FloatingWidget({ tenantId, initialOpen = false, variant = "floating", accentColor, disablePageContext = false }: FloatingWidgetProps) {
   const [open, setOpen] = useState(initialOpen);
   const [messages, setMessages] = useState<WidgetMsg[]>([]);
@@ -483,11 +544,12 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     };
   }, [inIframe]);
 
-  // Announce readiness (after the session/policy is loaded) and send the effective policy to the host loader.
+  // Announce readiness once the initial boot has settled (success or error),
+  // so the host loader can swap its skeleton for either the chat or the error.
   useEffect(() => {
-    if (!inIframe || !session) return;
+    if (!inIframe || (!session && !sessionError)) return;
     try { window.parent.postMessage({ type: "assistant:widget-ready" }, "*"); } catch {}
-  }, [inIframe, session]);
+  }, [inIframe, session, sessionError]);
 
   useEffect(() => {
     if (!inIframe) return;
@@ -2075,8 +2137,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     setOpen(true);
   };
 
-  const rawAccent = accentColor || session?.widgetSettings?.accentColor || session?.tenant?.accentColor || "#10b981";
+  const accentSource = accentColor || session?.widgetSettings?.accentColor || session?.tenant?.accentColor || "";
+  const rawAccent = accentSource || "#10b981";
   const accent = /^#[0-9a-fA-F]{3,8}$/.test(rawAccent) ? rawAccent : "#10b981";
+  const skeletonAccent = /^#[0-9a-fA-F]{3,8}$/.test(accentSource) ? accentSource : undefined;
   const agentName = session?.agent?.name || "منشی هوشمند";
   const greeting = session?.agent?.greetingMessage || "سلام! چطور می‌توانم کمکتان کنم؟";
   const solidAccent = accessibleAccent(accent);
@@ -2330,7 +2394,9 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     };
   }, [scrimActive]);
 
-  const panel = (
+  const panel = !session && !sessionError ? (
+    <WidgetChatSkeleton accent={skeletonAccent} />
+  ) : (
     <div dir="rtl" data-botler-widget="1" className="relative flex flex-col h-full bg-card rounded-2xl overflow-hidden shadow-2xl border" style={{ ["--w-accent" as any]: accent }}>
       {/* Header */}
       <div className="px-4 py-3 flex items-center justify-between text-white shrink-0" style={{ background: `linear-gradient(135deg, ${solidAccent}, ${accent})` }}>
@@ -2510,10 +2576,17 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           </>
         )}
         {conversationLoading && (
-          <div className="flex justify-end">
-            <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl rounded-tl-sm text-xs text-white" style={{ background: solidAccent }}>
-              <Loader2 className="size-3.5 animate-spin" /> در حال بارگذاری گفتگو…
+          <div className="space-y-3" role="status" aria-label="در حال بارگذاری گفتگو">
+            <div className="flex justify-end">
+              <span className="block h-16 w-[78%] rounded-2xl rounded-tl-sm bg-muted animate-pulse motion-reduce:animate-none" />
             </div>
+            <div className="flex justify-start">
+              <span className="block h-11 w-[58%] rounded-2xl rounded-tr-sm bg-muted/80 animate-pulse motion-reduce:animate-none" style={{ animationDelay: "120ms" }} />
+            </div>
+            <div className="flex justify-end">
+              <span className="block h-14 w-[66%] rounded-2xl rounded-tl-sm bg-muted animate-pulse motion-reduce:animate-none" style={{ animationDelay: "240ms" }} />
+            </div>
+            <span className="sr-only">در حال بارگذاری گفتگو…</span>
           </div>
         )}
         {messages.map((m, idx) => (

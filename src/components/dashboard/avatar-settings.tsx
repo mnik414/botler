@@ -20,6 +20,7 @@ import {
   avatarPresetSettings,
   getAvatarColors,
   getCharacterDef,
+  normalizeHexColor,
   normalizeLauncherSize,
   sanitizeAvatarName,
   type AvatarActionId,
@@ -173,10 +174,16 @@ export function AvatarSettingsPanel({ avatar, onChange, launcherSize = 100 }: { 
     // Keep an explicitly chosen custom name; otherwise follow the new mascot's
     // own built-in name so the AI and widget immediately know who it is.
     const nextName = !currentName || currentName === oldDef.name ? def.name : avatar.name;
-    const palette = def.palettes.length
-      ? (avatar.palette === "custom" || def.palettes.some((p) => p.id === avatar.palette) ? avatar.palette : def.palettes[0].id)
-      : "default";
-    onChange({ ...avatar, character: def.id, name: nextName, palette, customColor: avatar.customColor || def.palettes[0]?.body || "#b7a4ff" });
+    const storedColor = normalizeHexColor(avatar.customColor);
+    const palette = def.kind === "job"
+      ? (avatar.palette === "custom" && storedColor ? "custom" : "default")
+      : (avatar.palette === "custom" || def.palettes.some((p) => p.id === avatar.palette) ? avatar.palette : def.palettes[0].id);
+    const fallbackColor = def.kind === "job"
+      ? getAvatarColors(def.id, "default").body
+      : (def.palettes[0]?.body || "#b7a4ff");
+    const keepCustom = avatar.palette === "custom" && !!storedColor;
+    const nextCustom = def.kind === "job" && !keepCustom ? fallbackColor : (storedColor || fallbackColor);
+    onChange({ ...avatar, character: def.id, name: nextName, palette, customColor: nextCustom });
     setCategoryId(def.categoryId);
   };
 
@@ -419,47 +426,66 @@ export function AvatarSettingsPanel({ avatar, onChange, launcherSize = 100 }: { 
             </div>
           </div>
 
-          {character.palettes.length > 0 && (
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-sm font-semibold"><Palette className="size-4 text-primary" /> رنگ کاراکتر</div>
-              <div className="flex flex-wrap gap-2 items-center">
-                {character.palettes.map((p) => {
-                  const active = avatar.palette === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      title={`${p.labelFa} — ${p.body}`}
-                      aria-label={`رنگ ${p.labelFa}`}
-                      aria-pressed={active}
-                      onClick={() => onChange({ ...avatar, palette: p.id })}
-                      className={`relative size-10 rounded-full border-2 transition hover:scale-105 ${active ? "border-foreground scale-110 shadow-sm" : "border-white/70 shadow-sm"}`}
-                      style={{ background: `linear-gradient(135deg, ${p.body}, ${p.accent})` }}
-                    >
-                      {active && <span className="absolute -bottom-1 -left-1 size-3.5 rounded-full border-2 border-background bg-primary" />}
-                    </button>
-                  );
-                })}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold"><Palette className="size-4 text-primary" /> رنگ کاراکتر</div>
+            <div className="flex flex-wrap gap-2 items-center">
+              {character.kind === "job" && (() => {
+                const baseColors = getAvatarColors(character.id, "default");
+                const active = avatar.palette !== "custom";
+                return (
+                  <button
+                    type="button"
+                    title={`رنگ اصلی — ${baseColors.body}`}
+                    aria-label={`رنگ اصلی ${baseColors.body}`}
+                    aria-pressed={active}
+                    onClick={() => onChange({ ...avatar, palette: "default" })}
+                    className={`relative size-10 rounded-full border-2 transition hover:scale-105 ${active ? "border-foreground scale-110 shadow-sm" : "border-white/70 shadow-sm"}`}
+                    style={{ background: `linear-gradient(135deg, ${baseColors.body}, ${baseColors.accent})` }}
+                  >
+                    {active && <span className="absolute -bottom-1 -left-1 size-3.5 rounded-full border-2 border-background bg-primary" />}
+                  </button>
+                );
+              })()}
+              {character.palettes.map((p) => {
+                const active = avatar.palette === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    title={`${p.labelFa} — ${p.body}`}
+                    aria-label={`رنگ ${p.labelFa}`}
+                    aria-pressed={active}
+                    onClick={() => onChange({ ...avatar, palette: p.id })}
+                    className={`relative size-10 rounded-full border-2 transition hover:scale-105 ${active ? "border-foreground scale-110 shadow-sm" : "border-white/70 shadow-sm"}`}
+                    style={{ background: `linear-gradient(135deg, ${p.body}, ${p.accent})` }}
+                  >
+                    {active && <span className="absolute -bottom-1 -left-1 size-3.5 rounded-full border-2 border-background bg-primary" />}
+                  </button>
+                );
+              })}
+              <div
+                className={`h-10 rounded-full border px-3 text-xs font-medium inline-flex items-center gap-2 transition ${avatar.palette === "custom" ? "border-foreground bg-muted/50" : "hover:bg-muted/40"}`}
+              >
                 <button
                   type="button"
                   aria-pressed={avatar.palette === "custom"}
-                  onClick={() => onChange({ ...avatar, palette: "custom", customColor: avatar.customColor || activeColors.body })}
-                  className={`h-10 rounded-full border px-3 text-xs font-medium inline-flex items-center gap-2 transition ${avatar.palette === "custom" ? "border-foreground bg-muted/50" : "hover:bg-muted/40"}`}
+                  onClick={() => onChange({ ...avatar, palette: "custom", customColor: normalizeHexColor(avatar.customColor) || activeColors.body })}
+                  className="inline-flex items-center gap-2"
                 >
-                  <span className="size-5 rounded-full border" style={{ background: avatar.customColor || activeColors.body }} />
+                  <span className="size-5 rounded-full border" style={{ background: normalizeHexColor(avatar.customColor) || activeColors.body }} />
                   رنگ دلخواه
-                  <input
-                    type="color"
-                    aria-label="انتخاب رنگ دلخواه کاراکتر"
-                    value={avatar.customColor || activeColors.body}
-                    onChange={(e) => onChange({ ...avatar, palette: "custom", customColor: e.target.value })}
-                    className="size-6 cursor-pointer rounded border-0 bg-transparent p-0"
-                  />
                 </button>
-                <span className="text-[11px] text-muted-foreground ms-auto" dir="ltr">{avatar.palette === "custom" ? (avatar.customColor || activeColors.body) : activeColors.body}</span>
+                <input
+                  type="color"
+                  aria-label="انتخاب رنگ دلخواه کاراکتر"
+                  value={normalizeHexColor(avatar.customColor) || activeColors.body}
+                  onChange={(e) => onChange({ ...avatar, palette: "custom", customColor: e.target.value })}
+                  className="size-6 cursor-pointer rounded border-0 bg-transparent p-0"
+                />
               </div>
+              <span className="text-[11px] text-muted-foreground ms-auto" dir="ltr">{activeColors.body}</span>
             </div>
-          )}
+          </div>
 
           {/* Presets */}
           <div className="space-y-3">

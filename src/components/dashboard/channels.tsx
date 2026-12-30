@@ -39,8 +39,9 @@ interface ChannelInfo {
 }
 
 export function ChannelsTab({ tenantId }: { tenantId: string }) {
-  const { setDashboardTab } = useApp();
+  const { session, setDashboardTab } = useApp();
   const { data, loading, error, reload } = useAsync<ChannelInfo[]>(() => api(`/api/channels?tenantId=${tenantId}`), [tenantId]);
+  const { data: tenantData } = useAsync<any>(() => api(`/api/tenants/${tenantId}`), [tenantId]);
   const [configChannel, setConfigChannel] = React.useState<ChannelInfo | null>(null);
   const [testingId, setTestingId] = React.useState<string | null>(null);
 
@@ -85,6 +86,10 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
   if (error || !data) return <ErrorBlock message={error || undefined} onRetry={reload} />;
 
   const connectedCount = data.filter((c) => c.connected).length;
+  const rawWidgetAccent = tenantData?.widgetSettings?.accentColor || tenantData?.accentColor || session?.tenant?.accentColor || "";
+  const widgetAccent = /^#[0-9a-fA-F]{3,8}$/.test(rawWidgetAccent) ? rawWidgetAccent : undefined;
+  const widgetOrigin = typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_SITE_URL || window.location.origin) : "";
+  const widgetSnippet = buildWidgetSnippet({ origin: widgetOrigin, tenantId, accentColor: widgetAccent, name: tenantData?.name });
 
   return (
     <div className="space-y-5">
@@ -210,6 +215,7 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
         <ChannelConfigDialog
           channel={configChannel}
           tenantId={tenantId}
+          widgetSnippet={widgetSnippet}
           onClose={() => setConfigChannel(null)}
           onSaved={() => { setConfigChannel(null); reload(); }}
         />
@@ -219,8 +225,8 @@ export function ChannelsTab({ tenantId }: { tenantId: string }) {
 }
 
 // ── Channel Configuration Dialog ──
-function ChannelConfigDialog({ channel, tenantId, onClose, onSaved }: {
-  channel: ChannelInfo; tenantId: string; onClose: () => void; onSaved: () => void;
+function ChannelConfigDialog({ channel, tenantId, widgetSnippet, onClose, onSaved }: {
+  channel: ChannelInfo; tenantId: string; widgetSnippet: string; onClose: () => void; onSaved: () => void;
 }) {
   const [credentials, setCredentials] = React.useState<Record<string, string>>({});
   const [handle, setHandle] = React.useState(channel.connection?.handle || "");
@@ -401,12 +407,12 @@ function ChannelConfigDialog({ channel, tenantId, onClose, onSaved }: {
               <div className="space-y-1.5">
                 <Label className="text-xs">کد امبد</Label>
                 <pre className="bg-muted rounded-lg p-3 text-[10px] overflow-y-auto max-h-48 scroll-area font-mono whitespace-pre-wrap break-all" dir="ltr">
-{buildWidgetSnippet({ origin: typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_SITE_URL || window.location.origin) : "", tenantId })}
+{widgetSnippet}
                 </pre>
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { const origin = typeof window !== "undefined" ? (process.env.NEXT_PUBLIC_SITE_URL || window.location.origin) : ""; navigator.clipboard.writeText(buildWidgetSnippet({ origin, tenantId })); toast.success("کد کپی شد"); }}>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { navigator.clipboard.writeText(widgetSnippet); toast.success("کد کپی شد"); }}>
                   <Copy className="size-3.5" /> کپی کد
                 </Button>
                 <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { window.open("/?view=widget-demo&tenantId=" + encodeURIComponent(tenantId), "_blank"); }}>

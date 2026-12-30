@@ -1,6 +1,7 @@
 // Shared avatar configuration: pure data and normalizers used by the server,
 // the dashboard and the standalone widget runtime (no DOM / Node-only imports).
 import { JOB_MASCOTS, JOB_MASCOT_CATEGORIES } from "./mascots";
+import { hslToHex, jobMascotBaseColor, mixAvatarHex, normalizeAvatarHexColor } from "./color";
 
 export const LAUNCHER_STYLES = ["classic", "round", "logo", "mascot"] as const;
 export type LauncherStyle = (typeof LAUNCHER_STYLES)[number];
@@ -200,14 +201,9 @@ export function getCharacterDef(id: unknown): AvatarCharacterDef {
   return CHARACTER_DEFS[resolved] || CHARACTER_DEFS.pip;
 }
 
-const HEX6 = /^#[0-9a-fA-F]{6}$/;
 
 export function normalizeHexColor(value: unknown): string {
-  if (typeof value !== "string") return "";
-  const v = value.trim().toLowerCase();
-  if (HEX6.test(v)) return v;
-  if (/^#[0-9a-f]{3}$/i.test(v)) return `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`.toLowerCase();
-  return "";
+  return normalizeAvatarHexColor(value);
 }
 
 export function getPalette(character: AvatarCharacterId, palette: unknown): AvatarPaletteDef {
@@ -218,8 +214,14 @@ export function getPalette(character: AvatarCharacterId, palette: unknown): Avat
 
 export function getAvatarColors(character: AvatarCharacterId, palette: string, customColor?: string): { body: string; accent: string } {
   const def = getCharacterDef(character);
+  if (def.kind === "job") {
+    const base = jobMascotBaseColor(def.hue);
+    const custom = palette === "custom" ? normalizeHexColor(customColor) : "";
+    const body = custom || base;
+    const accent = custom ? mixAvatarHex(custom, "#ff5c8a", 0.35) : hslToHex(def.hue, 95, 62);
+    return { body, accent };
+  }
   const base = getPalette(character, palette);
-  if (!def.palettes.length) return { body: base.body, accent: base.accent };
   if (palette === "custom") {
     const custom = normalizeHexColor(customColor);
     return { body: custom || def.palettes[0].body, accent: base.accent };
@@ -437,15 +439,27 @@ export function normalizeAvatarSettings(raw: any, base?: AvatarSettings): Avatar
   const character = resolveAvatarCharacterId(obj.character) || fallback.character;
   const charDef = getCharacterDef(character);
   const name = typeof obj.name === "string" ? sanitizeAvatarName(obj.name) : fallback.name;
+  const incomingCustom = normalizeHexColor(obj.customColor);
+  const fallbackCustom = character === fallback.character ? normalizeHexColor(fallback.customColor) : "";
   let palette = fallback.palette;
-  if (charDef.palettes.length) {
+  if (charDef.kind === "job") {
+    // Job mascots have their built-in hue ("default") or any custom hex color.
+    if (obj.palette === "custom") palette = "custom";
+    else if (obj.palette === "default") palette = "default";
+    else if (character === fallback.character && (fallback.palette === "custom" || fallback.palette === "default")) palette = fallback.palette;
+    else palette = "default";
+    if (palette === "custom" && !incomingCustom && !fallbackCustom) palette = "default";
+  } else if (charDef.palettes.length) {
     if (obj.palette === "custom") palette = "custom";
     else if (typeof obj.palette === "string" && charDef.palettes.some((p) => p.id === obj.palette)) palette = obj.palette;
     else if (character !== fallback.character || !charDef.palettes.some((p) => p.id === fallback.palette)) palette = charDef.palettes[0].id;
   } else {
     palette = "default";
   }
-  const customColor = normalizeHexColor(obj.customColor) || fallback.customColor || charDef.palettes[0]?.body || "#b7a4ff";
+  const customColor = incomingCustom
+    || fallbackCustom
+    || (charDef.kind === "job" ? jobMascotBaseColor(charDef.hue) : charDef.palettes[0]?.body)
+    || "#b7a4ff";
   const size: AvatarSize = (AVATAR_SIZE_IDS as readonly string[]).includes(obj.size) ? (obj.size as AvatarSize) : fallback.size;
   const preset: AvatarPreset = (AVATAR_PRESET_IDS as readonly string[]).includes(obj.preset) ? (obj.preset as AvatarPreset) : fallback.preset;
   const shadow = typeof obj.shadow === "boolean" ? obj.shadow : fallback.shadow;

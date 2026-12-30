@@ -62,9 +62,9 @@ function parseViewFromUrl(): { view: string; tenantSlug?: string; tab?: string }
   return { view: "landing" };
 }
 
-export function HomeApp() {
+export function HomeApp({ initialEmbed = null }: { initialEmbed?: { tenantId: string; accentColor?: string } | null } = {}) {
   const { view, session, activeTenantId, setView, restoreSession, setActiveTenant, setReferralCode } = useApp();
-  const [booting, setBooting] = useState(true);
+  const [booting, setBooting] = useState(!initialEmbed);
   const [assistantTenantId, setAssistantTenantId] = useState<string | null>(null);
 
   // Initial boot: parse URL, resolve embed tenant, rehydrate session from server
@@ -73,6 +73,13 @@ export function HomeApp() {
     const embedTenantId = params.get("embed") === "1" ? params.get("tenantId") : null;
     // Embed mode intentionally does NOT persist activeTenantId in the visitor's
     // localStorage — it must not leak into their later browsing session.
+    // The widget iframe never needs the dashboard auth bootstrap, so skip it
+    // entirely to avoid the platform loading splash.
+    if (embedTenantId) {
+      // Never call setView here: it rewrites the URL and would strip embed params.
+      setBooting(false);
+      return;
+    }
 
     const { view: initialView, tenantSlug, tab: initialTab } = parseViewFromUrl();
     if (initialView === "referral") {
@@ -201,19 +208,20 @@ export function HomeApp() {
     }
   }, [booting, view, session]);
 
-  if (booting) return <LoadingSplash />;
-
-  // Embedded widget mode: render ONLY the widget full-viewport
+  // Embedded widget mode: render ONLY the widget full-viewport. The server
+  // passes initialEmbed so even the very first SSR HTML is the chat shell
+  // (never the platform's green LoadingSplash).
   const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-  const embedTenantId = params?.get("embed") === "1" ? params?.get("tenantId") : null;
-  const widgetTenantId = embedTenantId || activeTenantId;
-  if (embedTenantId && widgetTenantId) {
+  const embedTenantId = (params?.get("embed") === "1" ? params?.get("tenantId") : null) || initialEmbed?.tenantId || null;
+  if (embedTenantId) {
+    const embedAccent = params?.get("accent") || initialEmbed?.accentColor || undefined;
     return (
       <div className="fixed inset-0 overflow-hidden" style={{ height: "100dvh" }}>
-        <FloatingWidget tenantId={embedTenantId} variant="panel" initialOpen accentColor={params?.get("accent") || undefined} />
+        <FloatingWidget tenantId={embedTenantId} variant="panel" initialOpen accentColor={embedAccent} />
       </div>
     );
   }
+  if (booting) return <LoadingSplash />;
   if (view === "landing") return <LoadingSplash />;
 
   // The bottom "chat with assistant" button always belongs to Botler's own

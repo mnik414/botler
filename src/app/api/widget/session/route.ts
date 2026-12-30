@@ -177,12 +177,15 @@ export async function POST(req: Request) {
           newName: assistantName,
           businessName: tenant.name,
         });
+    const effectiveAccent = /^#[0-9a-fA-F]{3,8}$/.test(widgetSettings.accentColor || "")
+      ? widgetSettings.accentColor
+      : tenant.accentColor;
     const response = NextResponse.json({
       token,
       visitorToken,
       expiresAt: new Date(exp * 1000).toISOString(),
       mode: restrictionEnabled ? "restricted" : "unrestricted",
-      tenant: { id: tenant.id, slug: tenant.slug, name: tenant.name, accentColor: tenant.accentColor, logoUrl: tenant.logoUrl, language: tenant.language },
+      tenant: { id: tenant.id, slug: tenant.slug, name: tenant.name, accentColor: effectiveAccent, logoUrl: tenant.logoUrl, language: tenant.language },
       agent: { name: assistantName, greetingMessage },
       widgetSettings,
       verifiedIdentity: toPublicCustomerIdentity(verifiedIdentity),

@@ -4,6 +4,7 @@
 // (server) and in the browser/widget runtime with no dependencies.
 // Exposes the catalog metadata and a deterministic SVG renderer.
 import { jobBaseFace, jobMouthGeometry } from "./rig-profile";
+import { jobMascotTones } from "./color";
 /* ───────── palette + drawing helpers ───────── */
 const INK='#2a1b4a',W='#fff',GOLD='#ffc933',RED='#ef4d5e',BLUE='#4aa8e8',NAVY='#33407a',GREEN='#46b877',
  BROWN='#9a6334',TAN='#e8bd74',GREY='#b9c2d4',STEEL='#8793ad',DARK='#3d3b57',PINK='#ff7aa8',SKY='#b4e6fb',
@@ -572,8 +573,9 @@ function jobEarsMarkup(kind: string, earC: string, inner: string) {
 function mascot(i: number, id: string, over?: any) {
   const [name, job, h, , base] = M[i], o: any = { ...base, ...over };
   const u = id + i;
-  const pawC = `hsl(${h} 72% 80%)`, line = `hsl(${h} 42% 36%)`, bodyMid = `hsl(${h} 76% 72%)`;
-  const inner = `hsl(${h} 85% 86%)`, earC = `hsl(${h} 66% 68%)`, cheek = `hsl(${h} 95% 62%)`;
+  const tones = jobMascotTones(h, typeof o.customColor === "string" ? o.customColor : "");
+  const pawC = tones.paw, line = tones.line, bodyMid = tones.bodyMid;
+  const inner = tones.inner, earC = tones.ear, cheek = tones.cheek;
   const O = `stroke="${line}" stroke-width="3.5" stroke-linejoin="round"`;
   const STK = `stroke="#2a1b4a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"`;
   const paws = o.glove || pawC;
@@ -620,7 +622,7 @@ function mascot(i: number, id: string, over?: any) {
 
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 252 252" width="100%" height="100%" class="mascot bav-svg" role="img" aria-label="${name}, ${job}" focusable="false" ${attrs}>
 <defs>
-<radialGradient id="g${u}" cx=".36" cy=".28" r=".85"><stop offset="0" stop-color="hsl(${h},92%,85%)"/><stop offset=".55" stop-color="hsl(${h},76%,72%)"/><stop offset="1" stop-color="hsl(${h},58%,57%)"/></radialGradient>
+<radialGradient id="g${u}" cx=".36" cy=".28" r=".85"><stop offset="0" stop-color="${tones.light}"/><stop offset=".55" stop-color="${tones.mid}"/><stop offset="1" stop-color="${tones.dark}"/></radialGradient>
 <clipPath id="c${u}"><path d="${BODY}"/></clipPath>
 </defs>`;
   s += E(120, 226, 82, 9, 'rgba(42,27,74,.13)', 'class="mascot-ground"');

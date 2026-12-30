@@ -1,7 +1,7 @@
-/*! Botler Widget Loader v3.3.0 — styles + 100 job-mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.4.0 — no-flash config gate + chat skeleton + styles + 100 job-mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.3.0";
+  var VERSION = "3.4.0";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
@@ -25,6 +25,7 @@
     placementTimer: null, placementLoadTimer: null, placementResizeTimer: null, placementLastPath: "", placementHistoryHooked: false,
     placementCacheMem: {}, greeted: false, helloPending: false, helloShown: false, stableViewportW: 0, stableViewportH: 0, routeResizeTimer: null,
     keyboardOpen: false, viewportSyncRaf: 0, viewportSettleTimer: 0,
+    appearanceReady: false, configTimer: null, panelReadyTimer: null,
     aiChatterEnabled: false, chatterLines: [], chatterCooldownMs: 90000, chatterLoading: false, chatterLoaded: false, chatterSeq: 0
   };
   function addWindowEventListener(type, fn, opts) {
@@ -72,7 +73,7 @@
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-9258edec68.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-fe89fda769.js";
   function normalizeLauncherSize(v) {
     var n = typeof v === "number" ? v : Number(v);
     if (!isFinite(n)) return 100;
@@ -657,7 +658,7 @@
     mountLauncher();
   }
   function mountLauncher() {
-    if (!state.shadow || state.destroyed) return;
+    if (!state.shadow || state.destroyed || !state.appearanceReady) return;
     var styleName = LAUNCHER_STYLES[state.launcherStyle] ? state.launcherStyle : "classic";
     var launcher = d.createElement("button");
     launcher.type = "button";
@@ -1217,6 +1218,7 @@
   function applyRemoteConfig(cfg) {
     if (state.destroyed) return;
     if (!cfg || typeof cfg !== "object") return;
+    state.appearanceReady = true;
     var changed = false;
     if (LAUNCHER_STYLES[cfg.launcherStyle] && cfg.launcherStyle !== state.launcherStyle) { state.launcherStyle = cfg.launcherStyle; changed = true; }
     if (cfg.launcherSize !== undefined) {
@@ -1306,8 +1308,12 @@
       if (!state.avatarConfig) state.avatarConfig = defaultAvatarConfig();
       changed = true;
     }
-    if (state.panel) state.panel.className = "panel" + (placementIsRight(activePlacement()) ? " right" : "") + (state.open ? " open" : "");
-    if (changed) {
+    if (state.panel) {
+      state.panel.classList.toggle("right", placementIsRight(activePlacement()));
+      state.panel.classList.toggle("open", !!state.open);
+      syncPanelSkeletonAccent();
+    }
+    if (changed || !state.launcher) {
       remountLauncher();
     } else {
       var txt = state.launcher && state.launcher.querySelector(".txt");
@@ -1320,17 +1326,19 @@
       }
     }
     applyActiveRouteRule("initial");
+    if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
   }
   function fetchWidgetConfig() {
     if (state.destroyed || state.configRequested || !state.tenantId) return;
     state.configRequested = true;
     var fallback = function () {
       if (state.destroyed) return;
+      state.appearanceReady = true;
       if (state.launcherStyle === "mascot" && !state.avatarAsset) {
         state.avatarAsset = FALLBACK_AVATAR_ASSET;
         if (!state.avatarConfig) state.avatarConfig = defaultAvatarConfig();
-        remountLauncher();
       }
+      if (!state.launcher) remountLauncher();
       if (state.smartEnabled) {
         state.placementToken = "";
         applyPlacementVisibility();
@@ -1338,16 +1346,36 @@
       } else {
         applyPlacementVisibility();
       }
+      if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
     };
+    var clearConfigTimer = function () {
+      if (state.configTimer) { clearTimeout(state.configTimer); state.configTimer = null; }
+    };
+    if (state.configTimer) clearTimeout(state.configTimer);
+    // Never paint the default accent while the real tenant look is loading.
+    // If config is unusually slow, reveal the snippet/default look after a
+    // short grace period and reconcile when the response arrives.
+    state.configTimer = setTimeout(function () {
+      state.configTimer = null;
+      if (state.destroyed || state.launcher) return;
+      state.appearanceReady = true;
+      if (state.launcherStyle === "mascot" && !state.avatarAsset) {
+        state.avatarAsset = FALLBACK_AVATAR_ASSET;
+        if (!state.avatarConfig) state.avatarConfig = defaultAvatarConfig();
+      }
+      remountLauncher();
+      if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
+    }, 2500);
     try {
       fetch(state.base + "/api/widget/config", {
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit",
         body: JSON.stringify({ tenantId: state.tenantId })
       }).then(function (res) { return res && res.ok ? res.json() : null; }).then(function (cfg) {
+        clearConfigTimer();
         if (state.destroyed) return;
         if (cfg) applyRemoteConfig(cfg); else fallback();
-      }).catch(fallback);
-    } catch (e) { fallback(); }
+      }).catch(function () { clearConfigTimer(); fallback(); });
+    } catch (e) { clearConfigTimer(); fallback(); }
   }
   function onLoaderResize() {
     if (state.destroyed) return;
@@ -1448,7 +1476,29 @@
       ".panel{position:fixed;bottom:calc(78px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));width:min(390px,calc(100vw - 24px));height:min(620px,calc(100dvh - 104px));max-height:calc(100vh - 104px);z-index:2147482985;border-radius:18px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.08);background:#fff;display:none;pointer-events:auto}" +
       ".panel.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
       ".panel.open{display:flex;flex-direction:column}" +
-      ".panel iframe{width:100%;height:100%;border:0;display:block;background:#fff}" +
+      ".panel iframe{width:100%;height:100%;border:0;display:block;background:#fff;opacity:0;transition:opacity .18s ease}" +
+      ".panel.sk-ready iframe{opacity:1}" +
+      ".panel-skeleton{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;background:#f6f5fa;color:#1f2937;direction:rtl;transition:opacity .18s ease,visibility 0s linear 0s}" +
+      ".panel.sk-ready .panel-skeleton{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s ease,visibility 0s linear .18s}" +
+      ".p-sk-head{height:64px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--sk-accent,#d9dce6)}" +
+      ".p-sk-avatar{width:38px;height:38px;border-radius:9999px;flex:none;background:rgba(255,255,255,.3);border:2px solid rgba(255,255,255,.3)}" +
+      ".p-sk-headlines{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}" +
+      ".p-sk-headlines i{display:block;height:8px;width:48%;border-radius:999px;background:rgba(255,255,255,.5)}" +
+      ".p-sk-headlines i:last-child{width:34%;height:6px;opacity:.78}" +
+      ".p-sk-headbtns{display:flex;gap:6px;flex:none}" +
+      ".p-sk-headbtns i{display:block;width:22px;height:22px;border-radius:999px;background:rgba(255,255,255,.32)}" +
+      ".p-sk-body{flex:1;min-height:0;padding:16px 14px;display:flex;flex-direction:column;gap:12px;background:#f6f5fa;overflow:hidden}" +
+      ".p-sk-msg{display:flex}.p-sk-msg.end{justify-content:flex-end}.p-sk-msg.start{justify-content:flex-start}" +
+      ".p-sk-bubble{display:block;height:54px;width:74%;border-radius:16px;border-top-right-radius:4px;background:#e8e5ef;animation:p-sk-pulse 1.5s ease-in-out infinite}" +
+      ".p-sk-msg.start .p-sk-bubble{width:58%;height:42px;border-top-right-radius:16px;border-top-left-radius:4px;background:#eceaf3;animation-delay:.15s}" +
+      ".p-sk-msg.end:nth-of-type(3) .p-sk-bubble{width:62%;height:50px;animation-delay:.3s}" +
+      ".p-sk-chips{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}" +
+      ".p-sk-chips i{display:block;height:28px;width:78px;border-radius:999px;border:1px solid #e4e1ec;background:#fbfaff}" +
+      ".p-sk-chips i:nth-child(2){width:64px}.p-sk-chips i:nth-child(3){width:70px}" +
+      ".p-sk-compose{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid #eceaf3;background:#fff}" +
+      ".p-sk-compose i{display:block;flex:none;border-radius:999px;background:#e8e5ef;animation:p-sk-pulse 1.5s ease-in-out infinite}" +
+      ".p-sk-circle{width:26px;height:26px}.p-sk-input{flex:1;height:38px!important;border-radius:12px!important}.p-sk-send{width:36px;height:36px;background:var(--sk-accent,#d9dce6)!important}" +
+      "@keyframes p-sk-pulse{0%,100%{opacity:1}50%{opacity:.52}}" +
       ".hud{position:fixed;bottom:calc(78px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));width:min(22rem,calc(100vw - 24px));z-index:2147483000;border-radius:16px;border:1px solid rgba(0,0,0,.1);background:#fff;color:#0f172a;box-shadow:0 18px 50px rgba(0,0,0,.22);padding:12px;font-size:12px;line-height:1.7;pointer-events:auto;direction:rtl;text-align:right}" +
       ".hud.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
       ".hud:empty{display:none}" +
@@ -1470,12 +1520,10 @@
       "@keyframes hudpulse{0%,100%{opacity:1}50%{opacity:.35}}" +
       "@media (max-width:480px){.panel{left:8px;right:8px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));height:calc(100dvh - 92px);max-height:none}.panel.right{left:8px;right:8px}.launcher.left{left:calc(var(--b-fab-left,12px) + env(safe-area-inset-left,0px))}.launcher.right{left:auto;right:calc(var(--b-fab-right,12px) + env(safe-area-inset-right,0px))}.launcher.corner-top{bottom:auto;top:calc(var(--b-fab-top,12px) + env(safe-area-inset-top,0px))}.hud{left:8px;right:8px;width:auto}.hud.right{left:8px;right:8px}}" +
       "@supports not (height:100dvh){.panel{max-height:calc(100vh - 104px)}}" +
-      "@media (prefers-reduced-motion:reduce){.scrim{transition:none!important}}" +
+      "@media (prefers-reduced-motion:reduce){.scrim{transition:none!important}.p-sk-bubble,.p-sk-compose i{animation:none!important}.panel iframe,.panel-skeleton{transition:none!important}}" +
       "@media print{.launcher,.panel,.hud,.bav-root,.scrim{display:none!important}}";
     shadow.appendChild(style);
     applyWidgetFont();
-
-    mountLauncher();
 
     var scrim = el("div", "scrim");
     scrim.setAttribute("data-botler-scrim", "1");
@@ -1511,7 +1559,6 @@
       if (!state.destroyed && state.identityEnabled && d.visibilityState !== "hidden") refreshIdentityToken();
     }, 45000);
     hookPlacementHistory();
-    if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
     fetchWidgetConfig();
 
     try {
@@ -1720,12 +1767,36 @@
     }, 8000);
   }
 
+  var PANEL_SKELETON_HTML =
+    '<div class="p-sk-head"><span class="p-sk-avatar"></span><span class="p-sk-headlines"><i></i><i></i></span><span class="p-sk-headbtns"><i></i><i></i></span></div>' +
+    '<div class="p-sk-body">' +
+      '<div class="p-sk-msg end"><span class="p-sk-bubble"></span></div>' +
+      '<div class="p-sk-msg start"><span class="p-sk-bubble"></span></div>' +
+      '<div class="p-sk-msg end"><span class="p-sk-bubble"></span></div>' +
+      '<div class="p-sk-chips"><i></i><i></i><i></i></div>' +
+    '</div>' +
+    '<div class="p-sk-compose"><i class="p-sk-circle"></i><i class="p-sk-circle"></i><span class="p-sk-input"></span><i class="p-sk-send"></i></div>';
+  function syncPanelSkeletonAccent() {
+    if (!state.panel) return;
+    var sk = state.panel.querySelector(".panel-skeleton");
+    if (sk) sk.style.setProperty("--sk-accent", state.accentColor);
+  }
+  function markPanelReady() {
+    if (state.panelReadyTimer) { clearTimeout(state.panelReadyTimer); state.panelReadyTimer = null; }
+    if (state.panel) state.panel.classList.add("sk-ready");
+  }
+
   function ensurePanel() {
     if (state.panel) return;
     var panel = d.createElement("div");
     panel.className = "panel" + (placementIsRight(activePlacement()) ? " right" : "");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "گفتگوی منشی هوشمند");
+    var skeleton = d.createElement("div");
+    skeleton.className = "panel-skeleton";
+    skeleton.setAttribute("aria-hidden", "true");
+    skeleton.innerHTML = PANEL_SKELETON_HTML;
+    skeleton.style.setProperty("--sk-accent", state.accentColor);
     var iframe = d.createElement("iframe");
     iframe.title = "منشی هوشمند";
     iframe.setAttribute("allow", "microphone; clipboard-write");
@@ -1737,16 +1808,26 @@
     if (state.identityToken) hashParts.push("identity=" + encodeURIComponent(state.identityToken));
     if (hashParts.length) frameSrc += "#" + hashParts.join("&");
     iframe.src = frameSrc;
+    iframe.addEventListener("load", function () {
+      if (state.destroyed || state.panelReadyTimer) return;
+      state.panelReadyTimer = setTimeout(function () {
+        state.panelReadyTimer = null;
+        markPanelReady();
+      }, 8000);
+    });
+    panel.appendChild(skeleton);
     panel.appendChild(iframe);
     state.shadow.appendChild(panel);
     state.panel = panel;
     state.iframe = iframe;
+    state.widgetReady = false;
     syncLauncherLayout();
   }
 
   function setOpen(open, skipIdentityWait) {
     if (state.destroyed) return;
     if (!state.host) { state.pendingOpen = open; return; }
+    if (open && !state.appearanceReady) { state.pendingOpen = true; return; }
     if (open && !skipIdentityWait && state.identityEnabled && state.identityEndpoint && !state.panel && !isIdentityFresh()) {
       refreshIdentityToken().then(function () { setOpen(true, true); });
       return;
@@ -2560,6 +2641,7 @@
     }
     if (type === "assistant:widget-ready") {
       state.widgetReady = true;
+      markPanelReady();
       if (state.pendingPtt) flushPendingPtt();
       return;
     }
@@ -2707,6 +2789,8 @@
     }
     if (state.holdTimer) { clearTimeout(state.holdTimer); state.holdTimer = null; }
     if (state.pendingPttTimer) { clearTimeout(state.pendingPttTimer); state.pendingPttTimer = null; }
+    if (state.configTimer) { clearTimeout(state.configTimer); state.configTimer = null; }
+    if (state.panelReadyTimer) { clearTimeout(state.panelReadyTimer); state.panelReadyTimer = null; }
     state.pttPointer = null;
     state.pendingPtt = null;
     if (placementHistoryCleanup) {
@@ -2744,6 +2828,7 @@
     state.loaded = false;
     state.placementHistoryHooked = false;
     state.widgetReady = false;
+    state.appearanceReady = false;
     state.pendingOpen = false;
     state.assistantState = null;
   }
