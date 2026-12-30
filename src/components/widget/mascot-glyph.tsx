@@ -9,11 +9,15 @@ import { normalizeAvatarCharacterId, type AvatarCharacterId } from "@/lib/avatar
 // mascots are shown on the same page.
 export function MascotGlyph({
   character,
+  palette = "",
+  customColor = "",
   size = 64,
   className,
   label,
 }: {
   character: AvatarCharacterId;
+  palette?: string;
+  customColor?: string;
   size?: number;
   className?: string;
   label?: string;
@@ -21,7 +25,7 @@ export function MascotGlyph({
   const reactId = useId();
   const prefix = useMemo(() => `mg${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`, [reactId]);
   const id = normalizeAvatarCharacterId(character);
-  const svg = useMemo(() => buildCharacterSvg(id, "", "", prefix), [id, prefix]);
+  const svg = useMemo(() => buildCharacterSvg(id, palette, customColor, prefix), [id, palette, customColor, prefix]);
   return (
     <span
       className={className}

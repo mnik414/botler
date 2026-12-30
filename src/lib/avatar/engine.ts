@@ -19,7 +19,8 @@ import {
   type AvatarMood,
   type AvatarRoam,
 } from "./config";
-import { buildCharacterSvg } from "./characters";
+import { buildCharacterSvg, RIG_INFO } from "./characters";
+import { jobMouthGeometry } from "./rig-profile";
 
 export type AvatarPhase = "idle" | "recording" | "transcribing" | "thinking" | "speaking" | (string & {});
 
@@ -131,6 +132,78 @@ const MOUTH_SHAPES: Array<[RegExp, { o: number; w: number; r: number }]> = [
   [/[ltdnszrcgkjxh]/, { o: 0.27, w: 17, r: 0.1 }],
 ];
 
+interface JobRigProfile {
+  eye: string;
+  face: FaceParams;
+  hands: "separate" | "both";
+  handL: { x: number; y: number };
+  handR: { x: number; y: number };
+  handLFree: boolean;
+  handRFree: boolean;
+  footL: { x: number; y: number };
+  footR: { x: number; y: number };
+}
+
+function parseJobPoint(raw: string | null | undefined, fallback: [number, number]): { x: number; y: number } {
+  const parts = String(raw || "").trim().split(/\s+/).map(Number);
+  if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) return { x: parts[0], y: parts[1] };
+  return { x: fallback[0], y: fallback[1] };
+}
+function parseJobNumber(raw: string | null | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+function readJobProfile(svg: SVGElement | null): JobRigProfile | null {
+  if (!svg) return null;
+  const ds = svg.dataset;
+  if (ds.rig !== "job") return null;
+  const eye = ds.eye || "round";
+  const face: FaceParams = {
+    ...BASE,
+    eye,
+    open: 1,
+    size: parseJobNumber(ds.eyeSize, 1),
+    o: parseJobNumber(ds.mouthO, BASE.o),
+    s: parseJobNumber(ds.mouthS, BASE.s),
+    w: parseJobNumber(ds.mouthW, BASE.w),
+    r: parseJobNumber(ds.mouthR, BASE.r),
+    browO: parseJobNumber(ds.browO, 0),
+    browA: parseJobNumber(ds.browA, 0),
+    browY: parseJobNumber(ds.browY, 0),
+    browR: parseJobNumber(ds.browR, 0),
+    cheek: 0.85,
+    ear: 0,
+    tilt: 0,
+    lookX: 0,
+    lookY: 0,
+  };
+  return {
+    eye,
+    face,
+    hands: ds.hands === "both" ? "both" : "separate",
+    handL: parseJobPoint(ds.handL, [44, 180]),
+    handR: parseJobPoint(ds.handR, [196, 180]),
+    handLFree: ds.handLFree !== "0",
+    handRFree: ds.handRFree !== "0",
+    footL: parseJobPoint(ds.footL, [92, 213]),
+    footR: parseJobPoint(ds.footR, [148, 213]),
+  };
+}
+
+function makeJobMoodTargets(base: FaceParams): Record<AvatarMood, Partial<FaceParams>> {
+  const closedBase = base.eye === "shut" || base.eye === "arc" || base.eye === "wink" || base.eye === "sleepy";
+  return {
+    happy: base.s < 0.2 ? { s: 0.32 } : {},
+    love: { eye: "heart", o: Math.max(base.o, 0.45), s: Math.max(0.45, base.s), w: Math.max(12, base.w + 1), cheek: 1.2, ear: 5, browO: 0 },
+    curious: { eye: closedBase ? "round" : base.eye, size: base.size * 1.1, s: Math.max(0.2, base.s * 0.55), w: Math.max(12, base.w * 0.8), browO: 1, browA: -4, browY: -3, browR: -10, ear: -6, tilt: 8 },
+    surprised: { eye: "round", size: base.size * 1.22, s: 0.1, w: Math.max(10, Math.min(16, base.w * 0.6)), o: 0.82, r: 0.6, browO: 1, browA: 0, browY: -10, browR: 0, ear: -12, tilt: 0 },
+    sad: { eye: "round", size: base.size * 1.04, s: -0.75, o: 0.12, w: 15, r: 0.15, browO: 1, browA: -20, browY: 2, browR: 0, cheek: 0.45, ear: 24, tilt: -4 },
+    grumpy: { eye: "round", size: base.size * 0.95, s: -0.55, o: 0.09, w: 17, r: 0.2, browO: 1, browA: 22, browY: 8, browR: 0, cheek: 0.95, ear: 14, tilt: -3 },
+    sleepy: { eye: "shut", s: 0.15, o: 0.16, w: 10, r: 0.5, cheek: 0.6, browO: 0, ear: 20, tilt: 6 },
+    dizzy: { eye: "spiral", s: 0.1, o: 0.3, w: 16, r: 0.15, cheek: 0.78, browO: 0.35, browA: 4, browY: 0, browR: 10, ear: 14, tilt: 6 },
+  };
+}
+
 const SHAPES: Record<string, string> = {
   heart: '<path d="M0 12C-20 0 -13 -14 -5 -11C-1 -10 0 -6 0 -6C0 -6 1 -10 5 -11C13 -14 20 0 0 12Z" fill="#f0316f"/>',
   note: '<path d="M-3 9V-11L9 -14V5" fill="none" stroke="#2a1b4a" stroke-width="3.5"/><ellipse cx="-7" cy="9" rx="5" ry="4" fill="#2a1b4a"/><ellipse cx="5" cy="6" rx="5" ry="4" fill="#2a1b4a"/>',
@@ -208,9 +281,7 @@ const CSS = `
 .bav-portrait{display:block;position:relative;pointer-events:none;overflow:visible}
 .bav-portrait .bav-rig{width:100%;height:100%;transform-origin:50% 92%}
 .bav-portrait .bav-svg{display:block;width:100%;height:100%;overflow:visible;transform-origin:50% 56%}
-.bav-svg .eyes{transform-box:fill-box;transform-origin:center;animation:bav-blink 5s var(--d,0s) infinite}
-@keyframes bav-blink{0%,95%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}
-@media (prefers-reduced-motion:reduce){.bav-bound .bav-aura{animation:none!important}.bav-svg .eyes{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.bav-bound .bav-aura{animation:none!important}}
 `;
 
 let uid = 0;
@@ -223,6 +294,9 @@ function pick<T>(arr: T[]): T {
 }
 function clamp(v: number, a: number, b: number): number {
   return Math.max(a, Math.min(b, v));
+}
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
 }
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -249,6 +323,7 @@ function ensureStyles(target: Node): void {
 interface RigRefs {
   svg: SVGSVGElement | null;
   staticRig: boolean;
+  jobRig: boolean;
   face: SVGElement;
   shine: SVGElement;
   cheeks: SVGElement;
@@ -257,7 +332,7 @@ interface RigRefs {
   tail: SVGElement | null;
   antenna: SVGElement | null;
   spikes: SVGElement | null;
-  eyes: Array<{ g: SVGElement; round: SVGElement; arc: SVGElement; shut: SVGElement; heart: SVGElement; spiral: SVGElement }>;
+  eyes: Array<{ g: SVGElement; round: SVGElement; arc: SVGElement; shut: SVGElement; sleepy: SVGElement | null; heart: SVGElement; spiral: SVGElement; star: SVGElement | null }>;
   bL: SVGElement;
   bR: SVGElement;
   mClip: SVGElement;
@@ -265,39 +340,59 @@ interface RigRefs {
   mLine: SVGElement;
   teeth: SVGElement;
   tongue: SVGElement;
-  pL: SVGElement;
-  pR: SVGElement;
+  pL: SVGElement | null;
+  pR: SVGElement | null;
+  handL: SVGElement | null;
+  handR: SVGElement | null;
+  handsBoth: SVGElement | null;
+  footL: SVGElement | null;
+  footR: SVGElement | null;
+  armLOut: SVGElement | null;
+  armLIn: SVGElement | null;
+  armROut: SVGElement | null;
+  armRIn: SVGElement | null;
+  headgear: SVGElement | null;
 }
 
 function collectRefs(root: ParentNode): RigRefs {
   const q = (sel: string) => root.querySelector(sel) as SVGElement;
+  const qn = (sel: string) => root.querySelector(sel) as SVGElement | null;
   const svg = root.querySelector(".bav-svg") as SVGSVGElement | null;
   if (!root.querySelector(".bav-face")) {
-    // Static job-mascot SVG: outer .bav-rig animation, speech bubbles, physics
-    // and particles still work; the old per-part face rig is skipped.
-    return { svg, staticRig: true } as RigRefs;
+    // Static fallback SVG: outer .bav-rig animation, speech bubbles, physics
+    // and particles still work; the per-part face rig is skipped.
+    return { svg, staticRig: true, jobRig: false } as RigRefs;
   }
+  const jobRig = svg?.getAttribute("data-rig") === "job";
   const eyeParts = (el: Element) => ({
     g: el as SVGElement,
     round: el.querySelector(".bav-round") as SVGElement,
     arc: el.querySelector(".bav-arc") as SVGElement,
     shut: el.querySelector(".bav-shut") as SVGElement,
+    sleepy: el.querySelector(".bav-sleepy") as SVGElement | null,
     heart: el.querySelector(".bav-heart") as SVGElement,
     spiral: el.querySelector(".bav-spiral") as SVGElement,
+    star: el.querySelector(".bav-star") as SVGElement | null,
   });
   return {
     svg,
     staticRig: false,
+    jobRig,
     face: q(".bav-face"), shine: q(".bav-shine"), cheeks: q(".bav-cheeks"),
     earL: q(".bav-earL"), earR: q(".bav-earR"),
-    tail: root.querySelector(".bav-tail") as SVGElement | null,
-    antenna: root.querySelector(".bav-antenna") as SVGElement | null,
-    spikes: root.querySelector(".bav-spikes") as SVGElement | null,
+    tail: qn(".bav-tail"),
+    antenna: qn(".bav-antenna"),
+    spikes: qn(".bav-spikes"),
     eyes: [eyeParts(root.querySelector(".bav-eL") as Element), eyeParts(root.querySelector(".bav-eR") as Element)],
     bL: q(".bav-bL"), bR: q(".bav-bR"),
     mClip: q(".bav-mClip"), mFill: q(".bav-mFill"), mLine: q(".bav-mLine"),
     teeth: q(".bav-teeth"), tongue: q(".bav-tongue"),
-    pL: q(".bav-pawL"), pR: q(".bav-pawR"),
+    pL: qn(".bav-pawL"), pR: qn(".bav-pawR"),
+    handL: qn(".bav-handL"), handR: qn(".bav-handR"), handsBoth: qn(".bav-hands-both"),
+    footL: qn(".bav-footL"), footR: qn(".bav-footR"),
+    armLOut: qn(".bav-armL-out"), armLIn: qn(".bav-armL-in"),
+    armROut: qn(".bav-armR-out"), armRIn: qn(".bav-armR-in"),
+    headgear: qn(".bav-headgear"),
   };
 }
 
@@ -340,9 +435,13 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   const interactive = !isPortrait;
 
   const character = normalizeAvatarCharacterId(options.character) as AvatarCharacterId;
-  const rigInfo: any = {};
-  const palette = "";
-  const customColor = "";
+  const charDef = getCharacterDef(character);
+  const palette = charDef.palettes.length
+    ? (typeof options.palette === "string" && (options.palette === "custom" || charDef.palettes.some((p) => p.id === options.palette))
+        ? options.palette
+        : charDef.palettes[0].id)
+    : "default";
+  const customColor = options.customColor;
   const mascotName = String(options.name || "").trim().slice(0, 60);
   const size = Math.max(48, Math.round(options.size || AVATAR_SIZE_PX.md));
   const initialCorner: AvatarCorner = isValidCorner(options.corner)
@@ -454,6 +553,12 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (!showShadow) ground.style.display = "none";
   }
 
+  const jobRig = refs.jobRig;
+  const jobProfile = jobRig ? readJobProfile(refs.svg) : null;
+  const baseFace: FaceParams = jobProfile ? { ...jobProfile.face } : { ...BASE };
+  const jobMoods = jobProfile ? makeJobMoodTargets(baseFace) : null;
+  const rigInfo = RIG_INFO[character] || { earPivots: [[68, 70], [172, 70]] as [[number, number], [number, number]] };
+
   // ── geometry / state ───────────────────────────────────────────────────
   let bounds = { w: 0, h: 0 };
   const initialMarginX = isFixed && Number.isFinite(Number(options.marginX)) ? clamp(Math.round(Number(options.marginX)), 0, 600) : (isFixed ? 18 : 14);
@@ -493,7 +598,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
 
   let mood: AvatarMood = "happy";
   let moodTimer = 0;
-  let F: FaceParams = { ...BASE };
+  let F: FaceParams = { ...baseFace };
   let blinkAt = 2;
   let blinkT = 0;
   let winkT = 0;
@@ -515,6 +620,15 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   let talkPlan: TalkPlan | null = null;
   let lastInteraction = Date.now();
   let last = 0;
+  let currentAction: AvatarActionId | null = null;
+  let jobHandLX = jobProfile ? jobProfile.handL.x : 44;
+  let jobHandLY = jobProfile ? jobProfile.handL.y : 180;
+  let jobHandRX = jobProfile ? jobProfile.handR.x : 196;
+  let jobHandRY = jobProfile ? jobProfile.handR.y : 180;
+  let jobHandLRot = 0, jobHandRRot = 0;
+  let jobFootLX = 0, jobFootLY = 0, jobFootLRot = 0;
+  let jobFootRX = 0, jobFootRY = 0, jobFootRRot = 0;
+  let jobBothX = 0, jobBothY = 0, jobBothRot = 0;
 
   let audioCtx: AudioContext | null = null;
   let audioUnlocked = false;
@@ -711,6 +825,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (!force && Date.now() - sleptAt < (orderedNap ? 7000 : 900)) return;
     asleep = false;
     orderedNap = false;
+    if (currentAction === "nap") currentAction = null;
     clearTimer(moodTimer);
     setMood("surprised", 3200);
     if (mode2 === "rest" && spot === "home" && !reduced) {
@@ -730,6 +845,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     clearTimer(moodTimer);
     moodTimer = 0;
     mood = "sleepy";
+    currentAction = null;
     if (sayEl) sayEl.classList.remove("on");
   }
 
@@ -909,6 +1025,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     waving = 0;
     chewing = 0;
     talkPlan = null;
+    currentAction = null;
   }
   function interrupt() {
     act++;
@@ -1105,6 +1222,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     lastInteraction = Date.now();
     unlockAudio();
     interrupt();
+    currentAction = action;
     const me = ++act;
     busyAction = true;
     if (anchor) anchor.classList.add("bav-busy");
@@ -1238,6 +1356,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
           }
         }
       } else if (action === "nap") {
+        currentAction = null;
         sleep(true);
         await wait(reduced ? 100 : 350);
         if (me === act) {
@@ -1248,6 +1367,7 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       }
     } catch { ok = false; }
     if (me === act) {
+      currentAction = null;
       busyAction = false;
       if (anchor) anchor.classList.remove("bav-busy");
       if (action !== "nap" && !asleep) {
@@ -1332,8 +1452,203 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     return null;
   }
 
-  function drawRig(now: number, t: number) {
+  function drawJobRig(t: number, dt: number) {
+    if (!jobProfile) return;
+    const n = (v: number) => v.toFixed(2);
+    refs.face.setAttribute("transform", `translate(${n(F.lookX * 4.5)} ${n(F.lookY * 3.5)})`);
+    if (refs.shine) refs.shine.setAttribute("transform", `translate(${n(-F.lookX * 2.5)} ${n(-F.lookY * 1.5)})`);
+    refs.earL.setAttribute("transform", `rotate(${n(-F.ear + (twitch && twitchSide === 0 ? twitch : 0))} 68 70)`);
+    refs.earR.setAttribute("transform", `rotate(${n(F.ear - (twitch && twitchSide === 1 ? twitch : 0))} 172 70)`);
+    refs.cheeks.setAttribute("opacity", n(clamp(F.cheek, 0, 1)));
+
+    const kinds = ["round", "arc", "shut", "sleepy", "heart", "spiral", "star"] as const;
+    refs.eyes.forEach((e, i) => {
+      const open = i === 1 && winkT > 0 ? 0 : F.open;
+      let kind = F.eye;
+      if (kind === "wink") kind = i === 0 ? "round" : "arc";
+      if (kind === "round" && open < 0.16) kind = winkT > 0 && i === 1 ? "arc" : "shut";
+      if (winkT > 0 && i === 1 && (F.eye === "round" || F.eye === "wink")) kind = "arc";
+      for (const k of kinds) {
+        const el = e[k];
+        if (el) el.style.display = k === kind ? "" : "none";
+      }
+      e.g.setAttribute("transform", `translate(${n((i === 0 ? 94 : 146) + F.lookX * 2.6)} ${n(118 + F.lookY * 2.2)})`);
+      if (kind === "round") {
+        e.round.setAttribute("transform", `scale(${n(F.size)} ${n(F.size * Math.max(0.05, open))})`);
+      } else if (kind === "spiral" && e.spiral) {
+        e.spiral.setAttribute("transform", `rotate(${n(reduced ? 20 : t * 260 * (i ? -1 : 1))})`);
+      } else if (kind === "heart") {
+        e.heart.setAttribute("transform", `scale(${n(1.02 + Math.sin(t * 7) * 0.1)})`);
+      } else if (kind === "star" && e.star) {
+        e.star.setAttribute("transform", `scale(${n(1.02 + Math.sin(t * 6 + i) * 0.06)})`);
+      }
+    });
+
+    refs.bL.setAttribute("transform", `translate(94 ${n(94 + F.browY)}) rotate(${n(F.browA)})`);
+    refs.bR.setAttribute("transform", `translate(146 ${n(94 + F.browY + F.browR)}) rotate(${n(-F.browA)})`);
+    refs.bL.style.opacity = n(clamp(F.browO, 0, 1));
+    refs.bR.style.opacity = n(clamp(F.browO, 0, 1));
+
+    const mg = jobMouthGeometry(F.o, F.s, F.w, F.r);
+    refs.mClip.setAttribute("d", mg.d);
+    refs.mFill.setAttribute("d", mg.d);
+    refs.mLine.setAttribute("d", mg.d);
+    refs.teeth.setAttribute("x", (-mg.teethW / 2).toFixed(2));
+    refs.teeth.setAttribute("width", mg.teethW.toFixed(2));
+    refs.teeth.setAttribute("y", mg.teethY.toFixed(2));
+    refs.teeth.style.opacity = F.o > 0.2 && F.r < 0.5 ? "1" : "0";
+    refs.tongue.setAttribute("cx", "0");
+    refs.tongue.setAttribute("cy", mg.tongueY.toFixed(2));
+    refs.tongue.setAttribute("rx", mg.tongueRx.toFixed(2));
+    refs.tongue.setAttribute("ry", mg.tongueRy.toFixed(2));
+    refs.tongue.style.opacity = F.o > 0.16 ? "1" : "0";
+    if (refs.headgear) {
+      refs.headgear.setAttribute("transform", `translate(${n(-F.lookX * 1.2)} ${n(-F.lookY * 0.8)}) rotate(${n(-F.tilt * 0.12)} 120 76)`);
+    }
+
+    const prof = jobProfile;
+    let handL = { x: prof.handL.x + Math.sin(t * 1.7) * 1.8, y: prof.handL.y + Math.sin(t * 2.1) * 1.4 };
+    let handR = { x: prof.handR.x + Math.sin(t * 1.9 + 1) * 1.6, y: prof.handR.y + Math.sin(t * 2.3) * 1.2 };
+    let rotL = Math.sin(t * 1.5) * 3;
+    let rotR = Math.sin(t * 1.6 + 1) * 3;
+    let footL = { x: 0, y: 0, r: 0 };
+    let footR = { x: 0, y: 0, r: 0 };
+    let both = { x: 0, y: 0, r: 0 };
+    const waveSide: "L" | "R" = prof.handLFree || !prof.handRFree ? "L" : "R";
+    const isDragFly = mode2 === "drag" || mode2 === "fly";
+    const isDance = dancing || currentAction === "dance";
+    const isJump = currentAction === "jump";
+    const isSpin = currentAction === "spin";
+    const isWalk = currentAction === "walk";
+    const isHide = currentAction === "hide";
+    const isSing = currentAction === "sing";
+    const isCookie = currentAction === "cookie";
+    const talking = !!talkPlan || phaseTalking;
+    const beat = t * 8.7;
+    const s1 = Math.sin(beat), s2 = Math.sin(beat * 2);
+
+    if (asleep) {
+      handL = { x: prof.handL.x + 5, y: prof.handL.y + 10 };
+      handR = { x: prof.handR.x - 5, y: prof.handR.y + 10 };
+      rotL = 14; rotR = -14;
+      both = { x: 0, y: 4, r: 0 };
+    } else if (isDragFly) {
+      handL = { x: 24 + Math.sin(t * 8) * 4, y: 150 + Math.cos(t * 8) * 4 };
+      handR = { x: 216 + Math.cos(t * 8) * 4, y: 150 + Math.sin(t * 8) * 4 };
+      rotL = -18; rotR = 18;
+      both = { x: 0, y: -4, r: Math.sin(t * 10) * 3 };
+      footL = { x: 2, y: -6, r: -10 }; footR = { x: -2, y: -6, r: 10 };
+    } else if (isDance) {
+      const tl = (s1 + 1) / 2;
+      handL = { x: lerp(prof.handL.x - 2, 26, tl), y: lerp(prof.handL.y - 2, 102, tl) - Math.abs(s2) * 3 };
+      handR = { x: lerp(prof.handR.x + 2, 214, 1 - tl), y: lerp(prof.handR.y - 2, 106, 1 - tl) - Math.abs(s2) * 3 };
+      rotL = s1 * 20; rotR = -s1 * 20;
+      footL = { x: 0, y: -Math.max(0, s1) * 6, r: Math.max(0, s1) * 12 };
+      footR = { x: 0, y: -Math.max(0, -s1) * 6, r: -Math.max(0, -s1) * 12 };
+      both = { x: 0, y: -Math.abs(s1) * 5, r: s1 * 4 };
+    } else if (waving > 0) {
+      if (waveSide === "L") {
+        handL = { x: 24 + Math.sin(t * 13) * 11, y: 96 + Math.sin(t * 6.5) * 3 };
+        rotL = Math.sin(t * 13) * 24 - 8;
+      } else {
+        handR = { x: 216 - Math.sin(t * 13) * 11, y: 96 + Math.sin(t * 6.5) * 3 };
+        rotR = -(Math.sin(t * 13) * 24 - 8);
+      }
+      both = { x: 0, y: Math.sin(t * 13) * 1.5, r: Math.sin(t * 13) * 2 };
+    } else if (isJump) {
+      const jp = hop ? Math.sin(hop.p * Math.PI) : 0.65;
+      handL = { x: lerp(prof.handL.x - 2, 26, jp), y: lerp(prof.handL.y - 2, 104, jp) };
+      handR = { x: lerp(prof.handR.x + 2, 214, jp), y: lerp(prof.handR.y - 2, 104, jp) };
+      rotL = -jp * 15; rotR = jp * 15;
+      footL = { x: 3 * jp, y: -6 * jp, r: -13 * jp };
+      footR = { x: -3 * jp, y: -6 * jp, r: 13 * jp };
+      both = { x: 0, y: -jp * 7, r: jp * 2 };
+    } else if (isSpin) {
+      handL = { x: 22, y: 138 };
+      handR = { x: 218, y: 138 };
+      rotL = -12; rotR = 12;
+      both = { x: 0, y: -4, r: 0 };
+      footL = { x: 2, y: -5, r: -10 }; footR = { x: -2, y: -5, r: 10 };
+    } else if (isWalk) {
+      const step = Math.sin(t * 11);
+      handL = { x: prof.handL.x + step * 10, y: prof.handL.y - Math.max(0, step) * 7 };
+      handR = { x: prof.handR.x - step * 8, y: prof.handR.y - Math.max(0, -step) * 6 };
+      rotL = step * 10; rotR = -step * 8;
+      footL = { x: step * 4, y: -Math.max(0, step) * 6, r: step * 12 };
+      footR = { x: -step * 4, y: -Math.max(0, -step) * 6, r: -step * 12 };
+      both = { x: step * 2, y: -Math.abs(step) * 3, r: step * 2 };
+    } else if (isHide) {
+      handL = { x: prof.handL.x + 4, y: prof.handL.y - 8 };
+      handR = { x: prof.handR.x - 4, y: prof.handR.y - 8 };
+      both = { x: 0, y: 3, r: 0 };
+      footL = { x: 0, y: -2, r: 0 }; footR = { x: 0, y: -2, r: 0 };
+    } else if (isCookie && chewing > 0) {
+      handL = { x: 84 + Math.sin(t * 13) * 2, y: 146 };
+      rotL = 18;
+      both = { x: 0, y: Math.sin(t * 24) * 2, r: 0 };
+    } else if (isSing) {
+      handL = { x: 38 + Math.sin(t * 5) * 9, y: 132 + Math.sin(t * 4) * 8 };
+      rotL = Math.sin(t * 5) * 14;
+      handR = { x: prof.handR.x + Math.sin(t * 5) * 4, y: prof.handR.y - 10 + Math.sin(t * 3) * 3 };
+      rotR = Math.sin(t * 5 + 1) * 10;
+      footL = { x: 0, y: -Math.max(0, Math.sin(t * 6)) * 3, r: Math.max(0, Math.sin(t * 6)) * 6 };
+      footR = { x: 0, y: -Math.max(0, -Math.sin(t * 6)) * 3, r: -Math.max(0, -Math.sin(t * 6)) * 6 };
+      both = { x: Math.sin(t * 5) * 2, y: -Math.abs(Math.sin(t * 4)) * 4, r: Math.sin(t * 4) * 3 };
+    } else if (talking) {
+      handL = { x: prof.handL.x + 4, y: prof.handL.y - 22 + Math.sin(t * 5) * 6 };
+      rotL = Math.sin(t * 5) * 10;
+      both = { x: 0, y: Math.sin(t * 4) * 1.5, r: Math.sin(t * 4.2) * 2 };
+    }
+
+    const jdt = Math.min(0.05, Math.max(0.001, dt || 0.016));
+    jobFootLX += (footL.x - jobFootLX) * ease(jdt, 16);
+    jobFootLY += (footL.y - jobFootLY) * ease(jdt, 16);
+    jobFootLRot += (footL.r - jobFootLRot) * ease(jdt, 16);
+    jobFootRX += (footR.x - jobFootRX) * ease(jdt, 16);
+    jobFootRY += (footR.y - jobFootRY) * ease(jdt, 16);
+    jobFootRRot += (footR.r - jobFootRRot) * ease(jdt, 16);
+    if (refs.footL) refs.footL.setAttribute("transform", `translate(${n(jobFootLX)} ${n(jobFootLY)}) rotate(${n(jobFootLRot)} ${n(prof.footL.x)} ${n(prof.footL.y)})`);
+    if (refs.footR) refs.footR.setAttribute("transform", `translate(${n(jobFootRX)} ${n(jobFootRY)}) rotate(${n(jobFootRRot)} ${n(prof.footR.x)} ${n(prof.footR.y)})`);
+
+    if (prof.hands === "separate") {
+      jobHandLX += (handL.x - jobHandLX) * ease(jdt, 16);
+      jobHandLY += (handL.y - jobHandLY) * ease(jdt, 16);
+      jobHandRX += (handR.x - jobHandRX) * ease(jdt, 16);
+      jobHandRY += (handR.y - jobHandRY) * ease(jdt, 16);
+      jobHandLRot += (rotL - jobHandLRot) * ease(jdt, 15);
+      jobHandRRot += (rotR - jobHandRRot) * ease(jdt, 15);
+      if (refs.handL) {
+        const dx = jobHandLX - prof.handL.x, dy = jobHandLY - prof.handL.y;
+        refs.handL.setAttribute("transform", `translate(${n(dx)} ${n(dy)}) rotate(${n(jobHandLRot)} ${n(prof.handL.x)} ${n(prof.handL.y)})`);
+      }
+      if (refs.handR) {
+        const dx = jobHandRX - prof.handR.x, dy = jobHandRY - prof.handR.y;
+        refs.handR.setAttribute("transform", `translate(${n(dx)} ${n(dy)}) rotate(${n(jobHandRRot)} ${n(prof.handR.x)} ${n(prof.handR.y)})`);
+      }
+      const armD = (sx: number, sy: number, hx: number, hy: number, side: "L" | "R") => {
+        const dx = hx - sx, dy = hy - sy, len = Math.hypot(dx, dy) || 1;
+        let px = -dy / len, py = dx / len;
+        if ((side === "L" && px > 0) || (side === "R" && px < 0)) { px = -px; py = -py; }
+        const cx = (sx + hx) / 2 + px * 8, cy = (sy + hy) / 2 + py * 8;
+        return `M${n(sx)} ${n(sy)} Q${n(cx)} ${n(cy)} ${n(hx)} ${n(hy)}`;
+      };
+      const dL = armD(60, 166, jobHandLX, jobHandLY, "L");
+      const dR = armD(180, 166, jobHandRX, jobHandRY, "R");
+      if (refs.armLOut) refs.armLOut.setAttribute("d", dL);
+      if (refs.armLIn) refs.armLIn.setAttribute("d", dL);
+      if (refs.armROut) refs.armROut.setAttribute("d", dR);
+      if (refs.armRIn) refs.armRIn.setAttribute("d", dR);
+    } else if (refs.handsBoth) {
+      jobBothX += (both.x - jobBothX) * ease(jdt, 14);
+      jobBothY += (both.y - jobBothY) * ease(jdt, 14);
+      jobBothRot += (both.r - jobBothRot) * ease(jdt, 14);
+      refs.handsBoth.setAttribute("transform", `translate(${n(jobBothX)} ${n(jobBothY)}) rotate(${n(jobBothRot)} 120 192)`);
+    }
+  }
+
+  function drawRig(now: number, t: number, dt: number) {
     if (refs.staticRig) return;
+    if (refs.jobRig) { drawJobRig(t, dt); return; }
     const n = (v: number) => v.toFixed(2);
     refs.face.setAttribute("transform", `translate(${n(F.lookX * 11)} ${n(F.lookY * 8)})`);
     refs.shine.setAttribute("transform", `translate(${n(-F.lookX * 4)} 0) rotate(-9 84 60)`);
@@ -1360,13 +1675,15 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     refs.eyes.forEach((e, i) => {
       const open = i === 1 && winkT > 0 ? 0 : F.open;
       let kind = F.eye;
+      if (kind === "wink") kind = i === 0 ? "round" : "arc";
       if (kind === "round" && open < 0.16) kind = winkT > 0 && i === 1 ? "arc" : "shut";
-      const kinds: Array<"round" | "arc" | "shut" | "heart" | "spiral"> = ["round", "arc", "shut", "heart", "spiral"];
-      for (const k of kinds) e[k].style.display = k === kind ? "" : "none";
+      const kinds: Array<"round" | "arc" | "shut" | "heart" | "spiral" | "star"> = ["round", "arc", "shut", "heart", "spiral", "star"];
+      for (const k of kinds) { const el = e[k]; if (el) el.style.display = k === kind ? "" : "none"; }
       e.g.setAttribute("transform", `translate(${n((i ? 133 : 67) + F.lookX * 3)} ${n(112 + F.lookY * 3)})`);
       if (kind === "round") e.round.setAttribute("transform", `scale(${n(F.size)} ${n(F.size * open)})`);
       if (kind === "spiral") e.spiral.setAttribute("transform", `rotate(${n(reduced ? 20 : t * 260 * (i ? -1 : 1))})`);
       if (kind === "heart") e.heart.setAttribute("transform", `scale(${n(1.02 + Math.sin(t * 7) * 0.1)})`);
+      if (kind === "star" && e.star) e.star.setAttribute("transform", `scale(${n(1.02 + Math.sin(t * 6 + i) * 0.06)})`);
     });
 
     refs.bL.setAttribute("transform", `translate(67 ${n(84 + F.browY)}) rotate(${n(F.browA)})`);
@@ -1530,7 +1847,9 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     sq += sqv * dt;
 
     // ── expression targets
-    const T: FaceParams = { ...BASE, ...MOODS[mood].f };
+    const T: FaceParams = jobRig && jobMoods
+      ? { ...baseFace, ...jobMoods[mood] }
+      : { ...BASE, ...MOODS[mood].f };
     if (now - glanceAt > 0) {
       glance = { x: rnd(-1, 1), y: rnd(-0.6, 0.6) };
       glanceAt = now + rnd(900, 2800);
@@ -1640,12 +1959,12 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (rig) rig.style.transform = `translateY(${off.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg) scale(${(1 + s * 0.75).toFixed(3)},${(1 - s).toFixed(3)})`;
     if (refs.svg) refs.svg.style.transform = `rotate(${spin.toFixed(2)}deg)`;
 
-    drawRig(now, t);
+    drawRig(now, t, dt);
 
     if (waving > 0) waving -= dt;
     const wv = waving > 0 ? 1 : 0;
     pawY += (wv - pawY) * e(14);
-    if (!refs.staticRig) {
+    if (!refs.staticRig && !refs.jobRig && refs.pR && refs.pL) {
       const pd = dancing ? Math.sin(t * Math.PI * 2) * 16 : 0;
       refs.pR.setAttribute("transform", `translate(${(140 + pawY * 48).toFixed(2)} ${(180 - pawY * 88 - Math.max(0, pd) * 2).toFixed(2)}) rotate(${(pawY * (Math.sin(t * 15) * 32 - 40)).toFixed(2)} 0 14)`);
       refs.pL.setAttribute("transform", `translate(60 ${(180 - Math.max(0, -pd) * 2).toFixed(2)})`);

@@ -1,8 +1,9 @@
+// @ts-nocheck -- generated SVG-drawing expressions use JS-style optional args.
 // The 100 job mascots ("Pip at Work") — hand-built SVG characters with fixed
 // names, outfits, props and palettes. Pure string generation: runs in Node
 // (server) and in the browser/widget runtime with no dependencies.
 // Exposes the catalog metadata and a deterministic SVG renderer.
-// @ts-nocheck -- generated SVG-drawing expressions use JS-style optional args.
+import { jobBaseFace, jobMouthGeometry } from "./rig-profile";
 /* ───────── palette + drawing helpers ───────── */
 const INK='#2a1b4a',W='#fff',GOLD='#ffc933',RED='#ef4d5e',BLUE='#4aa8e8',NAVY='#33407a',GREEN='#46b877',
  BROWN='#9a6334',TAN='#e8bd74',GREY='#b9c2d4',STEEL='#8793ad',DARK='#3d3b57',PINK='#ff7aa8',SKY='#b4e6fb',
@@ -81,36 +82,6 @@ const FITS: Record<string, (...args: any[]) => string> = {
  none:()=>''
 };
 
-/* ───────── faces ───────── */
-const glossy=(x,y=118,rx=12.5,ry=16,dx=0)=>E(x,y,rx,ry,'#241a3d')+C(x-4+dx,y-7,5,W)+C(x+4.5+dx,y+6,2.6,W,'opacity=".75"');
-const arcU=x=>L(`M${x-13} 122Q${x} 102 ${x+13} 122`,'#241a3d',6,'stroke-linecap="round"');
-const arcD=x=>L(`M${x-13} 114Q${x} 130 ${x+13} 114`,'#241a3d',6,'stroke-linecap="round"');
-const brows=(l,r)=>L(l,'#241a3d',5,'stroke-linecap="round"')+L(r,'#241a3d',5,'stroke-linecap="round"');
-const EYES: Record<string, () => string> = {
- open:()=>glossy(94)+glossy(146),
- happy:()=>arcU(94)+arcU(146),
- calm:()=>arcD(94)+arcD(146),
- wink:()=>glossy(94)+arcU(146),
- wide:()=>glossy(94,116,14,18)+glossy(146,116,14,18),
- side:()=>glossy(94,118,12.5,16,3)+glossy(146,118,12.5,16,3)+brows('M82 98Q94 92 106 98','M134 93Q146 86 158 93'),
- bold:()=>glossy(94,120,12,14)+glossy(146,120,12,14)+brows('M80 96L108 104','M160 96L132 104'),
- soft:()=>glossy(94)+glossy(146)+brows('M82 96Q90 91 104 93','M158 96Q150 91 136 93'),
- sleepy:()=>[94,146].map(x=>P(`M${x-13} 118Q${x} 119 ${x+13} 118C${x+13} 138 ${x-13} 138 ${x-13} 118Z`,'#241a3d')+C(x-4,123,2.6,W)+L(`M${x-15} 117H${x+15}`,'#241a3d',4,'stroke-linecap="round"')).join(''),
- star:()=>[94,146].map(x=>star(x,118,17,'#241a3d')+C(x-3,115,3,W)).join('')
-};
-const M4='#4a1238',TG='#ff7597';
-const MOUTHS: Record<string, () => string> = {
- open:()=>P('M104 141Q120 165 136 141Z',M4,STK)+E(120,150,7,3.6,TG),
- smile:()=>L('M105 142Q120 156 135 142',M4,4.5,'stroke-linecap="round"'),
- grin:()=>P('M98 140Q120 144 142 140Q138 160 120 160Q102 160 98 140Z',M4,STK)+P('M101 142.5Q120 146 139 142.5L137 147Q120 150 103 147Z',W),
- o:()=>E(120,148,7,8,M4,STK),
- sing:()=>E(120,149,11,12,M4,STK)+E(120,155,7,4,TG),
- flat:()=>L('M110 148H130',M4,4.5,'stroke-linecap="round"'),
- smirk:()=>L('M106 148Q124 154 136 139',M4,4.5,'stroke-linecap="round"'),
- tongue:()=>P('M112 148Q111 164 121 163Q130 162 128 148Z',TG,STK)+L('M104 143Q120 156 136 143',M4,4.5,'stroke-linecap="round"'),
- cat:()=>L('M104 143Q112 154 120 144Q128 154 136 143',M4,4,'stroke-linecap="round"'),
- buck:()=>L('M105 141Q120 154 135 141',M4,4.5,'stroke-linecap="round"')+R(112,148,8,9,W,2,STK)+R(120,148,8,9,W,2,STK)
-};
 /* face accessories */
 const rings=(r,c=INK,f='rgba(255,255,255,.05)')=>G(`stroke="${c}" stroke-width="4.5"`,C(94,118,r,f),C(146,118,r,f),L(`M${94+r} 116Q120 110 ${146-r} 116`,c,4.5),L(`M${94-r} 115L${62} 108M${146+r} 115L${178} 108`,c,4));
 const FACE: Record<string, () => string> = {
@@ -402,7 +373,6 @@ quest:()=>T(212,66,'?',30,BLUE)+T(30,76,'!',26,ORANGE)
 };
 /* [name, job, hue, line, look, kit]
    look: e ears · fit outfit · h headgear · ey eyes · m mouth · fa face · r/l right/left hand · f both hands · b behind · o over body · fx extras */
-const CATS: string[] = ['Front desk & support','Health & wellbeing','Teaching','Food & drink','Animals & outdoors','Travel & transport','Business','Creative & stage','Trades & logistics','Tech & science'];
 const M: any[] = [
 /* support */
 ['Pip','Support Assistant',44,"Press my face. I'm listening.",{e:'bear',fit:['tee','#6c5ce7',heart(120,197,9,W,NS)],h:'headset',r:'chatcheck'},'Headset · solved-chat bubble · heart tee'],
@@ -522,57 +492,201 @@ Object.assign(ITEMS,{
 });
 const ITEM_SHIFT={ukulele:[-4,-4],deskbell:[0,4],binocs:[0,4],bigpillow:[0,2],apple:[0,-10],medbag:[0,22],firstaid:[2,22],rxbottle:[0,-14],honey:[2,-12],suitcase:[2,30],briefcase:[0,22],pan:[-7,0],plug:[2,-10],camera:[0,2],podium:[0,0],cart:[0,-2]};
 
-function mascot(i: number, id: string, over?: any) {
- const [name, job, h, , base] = M[i], o: any = { ...base, ...over };
- const u=id+i;
- const pawC=`hsl(${h} 72% 80%)`, line=`hsl(${h} 42% 36%)`;
- const inner=`hsl(${h} 85% 86%)`, earC=`hsl(${h} 66% 68%)`;
- const O=`stroke="${line}" stroke-width="3.5" stroke-linejoin="round"`;
- const paws=o.glove||pawC;
- const item=(k: string) => { const d = ITEM_SHIFT[k] || [0, 0], v = ITEMS[k]().replace(/fill="PAW"/g, `fill="${paws}"`); return d[0] || d[1] ? at(d[0], d[1], v) : v; };
- const hand=(x,y,f=paws)=>E(x,y,14,12,f,STK)+L(`M${x-4} ${y+6}v5M${x+4} ${y+6}v5`,INK,1.6,'opacity=".45"');
- const FX=(o.fx||[]).map(k=>item(k)).join('');
- const [fit,...fa]=o.fit||['none'];
 
- let s=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 252 252" width="100%" height="100%" class="mascot bav-svg" role="img" aria-label="${name}, ${job}" focusable="false">
+/* ───────── dynamic rig helpers (job mascots) ───────── */
+const JOB_EYE_SHAPES: Record<string, string> = {
+  round: '<g class="bav-round"><ellipse rx="12.5" ry="16" fill="#241a3d"/><circle cx="-4.4" cy="-7" r="5.2" fill="#fff"/><circle cx="4.6" cy="6" r="2.6" fill="#fff" opacity=".75"/></g>',
+  arc: '<path class="bav-arc" d="M-13 5Q0 -15 13 5" fill="none" stroke="#241a3d" stroke-width="6" stroke-linecap="round"/>',
+  shut: '<path class="bav-shut" d="M-13 -1Q0 12 13 -1" fill="none" stroke="#241a3d" stroke-width="6" stroke-linecap="round"/>',
+  heart: '<path class="bav-heart" d="M0 16C-26 0 -17 -18 -7 -15C-2 -14 0 -9 0 -8C0 -9 2 -14 7 -15C17 -18 26 0 0 16Z" fill="#f0316f"/>',
+  spiral: '<path class="bav-spiral" d="M0 0C3 -4 7 0 4 4C0 9 -8 5 -7 -2C-6 -11 6 -13 11 -5C16 5 8 15 -2 14" fill="none" stroke="#241a3d" stroke-width="4" stroke-linecap="round"/>',
+  star: '<path class="bav-star" d="M0 -16L4.5 -4.5L16 0L4.5 4.5L0 16L-4.5 4.5L-16 0L-4.5 -4.5Z" fill="#241a3d"/>',
+  sleepy: '<g class="bav-sleepy"><path d="M-13 0Q0 1 13 0C13 20 -13 20 -13 0Z" fill="#241a3d"/><circle cx="-4" cy="5" r="2.6" fill="#fff"/><path d="M-15 -1H15" fill="none" stroke="#241a3d" stroke-width="4" stroke-linecap="round"/></g>',
+};
+
+function jobEyeGroup(side: "L" | "R", baseEye: string, baseSize: number) {
+  const initial =
+    baseEye === "wink" ? (side === "L" ? "round" : "arc")
+    : baseEye === "star" ? "star"
+    : baseEye === "arc" ? "arc"
+    : baseEye === "shut" ? "shut"
+    : baseEye === "sleepy" ? "sleepy"
+    : "round";
+  const markup = ["round", "arc", "shut", "sleepy", "heart", "spiral", "star"].map((k) => {
+    let inner = JOB_EYE_SHAPES[k];
+    if (k === "round" && baseEye === "round" && Math.abs(baseSize - 1) > 0.01) {
+      inner = inner.replace('<g class="bav-round">', `<g class="bav-round" transform="scale(${baseSize})">`);
+    }
+    if (k === initial) return inner;
+    if (inner.startsWith("<g ")) return inner.replace(/^<g /, '<g style="display:none" ');
+    return inner.replace(/^<path /, '<path style="display:none" ');
+  }).join("");
+  return `<g class="bav-e${side}" transform="translate(${side === "L" ? 94 : 146} 118)">${markup}</g>`;
+}
+
+function jobBrowMarkup(side: "L" | "R", base: any) {
+  const x = side === "L" ? 94 : 146;
+  const y = 94 + base.browY + (side === "R" ? base.browR : 0);
+  const rot = side === "L" ? base.browA : -base.browA;
+  return `<path class="bav-b${side}" d="M-11 2Q0 -4 11 2" fill="none" stroke="#241a3d" stroke-width="5" stroke-linecap="round" opacity="${Number(base.browO || 0).toFixed(2)}" transform="translate(${x} ${y}) rotate(${rot})"/>`;
+}
+
+function jobMouthMarkup(base: any, u: string) {
+  const m = base.mouth;
+  const g = jobMouthGeometry(m.o, m.s, m.w, m.r);
+  const teethOp = m.o > 0.2 && m.r < 0.5 ? 1 : 0;
+  const tongueOp = m.o > 0.16 ? 1 : 0;
+  return `<g class="bav-mouth" transform="translate(120 144)">
+    <clipPath id="jm${u}"><path class="bav-mClip" d="${g.d}"/></clipPath>
+    <path class="bav-mFill" d="${g.d}" fill="#4a1238" stroke="none"/>
+    <g clip-path="url(#jm${u})" stroke="none">
+      <rect class="bav-teeth" x="${(-g.teethW / 2).toFixed(2)}" y="${g.teethY.toFixed(2)}" width="${g.teethW.toFixed(2)}" height="9" rx="4" fill="#fff" style="opacity:${teethOp}"/>
+      <ellipse class="bav-tongue" cx="0" cy="${g.tongueY.toFixed(2)}" rx="${g.tongueRx.toFixed(2)}" ry="${g.tongueRy.toFixed(2)}" fill="#ff7597" style="opacity:${tongueOp}"/>
+    </g>
+    <path class="bav-mLine" d="${g.d}" fill="none" stroke="#2a1b4a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>`;
+}
+
+function jobArmPath(sx: number, sy: number, hx: number, hy: number, side: "L" | "R") {
+  const dx = hx - sx, dy = hy - sy;
+  const len = Math.hypot(dx, dy) || 1;
+  let px = -dy / len, py = dx / len;
+  if ((side === "L" && px > 0) || (side === "R" && px < 0)) { px = -px; py = -py; }
+  const cx = (sx + hx) / 2 + px * 8;
+  const cy = (sy + hy) / 2 + py * 8;
+  return `M${sx} ${sy} Q${cx.toFixed(2)} ${cy.toFixed(2)} ${hx} ${hy}`;
+}
+
+function jobEarsMarkup(kind: string, earC: string, inner: string) {
+  const splitKinds = ["bear", "cat", "bunny", "flop", "tiny", "horn", "mouse", "fox", "wing"];
+  if (splitKinds.includes(kind)) {
+    const raw = EARS[kind](earC, inner);
+    const idx = raw.indexOf('<g transform="matrix(-1 0 0 1 240 0)">');
+    if (idx > 0) {
+      return `<g class="bav-earL">${raw.slice(0, idx)}</g><g class="bav-earR">${raw.slice(idx)}</g>`;
+    }
+  }
+  return `<g class="bav-earL"></g><g class="bav-earR"></g><g class="bav-ears-static">${EARS[kind](earC, inner)}</g>`;
+}
+
+function mascot(i: number, id: string, over?: any) {
+  const [name, job, h, , base] = M[i], o: any = { ...base, ...over };
+  const u = id + i;
+  const pawC = `hsl(${h} 72% 80%)`, line = `hsl(${h} 42% 36%)`, bodyMid = `hsl(${h} 76% 72%)`;
+  const inner = `hsl(${h} 85% 86%)`, earC = `hsl(${h} 66% 68%)`, cheek = `hsl(${h} 95% 62%)`;
+  const O = `stroke="${line}" stroke-width="3.5" stroke-linejoin="round"`;
+  const STK = `stroke="#2a1b4a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"`;
+  const paws = o.glove || pawC;
+  const item = (k: string) => {
+    const d = ITEM_SHIFT[k] || [0, 0], v = ITEMS[k]().replace(/fill="PAW"/g, `fill="${paws}"`);
+    return d[0] || d[1] ? at(d[0], d[1], v) : v;
+  };
+  const hand = (x: number, y: number, f = paws) => E(x, y, 14, 12, f, STK) + L(`M${x - 4} ${y + 6}v5M${x + 4} ${y + 6}v5`, INK, 1.6, 'opacity=".45"');
+  const FX = (o.fx || []).map((k: string) => item(k)).join('');
+  const [fit, ...fa] = o.fit || ['none'];
+  const baseFace = jobBaseFace(o.ey, o.m);
+  const faces = o.fa || [];
+  const bothHands = !!(o.f || o.namaste);
+
+  let restLX = 44, restLY = 180, restRX = 196, restRY = 180;
+  if (o.nopaws) { restLX = 62; restLY = 184; restRX = 178; restRY = 184; }
+  if (o.shh) { restLX = 117; restLY = 184; }
+  const canArmL = !bothHands && !o.bare && !o.shh;
+  const canArmR = !bothHands && !o.bare;
+
+  const attrs = [
+    'data-rig="job"',
+    `data-eye="${baseFace.eye}"`,
+    `data-eye-size="${baseFace.eyeSize}"`,
+    `data-mouth="${baseFace.mouthStyle}"`,
+    `data-mouth-o="${baseFace.mouth.o}"`,
+    `data-mouth-s="${baseFace.mouth.s}"`,
+    `data-mouth-w="${baseFace.mouth.w}"`,
+    `data-mouth-r="${baseFace.mouth.r}"`,
+    `data-brow-o="${baseFace.browO}"`,
+    `data-brow-a="${baseFace.browA}"`,
+    `data-brow-y="${baseFace.browY}"`,
+    `data-brow-r="${baseFace.browR}"`,
+    `data-hands="${bothHands ? "both" : "separate"}"`,
+    `data-hand-l="${restLX} ${restLY}"`,
+    `data-hand-r="${restRX} ${restRY}"`,
+    `data-hand-l-free="${!o.l || o.bare ? 1 : 0}"`,
+    `data-hand-r-free="${!o.r || o.bare ? 1 : 0}"`,
+    `data-arm-l="${canArmL ? 1 : 0}"`,
+    `data-arm-r="${canArmR ? 1 : 0}"`,
+    'data-foot-l="92 213"',
+    'data-foot-r="148 213"',
+  ].join(' ');
+
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 252 252" width="100%" height="100%" class="mascot bav-svg" role="img" aria-label="${name}, ${job}" focusable="false" ${attrs}>
 <defs>
 <radialGradient id="g${u}" cx=".36" cy=".28" r=".85"><stop offset="0" stop-color="hsl(${h},92%,85%)"/><stop offset=".55" stop-color="hsl(${h},76%,72%)"/><stop offset="1" stop-color="hsl(${h},58%,57%)"/></radialGradient>
 <clipPath id="c${u}"><path d="${BODY}"/></clipPath>
 </defs>`;
- s+=E(120,226,82,9,'rgba(42,27,74,.13)','class="mascot-ground"');
- s+=G(STK,...(o.b||[]).map(item));
- s+=G(O,EARS[o.e](earC,inner));
- if(!o.nofeet){ s+= o.feet==='fins'?G(STK,ITEMS.fins()):G(O,E(92,213,19,12,earC),E(148,213,19,12,earC)); }
- s+=P(BODY,`url(#g${u})`);
- s+=G(`clip-path="url(#c${u})"`,G(STK,FITS[fit](...fa)),P('M38 141C38 193 73 213 120 213C167 213 202 193 202 141C196 190 164 204 120 204C76 204 44 190 38 141Z','rgba(30,14,60,.14)'));
- s+=L(BODY,line,3.5);
- s+=E(82,76,24,11,'rgba(255,255,255,.55)','transform="rotate(-28 82 76)"')+C(62,95,4.5,'rgba(255,255,255,.6)');
- s+=E(68,140,13,8,`hsl(${h} 95% 62%)`,'opacity=".55"')+E(172,140,13,8,`hsl(${h} 95% 62%)`,'opacity=".55"');
- const faces=o.fa||[];
- s+=G('class="eyes"',EYES[o.ey||'open']());
- s+=G('class="mouth"',MOUTHS[o.m||'open']());
- s+=G(STK,...faces.map(k=>FACE[k]()));
- s+=G(STK,HEADS[o.h||'none']());
- s+=G(STK,...(o.o||[]).map(k=>ITEMS[k]?item(k):k));
+  s += E(120, 226, 82, 9, 'rgba(42,27,74,.13)', 'class="mascot-ground"');
+  s += G(STK, ...(o.b || []).map(item));
+  s += G(O, jobEarsMarkup(o.e, earC, inner));
+  if (!o.nofeet) {
+    if (o.feet === 'fins') {
+      s += G(STK, ITEMS.fins());
+    } else {
+      s += `<g class="bav-footL" stroke="${line}" stroke-width="3.5">${E(92, 213, 19, 12, earC)}</g>`;
+      s += `<g class="bav-footR" stroke="${line}" stroke-width="3.5">${E(148, 213, 19, 12, earC)}</g>`;
+    }
+  }
+  s += P(BODY, `url(#g${u})`);
+  s += G(`clip-path="url(#c${u})"`, G(STK, FITS[fit](...fa)), P('M38 141C38 193 73 213 120 213C167 213 202 193 202 141C196 190 164 204 120 204C76 204 44 190 38 141Z', 'rgba(30,14,60,.14)'));
+  s += L(BODY, line, 3.5);
+  s += `<g class="bav-shine">${E(82, 76, 24, 11, 'rgba(255,255,255,.55)', 'transform="rotate(-28 82 76)"')}${C(62, 95, 4.5, 'rgba(255,255,255,.6)')}</g>`;
+  s += `<g class="bav-face">`;
+  s += `<g class="bav-cheeks" opacity=".55">${E(68, 140, 13, 8, cheek)}${E(172, 140, 13, 8, cheek)}</g>`;
+  s += jobBrowMarkup('L', baseFace) + jobBrowMarkup('R', baseFace);
+  s += jobEyeGroup('L', baseFace.eye, baseFace.eyeSize) + jobEyeGroup('R', baseFace.eye, baseFace.eyeSize);
+  s += jobMouthMarkup(baseFace, u);
+  s += G(STK, ...faces.map((k: string) => FACE[k]()));
+  s += `</g>`;
+  s += `<g class="bav-headgear">${G(STK, HEADS[o.h || 'none']())}</g>`;
+  s += `<g class="bav-over">${G(STK, ...(o.o || []).map((k: string) => ITEMS[k] ? item(k) : k))}</g>`;
 
- const RH=[196,180], LH=[44,180];
- if(o.f){
-   s+=G(STK,at(120,188,item(o.f)));
-   s+=hand(54,192)+hand(186,192);
- } else if(!o.nopaws){
-   if(o.namaste){
-     s+=P('M119 160Q104 172 104 190Q112 196 119 190ZM121 160Q136 172 136 190Q128 196 121 190Z',paws,STK)+hand(RH[0]-4,RH[1]+8);
-     s+=G(STK,at(RH[0]+4,RH[1],item(o.r)))+hand(44,188);
-   } else {
-     if(o.l){ s+=G(STK,at(LH[0],LH[1],item(o.l)));
-       if(o.shh) s+=G(STK,R(112,146,14,36,paws,7));
-       if(!o.bare) s+=o.shh?hand(117,184):hand(...LH);
-     } else s+=hand(42,178);
-     if(o.r){ s+=G(STK,at(RH[0],RH[1],item(o.r))); if(!o.bare) s+=hand(...RH);} else s+=hand(198,178);
-   }
- } else { s+=hand(62,184)+hand(178,184); }
- s+=G(STK,FX);
- return s+'</svg>';
+  if (bothHands) {
+    let both = '';
+    if (o.f) {
+      both += G(STK, at(120, 188, item(o.f)));
+      both += hand(54, 192) + hand(186, 192);
+    } else if (o.namaste) {
+      both += P('M119 160Q104 172 104 190Q112 196 119 190ZM121 160Q136 172 136 190Q128 196 121 190Z', paws, STK) + hand(192, 188);
+      both += G(STK, at(200, 180, item(o.r))) + hand(44, 188);
+    }
+    s += `<g class="bav-hands-both">${both}</g>`;
+  } else {
+    let left = '';
+    let right = '';
+    if (o.nopaws) {
+      left += hand(restLX, restLY);
+      right += hand(restRX, restRY);
+    } else {
+      if (o.l) {
+        left += G(STK, at(restLX, restLY, item(o.l)));
+        if (o.shh) left += G(STK, R(112, 146, 14, 36, paws, 7));
+        if (!o.bare) left += o.shh ? hand(117, 184) : hand(restLX, restLY);
+      } else if (!o.bare) left += hand(restLX, restLY);
+      if (o.r) {
+        right += G(STK, at(restRX, restRY, item(o.r)));
+        if (!o.bare) right += hand(restRX, restRY);
+      } else if (!o.bare) right += hand(restRX, restRY);
+    }
+    if (canArmL) {
+      const dL = jobArmPath(60, 166, restLX, restLY, 'L');
+      s += `<g class="bav-armL"><path class="bav-armL-out" d="${dL}" fill="none" stroke="${line}" stroke-width="20" stroke-linecap="round"/><path class="bav-armL-in" d="${dL}" fill="none" stroke="${bodyMid}" stroke-width="14" stroke-linecap="round"/></g>`;
+    }
+    if (canArmR) {
+      const dR = jobArmPath(180, 166, restRX, restRY, 'R');
+      s += `<g class="bav-armR"><path class="bav-armR-out" d="${dR}" fill="none" stroke="${line}" stroke-width="20" stroke-linecap="round"/><path class="bav-armR-in" d="${dR}" fill="none" stroke="${bodyMid}" stroke-width="14" stroke-linecap="round"/></g>`;
+    }
+    s += `<g class="bav-handL">${left}</g><g class="bav-handR">${right}</g>`;
+  }
+  s += G(STK, FX);
+  return s + '</svg>';
 }
 
 /* ───────── catalog metadata + exports ───────── */
@@ -608,7 +722,7 @@ const CATEGORY_META = [
   { id: "tech", label: "Tech & science", labelFa: "فناوری و علم" },
 ] as const;
 
-export const JOB_MASCOT_IDS = ["pip", "onboardy", "hana", "connie", "coco", "riri", "chip", "tilly", "sunny", "mimi", "dot", "nib", "dena", "pill", "pim", "vivi", "thea", "yoyo", "finn", "snoozy", "tessa", "professor-pomp", "lulu", "toto", "cappy", "melody", "arty", "sizzle", "ling", "deb", "bean", "choux", "buns", "vino", "bubbles", "wally", "pipo", "suki", "fork", "remy", "gizmo", "zeke", "roo", "greta", "fifi", "buzz", "barnaby", "fin", "lou", "milo", "pelly", "fae", "toot", "bip", "taz", "sal", "cap", "dodo", "gogo", "mimo", "abacus", "binks", "lex", "juju", "ria", "sol", "moxie", "sosa", "quill", "evie", "flash", "vee", "gee", "inky", "ani", "mellow", "decks", "soprano", "ace", "mystic", "max", "volt", "pete", "chisel", "sparky", "arch", "brick", "scoop", "frankie", "roady", "dev", "cy", "q", "robo", "dex", "astra", "wisp", "sprocket", "lumen", "nova"] as const;
+export const JOB_MASCOT_IDS = ["pip-support", "onboardy", "hana", "connie", "coco", "riri", "chip", "tilly", "sunny", "mimi", "dot", "nib", "dena", "pill", "pim", "vivi", "thea", "yoyo", "finn", "snoozy", "tessa", "professor-pomp", "lulu", "toto", "cappy", "melody", "arty", "sizzle", "ling", "deb", "bean", "choux", "buns", "vino", "bubbles", "wally", "pipo", "suki", "fork", "remy", "gizmo", "zeke", "roo", "greta", "fifi", "buzz", "barnaby", "fin", "lou", "milo", "pelly", "fae", "toot", "bip", "taz", "sal", "cap", "dodo", "gogo", "mimo", "abacus", "binks", "lex", "juju", "ria", "sol", "moxie", "sosa", "quill", "evie", "flash", "vee", "gee", "inky", "ani", "mellow", "decks", "soprano", "ace", "mystic", "max", "volt", "pete", "chisel", "sparky", "arch", "brick", "scoop", "frankie", "roady", "dev", "cy", "q", "robo", "dex", "astra", "wisp", "sprocket", "lumen", "nova"] as const;
 
 export const JOB_MASCOT_CATEGORIES: JobMascotCategory[] = CATEGORY_META.map((c) => ({ ...c }));
 

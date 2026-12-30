@@ -2111,6 +2111,8 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       host: document.body,
       anchorEl: anchor,
       character: av.character,
+      palette: av.palette,
+      customColor: av.customColor,
       name: agentName,
       size: mascotPx,
       position: "left",
@@ -2339,7 +2341,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
                 {logoSrc ? (
                   <img src={logoSrc} alt="" className="size-full object-cover" />
                 ) : (
-                  <AvatarPortrait avatar={{ character: settings?.avatar?.character || "pip" }} size={40} />
+                  <AvatarPortrait avatar={{ character: settings?.avatar?.character || "pip", palette: settings?.avatar?.palette, customColor: settings?.avatar?.customColor }} size={40} />
                 )}
               </div>
               <span className="absolute -bottom-0.5 -left-0.5 size-3.5 rounded-full bg-emerald-400 border-2 border-white" />

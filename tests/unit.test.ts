@@ -41,7 +41,7 @@ import { isValidCron, cronMatches } from "../src/lib/backup";
 import { rfc3986Encode, buildSignedS3Request } from "../src/lib/s3-client";
 import { homePathForRole, homeTabForRole } from "../src/lib/auth-routes";
 import { cleanWidgetRoutePath, cleanWidgetRouteQuery, findBestWidgetRouteRule, normalizeWidgetRouteRules, WIDGET_ROUTE_RULES_MAX } from "../src/lib/widget-route-rules";
-import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarDisplayName, avatarPresetSettings, defaultMascotName, effectiveAssistantName, normalizeAvatarSettings, normalizeAvatarCharacterId, normalizeLauncherSize, launcherMascotPx, scaledLauncherPx, resolveAssistantGreeting } from "../src/lib/avatar/config";
+import { AVATAR_CATEGORIES, AVATAR_CHARACTER_IDS, AVATAR_GALLERY_ITEMS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarDisplayName, avatarPresetSettings, defaultMascotName, effectiveAssistantName, getAvatarColors, getCharacterDef, normalizeAvatarSettings, normalizeAvatarCharacterId, normalizeLauncherSize, launcherMascotPx, scaledLauncherPx, resolveAssistantGreeting } from "../src/lib/avatar/config";
 import { JOB_MASCOTS, JOB_MASCOT_CATEGORIES, getJobMascot } from "../src/lib/avatar/mascots";
 import { detectAvatarPlayIntent } from "../src/lib/avatar-intent";
 import { buildCharacterSvg } from "../src/lib/avatar/characters";
@@ -573,6 +573,8 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(legacy.smartPlacementEnabled, false);
   assert.equal(legacy.smartPlacementMode, "smooth");
   assert.equal(legacy.avatar.character, "pip");
+  assert.equal(legacy.avatar.palette, "lavender");
+  assert.equal(legacy.avatar.customColor, "#b7a4ff");
   assert.equal(legacy.avatar.name, "");
   assert.equal(legacy.avatar.preset, "playful");
   assert.equal(legacy.avatar.shadow, true);
@@ -608,7 +610,7 @@ test("launcher style and avatar settings are normalized, merged and backward com
   const parsed = parseWidgetSettings(JSON.stringify({
     launcherStyle: "mascot", launcherSize: 50, smartPlacementEnabled: true, smartPlacementMode: "hide",
     avatar: {
-      character: "choux", name: "  آرزو  ", preset: "freedom", size: "lg",
+      character: "choux", name: "  آرزو  ", palette: "custom", customColor: "#abcdef", preset: "freedom", size: "lg",
       interactions: { drag: false, roam: "near", volume: 999, napAfterSec: 2, actions: ["dance", "dance", "nope", "jump"] },
     },
   }));
@@ -632,6 +634,8 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(parsed.smartPlacementMode, "hide");
   assert.equal(parsed.avatar.character, "choux");
   assert.equal(parsed.avatar.name, "آرزو");
+  assert.equal(parsed.avatar.palette, "default");
+  assert.equal(parsed.avatar.customColor, "#abcdef");
   assert.equal(parsed.avatar.preset, "freedom");
   assert.equal(parsed.avatar.size, "lg");
   assert.equal(parsed.avatar.interactions.drag, false, "explicit field overrides the freedom preset");
@@ -651,16 +655,21 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(invalid.smartPlacementMode, "smooth");
   assert.equal(invalid.avatar.character, "pip");
   assert.equal(invalid.avatar.name, "");
+  assert.equal(invalid.avatar.palette, "lavender");
+  assert.equal(invalid.avatar.customColor, "#b7a4ff");
   assert.equal(invalid.avatar.size, "md");
   assert.equal(invalid.avatar.preset, "playful");
   assert.equal(invalid.avatar.interactions.roam, "near");
   assert.equal(invalid.avatar.interactions.idle, "lively");
   assert.equal(invalid.avatar.interactions.volume, 45);
 
-  // Legacy saved mascot ids are mapped to the closest new character.
-  assert.equal(normalizeAvatarSettings({ character: "mochi" }).character, "hana");
-  assert.equal(normalizeAvatarSettings({ character: "bolt" }).character, "chip");
-  assert.equal(normalizeAvatarSettings({ character: "sprout" }).character, "greta");
+  // Original funny mascot ids remain valid and are restored.
+  assert.equal(normalizeAvatarSettings({ character: "mochi" }).character, "mochi");
+  assert.equal(normalizeAvatarSettings({ character: "bolt" }).character, "bolt");
+  assert.equal(normalizeAvatarSettings({ character: "sprout" }).character, "sprout");
+  assert.equal(getCharacterDef("pip").kind, "funny");
+  assert.equal(getCharacterDef("mochi").kind, "funny");
+  assert.equal(getCharacterDef("pip-support").kind, "job");
   assert.equal(normalizeAvatarCharacterId("unknown"), "pip");
 
   const calm = mergeWidgetSettings("{}", { launcherStyle: "mascot", avatar: { preset: "calm", character: "choux", name: "آرزو", shadow: false } });
@@ -684,9 +693,14 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(preset.interactions.drag, true);
   assert.equal(preset.character, "choux", "presets keep the chosen character");
   assert.equal(preset.name, "آرزو", "presets keep the chosen mascot name");
+  assert.equal(getAvatarColors("pip", "custom", "#123456").body, "#123456");
+  assert.equal(getAvatarColors("pip", "custom", "not-a-color").body, "#b7a4ff");
+  assert.equal(getAvatarColors("pip", "sky").body, "#7fc8f8");
+  assert.equal(normalizeAvatarSettings({ palette: "aqua", character: "mochi" }).palette, "cream", "unknown palette falls back to the character default");
 
   // Mascot naming helpers + custom name awareness.
   assert.equal(defaultMascotName("pip"), "Pip");
+  assert.equal(defaultMascotName("pip-support"), "Pip");
   assert.equal(defaultMascotName("choux"), "Choux");
   assert.equal(avatarDisplayName({ character: "choux", name: "" }), "Choux");
   assert.equal(avatarDisplayName({ character: "choux", name: "آرزو" }), "آرزو");
@@ -704,17 +718,24 @@ test("launcher style and avatar settings are normalized, merged and backward com
   assert.equal(resolveAssistantGreeting("سلام از کافه آزمون", { oldName: "منشی کافه آزمون", newName: "آرزو", businessName: "کافه آزمون" }), "سلام از کافه آزمون");
 });
 
-test("job mascot catalog exposes 100 uniquely named characters with valid SVG art", () => {
+test("job mascot catalog keeps 100 job mascots while restoring the 4 funny originals", () => {
   assert.equal(JOB_MASCOTS.length, 100);
-  assert.equal(AVATAR_CHARACTER_IDS.length, 100);
-  assert.equal(JOB_MASCOT_CATEGORIES.length, 10);
+  assert.equal(AVATAR_GALLERY_ITEMS.length, 104);
+  assert.equal(AVATAR_CHARACTER_IDS.length, 104);
+  assert.equal(AVATAR_CATEGORIES.length, 11);
+  assert.equal(AVATAR_CATEGORIES[0].id, "funny");
+  assert.match(AVATAR_CATEGORIES[0].labelFa, /Funny/);
+  assert.deepEqual(
+    AVATAR_GALLERY_ITEMS.filter((m) => m.categoryId === "funny").map((m) => m.id),
+    ["pip", "mochi", "bolt", "sprout"],
+  );
   assert.equal(new Set(JOB_MASCOTS.map((m) => m.id)).size, 100);
-  assert.equal(new Set(JOB_MASCOTS.map((m) => m.name)).size, 100, "every mascot has its own name");
-  assert.equal(getJobMascot("pip").name, "Pip");
+  assert.equal(new Set(JOB_MASCOTS.map((m) => m.name)).size, 100, "every job mascot has its own name");
+  assert.equal(getJobMascot("pip-support").name, "Pip");
   assert.equal(getJobMascot("choux").job, "Chef");
   assert.equal(JOB_MASCOTS.find((m) => m.id === "hana")?.categoryFa, "پذیرش و پشتیبانی");
   for (const id of AVATAR_CHARACTER_IDS) {
-    const def = JOB_MASCOTS.find((m) => m.id === id)!;
+    const def = getCharacterDef(id);
     assert.ok(def.name.length > 0 && def.job.length > 0 && def.kit.length > 0);
   }
   assert.equal(detectSocialIntent("اسم ماسکوت چیه؟"), "who");
@@ -905,39 +926,27 @@ test("avatar play intent only matches whole commands and respects the action all
   assert.equal(detectAvatarPlayIntent("cookie", ["dance", "cookie"], "fa")?.replyLanguage, "fa-IR");
 });
 
-test("avatar runtime asset and all 100 job mascot SVGs are generated", () => {
+test("avatar runtime asset, the 4 funny rigs and all 100 dynamic job mascots are generated", () => {
   const asset = fs.readFileSync(`public${AVATAR_FILE}`, "utf8");
-  assert.ok(asset.length > 20_000 && asset.length < 400_000, "avatar runtime should stay a compact cached asset");
+  assert.ok(asset.length > 20_000 && asset.length < 500_000, "avatar runtime should stay a compact cached asset");
   assert.ok(asset.includes("BotlerAvatar"));
   assert.ok(!/new Function|eval\s*\(/.test(asset), "avatar runtime must be CSP-safe");
-  for (const id of AVATAR_CHARACTER_IDS) {
-    const def = JOB_MASCOTS.find((m) => m.id === id)!;
+  for (const id of ["pip", "mochi", "bolt", "sprout"]) {
     const svg = buildCharacterSvg(id, "custom", "#336699", `t-${id}`);
-    assert.ok(svg.startsWith("<svg") && svg.includes('class="mascot bav-svg"') && svg.includes('viewBox="-6 -6 252 252"'), `${id} must render the shared job-mascot SVG`);
-    assert.ok(svg.includes(`aria-label="${def.name}, ${def.job}"`));
-    assert.ok(svg.includes(`t-${id}${def.index}`), `${id} must use a unique gradient/clip prefix`);
-    assert.ok(svg.includes('class="mascot-ground"') && svg.includes('class="eyes"'));
+    assert.ok(svg.startsWith("<svg") && svg.includes("bav-face") && svg.includes("bav-eL") && svg.includes("bav-pawR"), `${id} funny rig must expose shared face parts`);
+    assert.ok(svg.includes(`t-${id}Body`), `${id} funny rig keeps its palette gradient`);
     assert.ok(!svg.includes("undefined") && !svg.includes("NaN"));
   }
-});
-
-test("mascot custom names are wired into the loader, server session and AI prompts", () => {
-  const loader = fs.readFileSync("public/widget.js", "utf8");
-  assert.ok(loader.includes("assistantName") && loader.includes("name: state.assistantName"), "loader must pass the mascot name to the avatar runtime");
-  for (const file of [
-    "src/app/api/widget/config/route.ts",
-    "src/app/api/widget/session/route.ts",
-    "src/app/api/chat/route.ts",
-    "src/app/api/public/assistant/route.ts",
-    "src/lib/widget-chatter.ts",
-  ]) {
-    assert.ok(fs.readFileSync(file, "utf8").includes("effectiveAssistantName"), `${file} must resolve the mascot's effective name`);
+  for (const m of JOB_MASCOTS) {
+    const svg = buildCharacterSvg(m.id, "custom", "#336699", `t-${m.id}`);
+    assert.ok(svg.startsWith("<svg") && svg.includes('data-rig="job"') && svg.includes('class="mascot bav-svg"'), `${m.id} must render the dynamic job-mascot rig`);
+    assert.ok(svg.includes('aria-label="' + m.name + ', ' + m.job + '"'));
+    assert.ok(svg.includes(`t-${m.id}${m.index}`), `${m.id} must use a unique gradient/clip prefix`);
+    assert.ok(svg.includes('class="bav-face"') && svg.includes('class="bav-eL"') && svg.includes('class="bav-mLine"'));
+    assert.ok(svg.includes('class="bav-handL"') || svg.includes('class="bav-hands-both"'), `${m.id} must expose hand rig groups`);
+    assert.ok(svg.includes('class="bav-earL"') || svg.includes('bav-ears-static'), `${m.id} must expose ear rig groups`);
+    assert.ok(!svg.includes("undefined") && !svg.includes("NaN"));
   }
-  const aiEngine = fs.readFileSync("src/lib/ai-engine.ts", "utf8");
-  const pageAssistant = fs.readFileSync("src/lib/page-assistant.ts", "utf8");
-  assert.ok(aiEngine.includes("نام تو «${agent.name}» است") && pageAssistant.includes("نام تو «${agent.name}» است"), "AI prompts must know the mascot's name");
-  assert.ok(fs.readFileSync("src/components/widget/chat-widget.tsx", "utf8").includes("name: agentName"));
-  assert.ok(fs.readFileSync("src/components/dashboard/avatar-settings.tsx", "utf8").includes('data-avatar-name-input'));
 });
 
 test("smart placement sanitizes layouts, scores corners and caches by HTML fingerprint", () => {

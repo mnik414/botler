@@ -12,11 +12,11 @@ export function AvatarPortrait({
   phase: _phase,
   className,
 }: {
-  avatar: Pick<AvatarSettings, "character"> & { name?: string };
+  avatar: Pick<AvatarSettings, "character"> & { name?: string; palette?: string; customColor?: string };
   size?: number;
   mood?: AvatarMood;
   phase?: string;
   className?: string;
 }) {
-  return <MascotGlyph character={avatar.character} size={size} className={className} />;
+  return <MascotGlyph character={avatar.character} palette={avatar.palette} customColor={avatar.customColor} size={size} className={className} />;
 }

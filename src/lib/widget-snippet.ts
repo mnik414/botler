@@ -3,10 +3,10 @@
 import { LAUNCHER_STYLES, type LauncherStyle } from "@/lib/avatar/config";
 
 export const WIDGET_VERSION = "3.3.0";
-export const WIDGET_CONTENT_HASH = "e72a308370";
-export const WIDGET_FILE = `widget-e72a308370.js`;
+export const WIDGET_CONTENT_HASH = "c96d984a2d";
+export const WIDGET_FILE = `widget-c96d984a2d.js`;
 // Legacy content-hashed loader URLs that customers may already have installed.
-export const LEGACY_WIDGET_FILES = ["widget-c62f91e81d.js","widget-05489a9749.js","widget-9efbdece70.js","widget-7984c7e6a1.js","widget-2a110963f9.js","widget-eec81eaaf4.js","widget-517d840926.js","widget-1d46821a73.js","widget-cb02be1ab3.js","widget-a396ac8b03.js","widget-3c96a1c87a.js","widget-ba0ca711ac.js","widget-08f7744f6f.js","widget-1ca970c7ee.js","widget-cfc11b7d3d.js","widget-cda450b711.js","widget-f7e63dbd3e.js","widget-dd00c992d1.js","widget-bf73955b28.js","widget-b016bed5b2.js","widget-11fda63565.js","widget-ad0cd69949.js","widget-7dc4a9c867.js","widget-3e426bc709.js","widget-7cde2e3a86.js","widget-9c2b9a1d0e.js","widget-4cccb766d2.js","widget-22943def3f.js","widget-52788b92e0.js","widget-572c151bfa.js","widget-7eb5b2240c.js","widget-eab8c2c4a3.js","widget-8b534d7931.js"];
+export const LEGACY_WIDGET_FILES = ["widget-c62f91e81d.js","widget-05489a9749.js","widget-9efbdece70.js","widget-7984c7e6a1.js","widget-2a110963f9.js","widget-eec81eaaf4.js","widget-517d840926.js","widget-1d46821a73.js","widget-cb02be1ab3.js","widget-a396ac8b03.js","widget-3c96a1c87a.js","widget-ba0ca711ac.js","widget-08f7744f6f.js","widget-1ca970c7ee.js","widget-cfc11b7d3d.js","widget-cda450b711.js","widget-f7e63dbd3e.js","widget-dd00c992d1.js","widget-bf73955b28.js","widget-b016bed5b2.js","widget-11fda63565.js","widget-ad0cd69949.js","widget-7dc4a9c867.js","widget-3e426bc709.js","widget-7cde2e3a86.js","widget-9c2b9a1d0e.js","widget-4cccb766d2.js","widget-22943def3f.js","widget-52788b92e0.js","widget-572c151bfa.js","widget-7eb5b2240c.js","widget-eab8c2c4a3.js","widget-8b534d7931.js","widget-e72a308370.js"];
 
 export interface WidgetSnippetOptions {
   origin: string;
