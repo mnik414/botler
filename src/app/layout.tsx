@@ -5,6 +5,7 @@ import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme/theme-provider";
+import { ServiceWorkerRegistrar } from "@/components/pwa/service-worker-registrar";
 import {
   PLATFORM_BRAND,
   PLATFORM_NAME,
@@ -43,7 +44,7 @@ export const metadata: Metadata = {
   authors: [{ name: PLATFORM_BRAND, url: siteUrl }],
   creator: PLATFORM_NAME_EN,
   publisher: PLATFORM_BRAND,
-  manifest: "/site.webmanifest",
+  manifest: "/site.webmanifest?v=3",
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
@@ -103,6 +104,7 @@ export default function RootLayout({
           پرش به محتوای اصلی
         </a>
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
+          <ServiceWorkerRegistrar />
           {children}
           <Toaster />
           <Sonner position="top-center" richColors closeButton />

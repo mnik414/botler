@@ -1083,15 +1083,28 @@ test("PWA service worker, manifest, push routes and operator-request trigger are
   assert.ok(sw.includes("/offline.html"));
 
   const manifest = JSON.parse(fs.readFileSync("public/site.webmanifest", "utf8"));
-  assert.equal(manifest.start_url, "/app?entry=2");
+  assert.equal(manifest.start_url, "/app/login");
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.display, "standalone");
   assert.ok(manifest.icons.some((i: any) => i.sizes === "192x192"));
   assert.ok(manifest.icons.some((i: any) => i.sizes === "512x512"));
   assert.ok(manifest.shortcuts.some((c: any) => c.url === "/?view=operator"));
+  assert.ok(manifest.shortcuts.some((c: any) => c.url === "/?view=dashboard&tab=conversations"));
 
   const appRoute = fs.readFileSync("src/app/app/route.ts", "utf8");
-  assert.ok(appRoute.includes("homePathForRole") && appRoute.includes("/login"));
+  assert.ok(appRoute.includes("homePathForRole") && appRoute.includes("PWA_LOGIN_PATH"));
+  assert.ok(sw.includes("Response.redirect") && sw.includes("/app/login"));
+  assert.ok(!sw.includes('redirect: "follow"'), "legacy /app launches must use a real redirect, not masked fetch");
+  const appLoginRoute = fs.readFileSync("src/app/app/login/page.tsx", "utf8");
+  assert.ok(appLoginRoute.includes('variant="app"') && appLoginRoute.includes("homePathForRole"));
+  const loginComponent = fs.readFileSync("src/components/public/login.tsx", "utf8");
+  assert.ok(loginComponent.includes('variant?: "page" | "app"') && loginComponent.includes("اپ مدیران کسب‌وکار"));
+  const registrar = fs.readFileSync("src/components/pwa/service-worker-registrar.tsx", "utf8");
+  assert.ok(registrar.includes("/sw.js") && registrar.includes("updateViaCache"));
+  const layout = fs.readFileSync("src/app/layout.tsx", "utf8");
+  assert.ok(layout.includes("ServiceWorkerRegistrar") && layout.includes("/site.webmanifest?v=3"));
+  const nextConfig = fs.readFileSync("next.config.ts", "utf8");
+  assert.ok(nextConfig.includes('source: "/site.webmanifest"') && nextConfig.includes("no-cache, no-store, must-revalidate"));
   const adminRoute = fs.readFileSync("src/app/api/admin/push/route.ts", "utf8");
   assert.ok(adminRoute.includes('requireRole(req, ["super_admin"])'));
   const subscribeRoute = fs.readFileSync("src/app/api/push/subscribe/route.ts", "utf8");

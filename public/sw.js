@@ -1,9 +1,9 @@
 /*! Botler PWA Service Worker — offline fallback + Web Push notifications */
-const CACHE_NAME = "botler-pwa-v2";
+const CACHE_NAME = "botler-pwa-v3";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [
   OFFLINE_URL,
-  "/site.webmanifest",
+  "/site.webmanifest?v=3",
   "/android-chrome-192x192.png",
   "/android-chrome-512x512.png",
   "/maskable-icon-512x512.png",
@@ -36,12 +36,13 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     (async () => {
       try {
-        // Existing installs may still launch legacy /app entries. Normalize them
-        // to the current PWA entry so they always reach the role router.
+        // Existing installs may still launch legacy /app entries (including
+        // older cached manifests and push notifications). Redirect at the
+        // navigation layer to the app entry instead of masking the URL, so the
+        // browser address and client router stay in sync.
         const u = new URL(req.url);
-        if (u.origin === self.location.origin && u.pathname === "/app" && (!u.search || u.search === "?entry=pwa")) {
-          u.search = "?entry=2";
-          return await fetch(u.href, { credentials: "same-origin", redirect: "follow" });
+        if (u.origin === self.location.origin && u.pathname === "/app") {
+          return Response.redirect(new URL("/app/login", self.location.origin).href, 302);
         }
         return await fetch(req);
       } catch {
@@ -68,7 +69,7 @@ self.addEventListener("push", (event) => {
   }
   const title = typeof data.title === "string" && data.title.trim() ? data.title.trim().slice(0, 160) : "باتلر";
   const body = typeof data.body === "string" ? data.body.slice(0, 500) : "";
-  const url = typeof data.url === "string" && data.url ? data.url : "/app?entry=2";
+  const url = typeof data.url === "string" && data.url ? data.url : "/app/login";
   const tag = typeof data.tag === "string" && data.tag ? data.tag : "botler";
   const options = {
     body,
@@ -92,14 +93,14 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  let targetPath = "/app?entry=2";
+  let targetPath = "/app/login";
   try {
-    const parsed = new URL(typeof data.url === "string" && data.url ? data.url : "/app?entry=2", self.location.origin);
+    const parsed = new URL(typeof data.url === "string" && data.url ? data.url : "/app/login", self.location.origin);
     if (parsed.origin === self.location.origin) {
-      targetPath = parsed.pathname + parsed.search + parsed.hash;
+      targetPath = parsed.pathname === "/app" ? "/app/login" : parsed.pathname + parsed.search + parsed.hash;
     }
   } catch (e) {
-    targetPath = "/app?entry=2";
+    targetPath = "/app/login";
   }
   const targetUrl = new URL(targetPath, self.location.origin).href;
   event.waitUntil(

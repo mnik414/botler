@@ -69,10 +69,10 @@ async function main() {
   fs.writeFileSync(path.join(pub, "site.webmanifest"), JSON.stringify({
     name: "باتلر | منشی هوشمند کسب‌وکارها",
     short_name: "باتلر",
-    description: "پلتفرم ساخت منشی هوشمند هوش مصنوعی اختصاصی برای کسب‌وکارها",
+    description: "اپلیکیشن مدیران کسب‌وکار باتلر برای مدیریت گفتگوها، منشی هوشمند و اعلان‌ها",
     lang: "fa",
     dir: "rtl",
-    start_url: "/app?entry=2",
+    start_url: "/app/login",
     scope: "/",
     display: "standalone",
     background_color: "#ffffff",

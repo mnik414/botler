@@ -10,6 +10,19 @@ export type BrowserFamily =
   | "safari"
   | "other";
 
+export function isPwaStandalone(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return (
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.matchMedia("(display-mode: minimal-ui)").matches ||
+      (window.navigator as any).standalone === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function detectBrowserFamily(userAgent: string, maxTouchPoints = 0): BrowserFamily {
   const ua = String(userAgent || "");
   const isIPadOS = /Macintosh/i.test(ua) && maxTouchPoints > 1;

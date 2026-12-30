@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import { useApp } from "@/store/app-store";
 import { api } from "@/lib/api-client";
-import { homeTabForRole, homeViewForRole } from "@/lib/auth-routes";
+import { homeTabForRole, homeViewForRole, PWA_LOGIN_PATH } from "@/lib/auth-routes";
+import { isPwaStandalone } from "@/lib/pwa-client";
 import { PublicShell } from "@/components/public/public-shell";
 import { MarketplacePage } from "@/components/public/marketplace";
 import { PricingPage } from "@/components/public/pricing";
@@ -42,6 +43,8 @@ function parseViewFromUrl(): { view: string; tenantSlug?: string; tab?: string }
   const tabParam = params.get("tab");
   if (window.location.pathname === "/login") return { view: "login" };
   if (window.location.pathname === "/signup") return { view: "signup" };
+  // Never treat the legacy PWA entry path as a tenant business slug.
+  if (window.location.pathname === "/app") return { view: "landing" };
   if (window.location.pathname && window.location.pathname !== "/") {
     const m = window.location.pathname.match(/^\/([a-zA-Z0-9_-]+)\/?$/);
     if (m) return { view: "business", tenantSlug: decodeURIComponent(m[1]) };
@@ -109,6 +112,20 @@ export function HomeApp() {
         setBooting(false);
       }
     })();
+  }, []);
+
+  // If a standalone PWA ever lands on the marketing login/signup route, keep
+  // it inside the app-shaped login experience instead. Also recover legacy
+  // installs whose service worker masked a redirect under /app.
+  useEffect(() => {
+    if (window.location.pathname === "/app") {
+      window.location.replace(PWA_LOGIN_PATH);
+      return;
+    }
+    if (!isPwaStandalone()) return;
+    if (window.location.pathname === "/login" || window.location.pathname === "/signup") {
+      window.location.replace(PWA_LOGIN_PATH);
+    }
   }, []);
 
   // Global 401 handling — drop the local session when the token expires
@@ -179,7 +196,8 @@ export function HomeApp() {
       (view === "admin" && session?.role === "super_admin") ||
       (view === "operator" && !!session && (session.role === "operator" || session.role === "business_owner"));
     if (view === "landing" || (!allowedPublic && !allowedProtected)) {
-      window.location.replace("/");
+      const standaloneProtected = !allowedPublic && !allowedProtected && isPwaStandalone();
+      window.location.replace(standaloneProtected ? PWA_LOGIN_PATH : "/");
     }
   }, [booting, view, session]);
 

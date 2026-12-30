@@ -2,10 +2,10 @@
   "id": "/",
   "name": "باتلر | منشی هوشمند کسب‌وکارها",
   "short_name": "باتلر",
-  "description": "پلتفرم ساخت منشی هوشمند هوش مصنوعی اختصاصی برای کسب‌وکارها — پنل مدیریت، اپراتور و اعلان درخواست‌های اپراتور",
+  "description": "اپلیکیشن مدیران کسب‌وکار باتلر برای مدیریت گفتگوها، منشی هوشمند و اعلان‌ها",
   "lang": "fa",
   "dir": "rtl",
-  "start_url": "/app?entry=2",
+  "start_url": "/app/login",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
@@ -42,10 +42,10 @@
       "icons": [{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "داشبورد کسب‌وکار",
-      "short_name": "داشبورد",
-      "description": "مدیریت کسب‌وکار",
-      "url": "/?view=dashboard",
+      "name": "گفتگوهای کسب‌وکار",
+      "short_name": "گفتگوها",
+      "description": "گفتگوها و پیام‌های کسب‌وکار",
+      "url": "/?view=dashboard&tab=conversations",
       "icons": [{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {

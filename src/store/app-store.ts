@@ -2,6 +2,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { csrfHeader, type Session } from "@/lib/api-client";
+import { isPwaStandalone } from "@/lib/pwa-client";
+import { PWA_LOGIN_PATH } from "@/lib/auth-routes";
 
 export type View =
   | "landing"
@@ -111,7 +113,10 @@ export const useApp = create<AppState>()(
         set((state) => {
           const protectedViews: View[] = ["dashboard", "admin", "operator"];
           const view = protectedViews.includes(state.view) ? "landing" : state.view;
-          if (view !== state.view) updateUrl(view);
+          if (view !== state.view) {
+            if (typeof window !== "undefined" && isPwaStandalone()) window.location.replace(PWA_LOGIN_PATH);
+            else updateUrl(view);
+          }
           return { session: null, view };
         }),
       logout: async () => {
@@ -134,7 +139,7 @@ export const useApp = create<AppState>()(
           await fetch("/api/auth/logout", { method: "POST", credentials: "include", headers: csrfHeader() });
         } catch {}
         set({ session: null, view: "landing", activeTenantId: null, activeTenantSlug: null, dashboardTab: "overview", adminTab: "overview" });
-        if (typeof window !== "undefined") window.location.replace("/");
+        if (typeof window !== "undefined") window.location.replace(isPwaStandalone() ? PWA_LOGIN_PATH : "/");
       },
       setActiveTenant: (activeTenantId, activeTenantSlug = null) =>
         set({ activeTenantId, activeTenantSlug }),

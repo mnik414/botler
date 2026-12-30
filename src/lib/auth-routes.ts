@@ -1,6 +1,9 @@
 // Shared role → home view/path mapping used by server redirects and client guards.
 export type HomeView = "dashboard" | "admin" | "operator";
 
+// Dedicated app-shaped entry/login screen for the installed PWA.
+export const PWA_LOGIN_PATH = "/app/login";
+
 export function homeViewForRole(role?: string | null): HomeView {
   if (role === "super_admin") return "admin";
   if (role === "operator") return "operator";

@@ -5,6 +5,7 @@ import { api, type Session } from "@/lib/api-client";
 import {
   detectBrowserFamily,
   installGuide,
+  isPwaStandalone,
   notificationBlockedGuide,
   urlBase64ToUint8Array,
   type BrowserFamily,
@@ -61,19 +62,6 @@ if (typeof window !== "undefined") {
     deferredInstallPrompt = null;
     window.dispatchEvent(new Event("botler:pwa-installed"));
   });
-}
-
-function isStandaloneNow(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return (
-      window.matchMedia("(display-mode: standalone)").matches ||
-      window.matchMedia("(display-mode: minimal-ui)").matches ||
-      (window.navigator as any).standalone === true
-    );
-  } catch {
-    return false;
-  }
 }
 
 function notificationSupportedNow(): boolean {
@@ -135,7 +123,7 @@ export function PwaProvider({ session, children }: { session: Session; children:
     const fam = detectBrowserFamily(ua, maxTouch);
     setFamily(fam);
     setIsIOS(fam === "ios");
-    setIsStandalone(isStandaloneNow());
+    setIsStandalone(isPwaStandalone());
     setSupported(notificationSupportedNow());
     setPermission(currentPermission());
     setCanInstall(!!deferredInstallPrompt);
@@ -146,10 +134,11 @@ export function PwaProvider({ session, children }: { session: Session; children:
     window.addEventListener("botler:pwa-installed", onInstalled);
 
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker
-        .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      // Registration is handled globally by <ServiceWorkerRegistrar /> so the
+      // app entry also works when installed from the login/public pages.
+      navigator.serviceWorker.ready
         .then((reg) => { regRef.current = reg; })
-        .catch((e) => console.warn("[pwa] service worker registration failed", e));
+        .catch(() => {});
     }
 
     api<PushConfig>("/api/push/config")
@@ -264,7 +253,7 @@ export function PwaProvider({ session, children }: { session: Session; children:
     setBusy(true);
     try {
       if (!notificationSupportedNow()) {
-        setDialog(isIOS && !isStandaloneNow() ? "ios" : "unavailable");
+        setDialog(isIOS && !isPwaStandalone() ? "ios" : "unavailable");
         return;
       }
       // Keep Notification.requestPermission() in the original click gesture:
@@ -313,7 +302,7 @@ export function PwaProvider({ session, children }: { session: Session; children:
 
   const recheckPermission = React.useCallback(async () => {
     if (!notificationSupportedNow()) {
-      setDialog(isIOS && !isStandaloneNow() ? "ios" : "unavailable");
+      setDialog(isIOS && !isPwaStandalone() ? "ios" : "unavailable");
       return;
     }
     const perm = Notification.permission;
@@ -373,13 +362,13 @@ export function PwaProvider({ session, children }: { session: Session; children:
       const supportedNow = notificationSupportedNow();
       setPermission(perm);
       setSupported(supportedNow);
-      setIsStandalone(isStandaloneNow());
+      setIsStandalone(isPwaStandalone());
       if (!cfg.enabled || !cfg.publicKey) {
         setDialog("unavailable");
         return;
       }
       if (!supportedNow) {
-        setDialog(isIOS && !isStandaloneNow() ? "ios" : "unavailable");
+        setDialog(isIOS && !isPwaStandalone() ? "ios" : "unavailable");
         return;
       }
       if (perm === "denied") {
