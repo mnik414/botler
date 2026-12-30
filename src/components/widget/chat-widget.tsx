@@ -2536,8 +2536,8 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       )}
 
       {/* Messages */}
-      <div className="relative flex-1 min-h-0">
-      <div ref={scrollRef} onScroll={onMessagesScroll} className="h-full overflow-y-auto px-3 py-4 space-y-3 bg-muted/30" style={{ minHeight: 200 }}>
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+      <div ref={scrollRef} onScroll={onMessagesScroll} className="h-full overflow-y-auto px-3 py-4 space-y-3 bg-muted/30">
         {sessionError && (
           <div className="mx-auto max-w-[92%] text-center text-xs bg-rose-500/10 text-rose-800 border border-rose-500/30 rounded-xl px-3 py-2.5">
             <AlertCircle className="size-4 inline ml-1" /> {sessionError}
