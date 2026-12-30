@@ -1,5 +1,5 @@
 /*! Botler PWA Service Worker — offline fallback + Web Push notifications */
-const CACHE_NAME = "botler-pwa-v1";
+const CACHE_NAME = "botler-pwa-v2";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [
   OFFLINE_URL,
@@ -34,17 +34,28 @@ self.addEventListener("fetch", (event) => {
   // are left untouched so auth and real-time state always come from the server.
   if (req.mode !== "navigate") return;
   event.respondWith(
-    fetch(req).catch(async () => {
+    (async () => {
       try {
-        const cache = await caches.open(CACHE_NAME);
-        const cached = await cache.match(OFFLINE_URL);
-        if (cached) return cached;
-      } catch {}
-      return new Response(
-        "<!doctype html><html lang=\"fa\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font-family:Tahoma,sans-serif;text-align:center;padding:48px\"><h2>اتصال اینترنت برقرار نیست</h2><p>لطفاً اتصال خود را بررسی و دوباره تلاش کنید.</p></body></html>",
-        { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } }
-      );
-    })
+        // Existing installs may still launch the legacy /app entry. Normalize it
+        // to the cache-busted PWA entry so it always reaches the role router.
+        const u = new URL(req.url);
+        if (u.origin === self.location.origin && u.pathname === "/app" && !u.search) {
+          u.search = "?entry=pwa";
+          return await fetch(u.href, { credentials: "same-origin", redirect: "follow" });
+        }
+        return await fetch(req);
+      } catch {
+        try {
+          const cache = await caches.open(CACHE_NAME);
+          const cached = await cache.match(OFFLINE_URL);
+          if (cached) return cached;
+        } catch {}
+        return new Response(
+          "<!doctype html><html lang=\"fa\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font-family:Tahoma,sans-serif;text-align:center;padding:48px\"><h2>اتصال اینترنت برقرار نیست</h2><p>لطفاً اتصال خود را بررسی و دوباره تلاش کنید.</p></body></html>",
+          { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } }
+        );
+      }
+    })()
   );
 });
 
@@ -57,7 +68,7 @@ self.addEventListener("push", (event) => {
   }
   const title = typeof data.title === "string" && data.title.trim() ? data.title.trim().slice(0, 160) : "باتلر";
   const body = typeof data.body === "string" ? data.body.slice(0, 500) : "";
-  const url = typeof data.url === "string" && data.url ? data.url : "/app";
+  const url = typeof data.url === "string" && data.url ? data.url : "/app?entry=pwa";
   const tag = typeof data.tag === "string" && data.tag ? data.tag : "botler";
   const options = {
     body,
@@ -81,14 +92,14 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  let targetPath = "/app";
+  let targetPath = "/app?entry=pwa";
   try {
-    const parsed = new URL(typeof data.url === "string" && data.url ? data.url : "/app", self.location.origin);
+    const parsed = new URL(typeof data.url === "string" && data.url ? data.url : "/app?entry=pwa", self.location.origin);
     if (parsed.origin === self.location.origin) {
       targetPath = parsed.pathname + parsed.search + parsed.hash;
     }
   } catch (e) {
-    targetPath = "/app";
+    targetPath = "/app?entry=pwa";
   }
   const targetUrl = new URL(targetPath, self.location.origin).href;
   event.waitUntil(

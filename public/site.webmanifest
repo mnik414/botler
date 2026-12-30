@@ -5,7 +5,7 @@
   "description": "پلتفرم ساخت منشی هوشمند هوش مصنوعی اختصاصی برای کسب‌وکارها — پنل مدیریت، اپراتور و اعلان درخواست‌های اپراتور",
   "lang": "fa",
   "dir": "rtl",
-  "start_url": "/app",
+  "start_url": "/app?entry=pwa",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],

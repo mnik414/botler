@@ -1083,7 +1083,7 @@ test("PWA service worker, manifest, push routes and operator-request trigger are
   assert.ok(sw.includes("/offline.html"));
 
   const manifest = JSON.parse(fs.readFileSync("public/site.webmanifest", "utf8"));
-  assert.equal(manifest.start_url, "/app");
+  assert.equal(manifest.start_url, "/app?entry=pwa");
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.display, "standalone");
   assert.ok(manifest.icons.some((i: any) => i.sizes === "192x192"));
