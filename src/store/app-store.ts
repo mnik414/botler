@@ -37,7 +37,7 @@ const VIEW_PATHS: Record<string, string> = {
   operator: "/?view=operator",
 };
 
-export function updateUrl(view: View, slug?: string | null) {
+export function updateUrl(view: View, slug?: string | null, dashboardTab?: string | null) {
   if (typeof window === "undefined") return;
   // The canonical homepage is server-rendered at "/" (MarketingShell). Never
   // render a client-side "landing" view inside the SPA shell; do a full
@@ -49,10 +49,12 @@ export function updateUrl(view: View, slug?: string | null) {
   let path: string;
   if (view === "business" && slug) {
     path = `/${encodeURIComponent(slug)}`;
+  } else if (view === "dashboard" && dashboardTab && dashboardTab !== "overview") {
+    path = `/?view=dashboard&tab=${encodeURIComponent(dashboardTab)}`;
   } else {
     path = VIEW_PATHS[view] || "/";
   }
-  window.history.pushState({ view, slug }, "", path);
+  window.history.pushState({ view, slug, dashboardTab }, "", path);
 }
 
 interface AppState {
@@ -89,15 +91,17 @@ export const useApp = create<AppState>()(
       widgetOpen: false,
       setView: (view) => {
         set({ view });
-        const { activeTenantSlug } = get();
-        updateUrl(view, activeTenantSlug);
+        const { activeTenantSlug, dashboardTab } = get();
+        updateUrl(view, activeTenantSlug, view === "dashboard" ? dashboardTab : undefined);
       },
       setSession: (session) => {
+        const role = session?.role;
         const view = session
-          ? (session.role === "super_admin" ? "admin" : session.role === "operator" ? "operator" : "dashboard")
+          ? (role === "super_admin" ? "admin" : role === "operator" ? "operator" : "dashboard")
           : "landing";
-        set({ session, view });
-        updateUrl(view);
+        const dashboardTab = session && role !== "super_admin" && role !== "operator" ? "conversations" : get().dashboardTab;
+        set(session ? { session, view, dashboardTab } : { session: null, view });
+        updateUrl(view, undefined, view === "dashboard" ? dashboardTab : undefined);
       },
       // Set the session without changing the current view (used on boot rehydration)
       restoreSession: (session) => set({ session }),
@@ -135,7 +139,11 @@ export const useApp = create<AppState>()(
       setActiveTenant: (activeTenantId, activeTenantSlug = null) =>
         set({ activeTenantId, activeTenantSlug }),
       setReferralCode: (referralCode) => set({ referralCode }),
-      setDashboardTab: (dashboardTab) => set({ dashboardTab }),
+      setDashboardTab: (dashboardTab) => {
+        set({ dashboardTab });
+        const { view, activeTenantSlug } = get();
+        if (view === "dashboard") updateUrl("dashboard", activeTenantSlug, dashboardTab);
+      },
       setAdminTab: (adminTab) => set({ adminTab }),
       setWidgetOpen: (widgetOpen) => set({ widgetOpen }),
     }),

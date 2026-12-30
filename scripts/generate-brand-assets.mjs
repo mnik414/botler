@@ -72,7 +72,7 @@ async function main() {
     description: "پلتفرم ساخت منشی هوشمند هوش مصنوعی اختصاصی برای کسب‌وکارها",
     lang: "fa",
     dir: "rtl",
-    start_url: "/",
+    start_url: "/app",
     scope: "/",
     display: "standalone",
     background_color: "#ffffff",

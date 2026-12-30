@@ -39,7 +39,7 @@ import { parseWidgetSettings, mergeWidgetSettings } from "../src/lib/tenant-sett
 import { parseChatterAiReply, personalizeChatterLines, sanitizeChatterText } from "../src/lib/widget-chatter";
 import { isValidCron, cronMatches } from "../src/lib/backup";
 import { rfc3986Encode, buildSignedS3Request } from "../src/lib/s3-client";
-import { homePathForRole } from "../src/lib/auth-routes";
+import { homePathForRole, homeTabForRole } from "../src/lib/auth-routes";
 import { cleanWidgetRoutePath, cleanWidgetRouteQuery, findBestWidgetRouteRule, normalizeWidgetRouteRules, WIDGET_ROUTE_RULES_MAX } from "../src/lib/widget-route-rules";
 import { AVATAR_CHARACTER_IDS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarPresetSettings, getAvatarColors, normalizeAvatarSettings, normalizeLauncherSize, launcherMascotPx, scaledLauncherPx } from "../src/lib/avatar/config";
 import { detectAvatarPlayIntent } from "../src/lib/avatar-intent";
@@ -758,8 +758,11 @@ test("S3 SigV4 signing builds canonical requests for path-style and virtual-host
   assert.ok(pathStyle.url.startsWith("https://storage.example.ir/my-bucket?"));
   assert.ok(pathStyle.url.includes("list-type=2"));
   assert.equal(homePathForRole("super_admin"), "/?view=admin");
-  assert.equal(homePathForRole("business_owner"), "/?view=dashboard");
+  assert.equal(homePathForRole("business_owner"), "/?view=dashboard&tab=conversations");
   assert.equal(homePathForRole("operator"), "/?view=operator");
+  assert.equal(homeTabForRole("super_admin"), null);
+  assert.equal(homeTabForRole("business_owner"), "conversations");
+  assert.equal(homeTabForRole("operator"), null);
 });
 
 test("mascot dialog timeout respects admin base and smart length mode", () => {

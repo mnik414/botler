@@ -320,7 +320,7 @@ export async function sendTestPushToUser(
     where: { userId },
     select: { id: true, endpoint: true, p256dh: true, auth: true },
   });
-  const url = role === "super_admin" ? "/?view=admin" : role === "operator" ? "/?view=operator" : "/?view=dashboard";
+  const url = role === "super_admin" ? "/?view=admin" : role === "operator" ? "/?view=operator" : "/?view=dashboard&tab=conversations";
   return deliverPush(
     subs,
     {

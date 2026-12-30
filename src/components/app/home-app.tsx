@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useApp } from "@/store/app-store";
 import { api } from "@/lib/api-client";
-import { homeViewForRole } from "@/lib/auth-routes";
+import { homeTabForRole, homeViewForRole } from "@/lib/auth-routes";
 import { PublicShell } from "@/components/public/public-shell";
 import { MarketplacePage } from "@/components/public/marketplace";
 import { PricingPage } from "@/components/public/pricing";
@@ -35,10 +35,11 @@ function LoadingSplash() {
   );
 }
 
-function parseViewFromUrl(): { view: string; tenantSlug?: string } {
+function parseViewFromUrl(): { view: string; tenantSlug?: string; tab?: string } {
   if (typeof window === "undefined") return { view: "landing" };
   const params = new URLSearchParams(window.location.search);
   const viewParam = params.get("view");
+  const tabParam = params.get("tab");
   if (window.location.pathname === "/login") return { view: "login" };
   if (window.location.pathname === "/signup") return { view: "signup" };
   if (window.location.pathname && window.location.pathname !== "/") {
@@ -53,7 +54,7 @@ function parseViewFromUrl(): { view: string; tenantSlug?: string } {
   if (embed === "1" && params.get("tenantId")) return { view: "landing" };
   if (tenantSlug) return { view: "business", tenantSlug };
   if (viewParam && ["marketplace", "pricing", "login", "signup", "widget-demo", "referral", "track", "dashboard", "admin", "operator", "verify-email", "reset-password"].includes(viewParam)) {
-    return { view: viewParam };
+    return { view: viewParam, tab: viewParam === "dashboard" && tabParam ? tabParam : undefined };
   }
   return { view: "landing" };
 }
@@ -70,7 +71,7 @@ export function HomeApp() {
     // Embed mode intentionally does NOT persist activeTenantId in the visitor's
     // localStorage — it must not leak into their later browsing session.
 
-    const { view: initialView, tenantSlug } = parseViewFromUrl();
+    const { view: initialView, tenantSlug, tab: initialTab } = parseViewFromUrl();
     if (initialView === "referral") {
       const ref = params.get("ref");
       if (ref) {
@@ -93,6 +94,7 @@ export function HomeApp() {
         } catch {}
       })();
     } else if (!embedTenantId && initialView !== "landing") {
+      if (initialView === "dashboard" && initialTab) useApp.getState().setDashboardTab(initialTab);
       setView(initialView as any);
     }
 
@@ -121,6 +123,8 @@ export function HomeApp() {
   useEffect(() => {
     if (booting) return;
     if (session && (view === "login" || view === "signup")) {
+      const tab = homeTabForRole(session.role);
+      if (tab) useApp.getState().setDashboardTab(tab);
       setView(homeViewForRole(session.role));
     }
   }, [booting, session, view, setView]);
@@ -138,7 +142,7 @@ export function HomeApp() {
   // Handle popstate (browser back/forward)
   useEffect(() => {
     const onPopState = () => {
-      const { view: newView, tenantSlug } = parseViewFromUrl();
+      const { view: newView, tenantSlug, tab: newTab } = parseViewFromUrl();
       if (newView === "business" && tenantSlug) {
         (async () => {
           try {
@@ -152,7 +156,10 @@ export function HomeApp() {
         })();
       } else {
         // Avoid pushing another history entry while the browser is navigating back
-        useApp.setState({ view: newView as any });
+        useApp.setState({
+          view: newView as any,
+          ...(newView === "dashboard" && newTab ? { dashboardTab: newTab } : {}),
+        });
       }
     };
     window.addEventListener("popstate", onPopState);

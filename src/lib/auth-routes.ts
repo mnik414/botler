@@ -8,5 +8,14 @@ export function homeViewForRole(role?: string | null): HomeView {
 }
 
 export function homePathForRole(role?: string | null): string {
-  return `/?view=${homeViewForRole(role)}`;
+  if (role === "super_admin") return "/?view=admin";
+  if (role === "operator") return "/?view=operator";
+  // Business owners and other tenant users land on the talks list first,
+  // including after login and when launched from the installed PWA.
+  return "/?view=dashboard&tab=conversations";
+}
+
+export function homeTabForRole(role?: string | null): string | null {
+  if (role === "super_admin" || role === "operator") return null;
+  return "conversations";
 }
