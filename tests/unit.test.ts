@@ -578,6 +578,9 @@ test("direct floating widget honors configured right-side placement", () => {
   assert.match(src, /settings\?\.position === "right" \? "right" : "left"/);
   assert.match(src, /position:\s*widgetSide/);
   assert.ok(!src.includes("fixed bottom-5 left-5"), "launcher/panel must not be hard-coded bottom-left");
+  assert.match(src, /if \(!session && !sessionError\) return null;/, "floating launcher must wait for widget session instead of flashing the default pill");
+  const lazy = fs.readFileSync("src/components/marketing/lazy-assistant.tsx", "utf8");
+  assert.ok(!lazy.includes("scrollY > 240"), "marketing assistant must appear without requiring a scroll");
 });
 
 test("launcher style and avatar settings are normalized, merged and backward compatible", () => {

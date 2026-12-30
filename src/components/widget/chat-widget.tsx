@@ -2811,6 +2811,11 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
 
   if (variant === "panel") return <div className="h-full w-full min-h-0">{panel}</div>;
 
+  // Render the floating launcher only after the initial widget session arrives,
+  // otherwise the default classic/left fallback flashes before the configured
+  // style and corner are applied.
+  if (!session && !sessionError) return null;
+
   return (
     <>
       {scrimActive && (

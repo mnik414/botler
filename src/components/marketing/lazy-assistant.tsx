@@ -10,23 +10,6 @@ const FloatingWidget = dynamic(() => import("@/components/widget/chat-widget").t
 export function LazyAssistant() {
   const [tenantId, setTenantId] = useState<string | null>(null);
   const [show, setShow] = useState(false);
-  const [revealed, setRevealed] = useState(false);
-
-  // On phones keep the hero/primary CTAs unobstructed: reveal the floating
-  // launcher only after the visitor scrolls past the first screen. On larger
-  // screens it is shown as soon as the assistant is ready.
-  useEffect(() => {
-    const check = () => {
-      if (window.innerWidth >= 640 || window.scrollY > 240) setRevealed(true);
-    };
-    check();
-    window.addEventListener("scroll", check, { passive: true });
-    window.addEventListener("resize", check);
-    return () => {
-      window.removeEventListener("scroll", check);
-      window.removeEventListener("resize", check);
-    };
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -43,7 +26,7 @@ export function LazyAssistant() {
         .catch(() => { if (!cancelled) setShow(true); });
     };
     const ric = (window as any).requestIdleCallback;
-    const idleId = ric ? ric(start, { timeout: 4500 }) : window.setTimeout(start, 3200);
+    const idleId = ric ? ric(start, { timeout: 1200 }) : window.setTimeout(start, 800);
     const onInteract = () => start();
     window.addEventListener("pointerdown", onInteract, { once: true, passive: true });
     window.addEventListener("keydown", onInteract, { once: true });
@@ -56,6 +39,6 @@ export function LazyAssistant() {
     };
   }, []);
 
-  if (!show || !tenantId || !revealed) return null;
+  if (!show || !tenantId) return null;
   return <FloatingWidget tenantId={tenantId} />;
 }
