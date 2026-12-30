@@ -628,7 +628,6 @@ function mascot(i: number, id: string, over?: any) {
 <radialGradient id="g${u}" cx=".36" cy=".28" r=".85"><stop offset="0" stop-color="${tones.light}"/><stop offset=".55" stop-color="${tones.mid}"/><stop offset="1" stop-color="${tones.dark}"/></radialGradient>
 <clipPath id="c${u}"><path d="${BODY}"/></clipPath>
 </defs>`;
-  s += E(120, 226, 82, 9, 'rgba(42,27,74,.13)', 'class="mascot-ground"');
   s += G(STK, ...(o.b || []).map(item));
   s += G(O, jobEarsMarkup(o.e, earC, inner));
   if (!o.nofeet) {
