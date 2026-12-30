@@ -23,6 +23,7 @@
     placementResolved: false, placementHiding: false, placementSeq: 0, placementAbort: null,
     placementTimer: null, placementLoadTimer: null, placementResizeTimer: null, placementLastPath: "", placementHistoryHooked: false,
     placementCacheMem: {}, greeted: false, helloPending: false, helloShown: false, stableViewportW: 0, stableViewportH: 0, routeResizeTimer: null,
+    keyboardOpen: false, viewportSyncRaf: 0, viewportSettleTimer: 0,
     aiChatterEnabled: false, chatterLines: [], chatterCooldownMs: 90000, chatterLoading: false, chatterLoaded: false, chatterSeq: 0
   };
   function addWindowEventListener(type, fn, opts) {
@@ -33,12 +34,18 @@
     try { d.addEventListener(type, fn, opts); } catch (e) { return; }
     teardownFns.push(function () { try { d.removeEventListener(type, fn, opts); } catch (e) {} });
   }
+  function addVisualViewportListener(type, fn) {
+    var vv = w.visualViewport;
+    if (!vv || typeof vv.addEventListener !== "function") return;
+    try { vv.addEventListener(type, fn); } catch (e) { return; }
+    teardownFns.push(function () { try { vv.removeEventListener(type, fn); } catch (e) {} });
+  }
   var LAUNCHER_STYLES = { classic: 1, round: 1, logo: 1, mascot: 1 };
   var AVATAR_ACTIONS = { dance: 1, jump: 1, spin: 1, wave: 1, sing: 1, walk: 1, hide: 1, cookie: 1, nap: 1 };
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-d5fec0715b.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-355a7c888e.js";
   function normalizeLauncherSize(v) {
     var n = typeof v === "number" ? v : Number(v);
     if (!isFinite(n)) return 100;
@@ -299,6 +306,56 @@
     }
     return { w: state.stableViewportW, h: state.stableViewportH };
   }
+  // Geometry of the actually visible viewport (above the mobile keyboard).
+  // Fixed panels are anchored to the layout viewport, so bottomGap translates
+  // the visible bottom edge back into layout-viewport coordinates.
+  function visualViewportState() {
+    var layoutW = w.innerWidth || d.documentElement.clientWidth || 1024;
+    var layoutH = w.innerHeight || d.documentElement.clientHeight || 800;
+    var vv = w.visualViewport;
+    if (!vv || typeof vv.height !== "number" || !Number.isFinite(vv.height) || vv.height <= 0) {
+      return { w: layoutW, h: layoutH, bottomGap: 0, keyboard: false, available: false };
+    }
+    var offsetTop = typeof vv.offsetTop === "number" && Number.isFinite(vv.offsetTop) ? vv.offsetTop : 0;
+    var bottomGap = Math.max(0, layoutH - (offsetTop + vv.height));
+    var stableH = state.stableViewportH || layoutH;
+    var shrunk = vv.height < stableH - 120;
+    var focusedShrink = state.keyboardOpen && (vv.height < stableH - 100 || bottomGap > 100);
+    return {
+      w: layoutW,
+      h: vv.height,
+      bottomGap: bottomGap,
+      keyboard: !!(shrunk || bottomGap > 120 || focusedShrink),
+      available: true
+    };
+  }
+  function refreshOpenPanelLayout() {
+    if (state.destroyed) return;
+    syncLauncherLayout();
+    if (state.launcherStyle === "mascot" && state.avatar) {
+      state.avatar.resize();
+      if (state.open) {
+        var perch = computePerch();
+        if (perch) state.avatar.setPerch(perch);
+      }
+    }
+  }
+  function scheduleViewportRefresh(settle) {
+    if (state.destroyed) return;
+    if (!state.viewportSyncRaf) {
+      state.viewportSyncRaf = w.requestAnimationFrame(function () {
+        state.viewportSyncRaf = 0;
+        refreshOpenPanelLayout();
+      });
+    }
+    if (settle) {
+      if (state.viewportSettleTimer) clearTimeout(state.viewportSettleTimer);
+      state.viewportSettleTimer = setTimeout(function () {
+        state.viewportSettleTimer = 0;
+        if (!state.destroyed) refreshOpenPanelLayout();
+      }, 220);
+    }
+  }
   function parsePlacement(v) {
     if (isValidCorner(v)) return { kind: "corner", placement: v, corner: v };
     return null;
@@ -504,7 +561,10 @@
   }
   function syncLauncherLayout() {
     var p = activePlacement();
-    var vp = detectStableViewport();
+    var stable = detectStableViewport();
+    var vv = visualViewportState();
+    var keyboard = vv.available && vv.keyboard;
+    var vp = keyboard ? { w: vv.w, h: vv.h } : stable;
     var right = placementIsRight(p);
     var isMascot = state.launcherStyle === "mascot";
     var margin = vp.w <= 480 ? 8 : 16;
@@ -512,7 +572,10 @@
     if (state.panel) {
       state.panel.classList.toggle("right", right);
       state.panel.style.top = "auto";
-      state.panel.style.bottom = "calc(" + margin + "px + env(safe-area-inset-bottom,0px))";
+      var bottomGap = keyboard ? Math.max(0, Math.round(vv.bottomGap)) : 0;
+      state.panel.style.bottom = bottomGap > 0
+        ? (margin + bottomGap) + "px"
+        : "calc(" + margin + "px + env(safe-area-inset-bottom,0px))";
       if (vp.w <= 480) {
         state.panel.style.left = "8px"; state.panel.style.right = "8px"; state.panel.style.width = "auto";
       } else if (right) {
@@ -543,11 +606,13 @@
     var pr = state.panel.getBoundingClientRect();
     if (!pr || pr.width < 10 || pr.height < 10) return null;
     var vw = w.innerWidth || d.documentElement.clientWidth || 1024;
-    var vh = w.innerHeight || d.documentElement.clientHeight || 800;
     var ms = mascotSize();
     var x = Math.max(4, Math.min(pr.left + 20, vw - ms - 4));
-    var y = Math.max(4, Math.min(pr.top - ms * 0.89, vh - ms - 4));
-    return { x: Math.round(x), y: Math.round(y) };
+    // Keep the mascot glued to the real panel top edge. If the panel top goes
+    // above a very short visible viewport (landscape keyboard), y is negative
+    // and the mascot leaves the screen with it instead of being clamped.
+    var y = Math.round(pr.top - ms * 0.89);
+    return { x: Math.round(x), y: y };
   }
   function greetOnce() {
     if (state.open || state.helloShown || !state.avatar || typeof state.avatar.hello !== "function") return;
@@ -1263,6 +1328,7 @@
     var significant = vp.w !== prevW || Math.abs(vp.h - prevH) > 180;
     if (state.launcherStyle !== "mascot") {
       syncLauncherLayout();
+      if (state.open) scheduleViewportRefresh(true);
       if (significant && state.smartEnabled && state.placementResolved && !state.activeRouteRule) {
         if (state.placementResizeTimer) clearTimeout(state.placementResizeTimer);
         state.placementResizeTimer = setTimeout(function () { state.placementHiding = false; scheduleSmartPlacement("route"); }, 260);
@@ -1274,11 +1340,12 @@
     else {
       syncLauncherLayout();
       if (state.avatar) state.avatar.resize();
-      if (significant && state.open && state.avatar) {
+      if (state.open && state.avatar) {
         var perch = computePerch();
         if (perch) state.avatar.setPerch(perch);
       }
     }
+    if (state.open) scheduleViewportRefresh(true);
     if (significant && state.smartEnabled && state.placementResolved && !state.activeRouteRule) {
       if (state.placementResizeTimer) clearTimeout(state.placementResizeTimer);
       state.placementResizeTimer = setTimeout(function () { scheduleSmartPlacement("route"); }, 260);
@@ -1390,6 +1457,8 @@
       else if (state.identityEnabled && !isIdentityFresh()) refreshIdentityToken();
     };
     addWindowEventListener("resize", onLoaderResize);
+    addVisualViewportListener("resize", function () { scheduleViewportRefresh(true); });
+    addVisualViewportListener("scroll", function () { scheduleViewportRefresh(false); });
     addWindowEventListener("blur", cancelActiveHold);
     addWindowEventListener("pagehide", flushWidgetEvents);
     addDocumentEventListener("visibilitychange", onVisibilityChange);
@@ -1641,6 +1710,7 @@
     var wasOpen = state.open;
     if (open) ensurePanel();
     state.open = open;
+    if (!open) state.keyboardOpen = false;
     if (wasOpen !== open) trackWidgetEvent(open ? "widget_open" : "widget_close", { style: state.launcherStyle });
     if (state.panel) state.panel.classList.toggle("open", open);
     if (state.launcher) state.launcher.setAttribute("aria-expanded", open ? "true" : "false");
@@ -1663,9 +1733,13 @@
 
   function onCloseMessage(ev) {
     if (state.destroyed) return;
-    if (!ev || !ev.data || ev.data.type !== "ai-receptionist:close") return;
+    if (!ev || !ev.data) return;
     if (ev.origin && state.base && ev.origin !== state.base) return;
-    setOpen(false);
+    if (ev.data.type === "ai-receptionist:close") { setOpen(false); return; }
+    if (ev.data.type === "ai-receptionist:input-focus") {
+      state.keyboardOpen = !!ev.data.focused;
+      if (state.open) scheduleViewportRefresh(true);
+    }
   }
   addWindowEventListener("message", onCloseMessage);
 

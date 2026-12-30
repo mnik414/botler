@@ -459,6 +459,29 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     } catch {}
   }, [inIframe, session?.widgetSettings?.pageContextEnabled]);
 
+  // Let the host loader know when the chat composer opens/closes the mobile
+  // keyboard so it can fit the panel above the keyboard reliably on iOS too.
+  useEffect(() => {
+    if (!inIframe) return;
+    const isEditable = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el || !el.tagName) return false;
+      const tag = el.tagName.toUpperCase();
+      return tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable === true;
+    };
+    const notify = (focused: boolean) => {
+      try { window.parent.postMessage({ type: "ai-receptionist:input-focus", focused }, "*"); } catch {}
+    };
+    const onFocusIn = (ev: FocusEvent) => { if (isEditable(ev.target)) notify(true); };
+    const onFocusOut = (ev: FocusEvent) => { if (isEditable(ev.target)) notify(false); };
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+    };
+  }, [inIframe]);
+
   // Announce readiness (after the session/policy is loaded) and send the effective policy to the host loader.
   useEffect(() => {
     if (!inIframe || !session) return;
@@ -2157,30 +2180,94 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       ctrl.setPerch(null);
       return;
     }
+    const el = mascotPanelRef.current;
+    if (!el) return;
+    const baseHeight = el.style.height;
+    const baseBottom = el.style.bottom;
     let raf1 = 0;
     let raf2 = 0;
+    let raf3 = 0;
+    let settleTimer = 0;
+    const applyViewport = () => {
+      const panel = mascotPanelRef.current;
+      if (!panel) return;
+      const vv = window.visualViewport;
+      const layoutH = window.innerHeight || document.documentElement.clientHeight || 0;
+      const active = document.activeElement as HTMLElement | null;
+      const editableFocused = !!active && panel.contains(active) && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable === true);
+      const vvH = vv && typeof vv.height === "number" && vv.height > 0 ? vv.height : 0;
+      const offsetTop = vv && typeof vv.offsetTop === "number" ? vv.offsetTop : 0;
+      const gap = vvH ? Math.max(0, layoutH - (offsetTop + vvH)) : 0;
+      const keyboard = !!vvH && (editableFocused || gap > 120 || vvH < layoutH - 120);
+      if (!keyboard || !vvH) {
+        panel.style.height = baseHeight;
+        panel.style.bottom = baseBottom;
+        return;
+      }
+      panel.style.bottom = gap > 0 ? `${14 + Math.round(gap)}px` : "calc(14px + env(safe-area-inset-bottom, 0px))";
+      const maxH = Math.max(220, Math.round(vvH - (mascotPx * 0.89 + 28)));
+      panel.style.height = `min(600px, ${maxH}px)`;
+    };
     const placePerch = () => {
-      const el = mascotPanelRef.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
+      applyViewport();
+      const panel = mascotPanelRef.current;
+      if (!panel) return;
+      ctrl.resize();
+      const r = panel.getBoundingClientRect();
       if (r.width < 10 || r.height < 10) return;
       const vw = window.innerWidth;
-      const vh = window.innerHeight;
       const x = Math.max(4, Math.min(r.left + 20, vw - mascotPx - 4));
-      const y = Math.max(4, Math.min(r.top - mascotPx * 0.89, vh - mascotPx - 4));
-      ctrl.setPerch({ x: Math.round(x), y: Math.round(y) });
+      // Negative y is intentional: a very short visible viewport (landscape
+      // keyboard) pushes the panel top above the screen and the mascot must
+      // follow it off-screen instead of being clamped mid-page.
+      const y = Math.round(r.top - mascotPx * 0.89);
+      ctrl.setPerch({ x: Math.round(x), y });
       ctrl.setOpen(true);
       if (!mascotGreetedRef.current) {
         mascotGreetedRef.current = true;
         ctrl.hello();
       }
     };
+    const schedule = (settle: boolean) => {
+      if (!raf3) {
+        raf3 = window.requestAnimationFrame(() => {
+          raf3 = 0;
+          if (mascotPanelRef.current) placePerch();
+        });
+      }
+      if (settle) {
+        if (settleTimer) window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(() => {
+          settleTimer = 0;
+          if (mascotPanelRef.current) placePerch();
+        }, 220);
+      }
+    };
+    const onViewport = () => schedule(true);
+    const onFocus = () => schedule(true);
     raf1 = window.requestAnimationFrame(() => { raf2 = window.requestAnimationFrame(placePerch); });
-    window.addEventListener("resize", placePerch);
+    window.addEventListener("resize", onViewport);
+    document.addEventListener("focusin", onFocus);
+    document.addEventListener("focusout", onFocus);
+    const vv = window.visualViewport;
+    if (vv && typeof vv.addEventListener === "function") {
+      vv.addEventListener("resize", onViewport);
+      vv.addEventListener("scroll", onFocus);
+    }
     return () => {
       window.cancelAnimationFrame(raf1);
       window.cancelAnimationFrame(raf2);
-      window.removeEventListener("resize", placePerch);
+      if (raf3) window.cancelAnimationFrame(raf3);
+      if (settleTimer) window.clearTimeout(settleTimer);
+      window.removeEventListener("resize", onViewport);
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("focusout", onFocus);
+      if (vv && typeof vv.removeEventListener === "function") {
+        vv.removeEventListener("resize", onViewport);
+        vv.removeEventListener("scroll", onFocus);
+      }
+      el.style.height = baseHeight;
+      el.style.bottom = baseBottom;
     };
   }, [open, isMascotLauncher, mascotPx, settings?.avatar]);
 

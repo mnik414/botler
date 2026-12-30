@@ -544,13 +544,20 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     };
   }
   const homeSpot = () => {
-    if (perchPoint) return clampDock(perchPoint);
+    // A chat perch is owned by the host panel: keep its exact layout-viewport
+    // Y even when it is negative (the panel top can slide above a tiny visible
+    // viewport while a mobile keyboard is open). Never clamp it into the
+    // middle of the screen.
+    if (perchPoint) return { x: clamp(perchPoint.x, 0, Math.max(0, bounds.w - size)), y: perchPoint.y };
     if (dockPoint) return clampDock(dockPoint);
     return cornerHome();
   };
   function isBottomDockTarget() {
     if (!isFixed || isPortrait) return false;
-    if (perchPoint) return true;
+    // Perched mascots are placed with a direct transform in panel coordinates
+    // so keyboard-driven visual viewport changes cannot desync them from the
+    // panel's top edge through CSS bottom anchoring.
+    if (perchPoint) return false;
     if (dockPoint) return false;
     return !dockTop;
   }
@@ -1652,10 +1659,12 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       return;
     }
     const deltaH = bounds.h - old.h;
-    if (bottomAnchor) {
-      if (perchPoint && deltaH) perchPoint = clampDock({ x: perchPoint.x, y: perchPoint.y + deltaH });
-      releaseBottomAnchor();
-    }
+    // Do not translate/clamp an active chat perch on viewport height changes:
+    // the panel owner recomputes it from the real panel rect on every
+    // visualViewport change. Clamping here used to pin the mascot to the top
+    // while the keyboard opened and then leave it stranded mid-page after the
+    // keyboard closed.
+    if (bottomAnchor) releaseBottomAnchor();
     // If a hop/jump is heading for the old ground level, move its landing
     // target to the new floor while keeping the current on-screen position
     // continuous. Without this the mascot finishes the arc on the old floor
@@ -1848,7 +1857,9 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   function setPerch(point: { x: number; y: number } | null) {
     if (isPortrait || destroyed) return;
     let next: { x: number; y: number } | null = null;
-    if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) next = clampDock({ x: Math.round(point.x), y: Math.round(point.y) });
+    if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+      next = { x: clamp(Math.round(point.x), 0, Math.max(0, bounds.w - size)), y: Math.round(point.y) };
+    }
     const same = (!next && !perchPoint) || (!!next && !!perchPoint && Math.abs(next.x - perchPoint.x) < 1 && Math.abs(next.y - perchPoint.y) < 1);
     perchPoint = next;
     if (anchor) anchor.classList.toggle("perch", !!perchPoint);
