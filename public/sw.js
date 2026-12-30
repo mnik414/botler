@@ -36,11 +36,11 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     (async () => {
       try {
-        // Existing installs may still launch the legacy /app entry. Normalize it
-        // to the cache-busted PWA entry so it always reaches the role router.
+        // Existing installs may still launch legacy /app entries. Normalize them
+        // to the current PWA entry so they always reach the role router.
         const u = new URL(req.url);
-        if (u.origin === self.location.origin && u.pathname === "/app" && !u.search) {
-          u.search = "?entry=pwa";
+        if (u.origin === self.location.origin && u.pathname === "/app" && (!u.search || u.search === "?entry=pwa")) {
+          u.search = "?entry=2";
           return await fetch(u.href, { credentials: "same-origin", redirect: "follow" });
         }
         return await fetch(req);
@@ -68,7 +68,7 @@ self.addEventListener("push", (event) => {
   }
   const title = typeof data.title === "string" && data.title.trim() ? data.title.trim().slice(0, 160) : "باتلر";
   const body = typeof data.body === "string" ? data.body.slice(0, 500) : "";
-  const url = typeof data.url === "string" && data.url ? data.url : "/app?entry=pwa";
+  const url = typeof data.url === "string" && data.url ? data.url : "/app?entry=2";
   const tag = typeof data.tag === "string" && data.tag ? data.tag : "botler";
   const options = {
     body,
@@ -92,14 +92,14 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  let targetPath = "/app?entry=pwa";
+  let targetPath = "/app?entry=2";
   try {
-    const parsed = new URL(typeof data.url === "string" && data.url ? data.url : "/app?entry=pwa", self.location.origin);
+    const parsed = new URL(typeof data.url === "string" && data.url ? data.url : "/app?entry=2", self.location.origin);
     if (parsed.origin === self.location.origin) {
       targetPath = parsed.pathname + parsed.search + parsed.hash;
     }
   } catch (e) {
-    targetPath = "/app?entry=pwa";
+    targetPath = "/app?entry=2";
   }
   const targetUrl = new URL(targetPath, self.location.origin).href;
   event.waitUntil(
