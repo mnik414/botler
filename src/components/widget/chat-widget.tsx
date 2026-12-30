@@ -2306,6 +2306,28 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     }
   };
 
+  // Floating chatbox acts as a modal while the panel is open (in-page only;
+  // embedded iframe widgets cannot dim their host page). The scrim blocks
+  // clicks on the page behind it and Escape closes the panel.
+  const scrimActive = variant === "floating" && open && !inIframe;
+  useEffect(() => {
+    if (!scrimActive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) closeWidget();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const prevOverflow = document.body.style.overflow;
+    const prevPaddingRight = document.body.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+    document.body.style.overflow = "hidden";
+    if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`;
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+      document.body.style.paddingRight = prevPaddingRight;
+    };
+  }, [scrimActive]);
+
   const panel = (
     <div dir="rtl" data-botler-widget="1" className="relative flex flex-col h-full bg-card rounded-2xl overflow-hidden shadow-2xl border" style={{ ["--w-accent" as any]: accent }}>
       {/* Header */}
@@ -2710,11 +2732,22 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
 
   return (
     <>
+      {scrimActive && (
+        <div
+          data-botler-scrim="1"
+          aria-hidden="true"
+          onClick={closeWidget}
+          className="fixed inset-0 z-[60] bg-slate-950/35 backdrop-blur-[3px] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200 dark:bg-black/55"
+        />
+      )}
       {open && (
         <div
           ref={mascotPanelRef}
           data-botler-widget="1"
-          className="fixed bottom-5 left-5 z-50 w-[calc(100vw-2.5rem)] max-w-sm h-[min(600px,80dvh)] shadow-2xl"
+          role="dialog"
+          aria-modal={scrimActive ? "true" : undefined}
+          aria-label={headerTitle}
+          className="fixed bottom-5 left-5 z-[70] w-[calc(100vw-2.5rem)] max-w-sm h-[min(600px,80dvh)] shadow-2xl"
           style={isMascotLauncher
             ? { bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", height: `min(600px, calc(100svh - ${Math.ceil(mascotPx * 0.89) + 28}px))` }
             : { paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
@@ -2727,7 +2760,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           {!open && (hfPhase !== "idle" || assistantNotice || pendingConfirmation) && (
             <div
               data-botler-widget="1"
-              className="fixed bottom-20 left-5 z-50 w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl border bg-background p-3 text-xs shadow-2xl space-y-2"
+              className="fixed bottom-20 left-5 z-[70] w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl border bg-background p-3 text-xs shadow-2xl space-y-2"
               style={isMascotLauncher ? { bottom: mascotPx + 30 } : undefined}
               role="status"
               aria-live="polite"
@@ -2776,7 +2809,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onClick={onFabClick}
               aria-label={fabAriaLabel}
               aria-expanded={open}
-              className="fixed bottom-5 left-5 z-50 touch-none select-none rounded-full border-0 bg-transparent p-0 shadow-none outline-none focus-visible:ring-4 focus-visible:ring-primary/40"
+              className="fixed bottom-5 left-5 z-[70] touch-none select-none rounded-full border-0 bg-transparent p-0 shadow-none outline-none focus-visible:ring-4 focus-visible:ring-primary/40"
             />
           ) : launcherStyle === "round" ? (
             <button
@@ -2788,7 +2821,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onContextMenu={(e) => e.preventDefault()}
               onClick={onFabClick}
               aria-label={fabAriaLabel}
-              className="fixed bottom-5 left-5 z-50 flex touch-none select-none items-center justify-center rounded-full p-0 text-white shadow-2xl hover:scale-105 transition"
+              className="fixed bottom-5 left-5 z-[70] flex touch-none select-none items-center justify-center rounded-full p-0 text-white shadow-2xl hover:scale-105 transition"
               style={{ background: hfPhase === "recording" ? "#dc2626" : accent, marginBottom: "env(safe-area-inset-bottom, 0px)", width: roundPx, height: roundPx }}
             >
               {hfPhase === "recording" ? <Mic className="animate-pulse" style={{ width: roundIconPx, height: roundIconPx }} /> : hfPhase === "transcribing" || hfPhase === "thinking" ? <Loader2 className="animate-spin" style={{ width: roundIconPx, height: roundIconPx }} /> : hfPhase === "speaking" ? <Volume2 style={{ width: roundIconPx, height: roundIconPx }} /> : logoSrc ? (
@@ -2807,7 +2840,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onContextMenu={(e) => e.preventDefault()}
               onClick={onFabClick}
               aria-label={fabAriaLabel}
-              className="fixed bottom-5 left-5 z-50 flex touch-none select-none items-center justify-center rounded-2xl bg-transparent p-0 shadow-none hover:scale-105 transition"
+              className="fixed bottom-5 left-5 z-[70] flex touch-none select-none items-center justify-center rounded-2xl bg-transparent p-0 shadow-none hover:scale-105 transition"
               style={{ marginBottom: "env(safe-area-inset-bottom, 0px)", width: logoPx, height: logoPx }}
             >
               {hfPhase === "recording" ? (
@@ -2832,7 +2865,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onContextMenu={(e) => e.preventDefault()}
               onClick={onFabClick}
               aria-label={fabAriaLabel}
-              className="fixed bottom-5 left-5 z-50 flex touch-none select-none items-center rounded-full text-white shadow-2xl hover:scale-105 transition"
+              className="fixed bottom-5 left-5 z-[70] flex touch-none select-none items-center rounded-full text-white shadow-2xl hover:scale-105 transition"
               style={{
                 background: hfPhase === "recording" ? "#dc2626" : accent,
                 marginBottom: "env(safe-area-inset-bottom, 0px)",
