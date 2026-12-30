@@ -585,3 +585,64 @@ test("e2e 12: page assistant bridge — snapshot, declarative DOM actions, undo,
   mockAi.state.replyOverride = null;
   assert.equal(cdp.exceptions.filter((e) => e.includes("ReferenceError")).length, 0);
 });
+
+test("e2e 11: pasted widget adds a blurred click-blocking scrim behind the open chatbox", async () => {
+  await openHost("mobile.html", { mobile: true });
+  await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
+  const initial = await cdp.evaluate(`(() => {
+    const sr = document.getElementById('ai-receptionist-host').shadowRoot;
+    const scrim = sr.querySelector('.scrim');
+    if (!scrim) return { exists: false };
+    const cs = getComputedStyle(scrim);
+    return {
+      exists: true,
+      open: scrim.classList.contains('open'),
+      visibility: cs.visibility,
+      pointerEvents: cs.pointerEvents,
+      backdrop: cs.backdropFilter || cs.webkitBackdropFilter || '',
+      bodyOverflow: document.body.style.overflow,
+    };
+  })()`);
+  assert.equal(initial.exists, true, "loader must render a scrim inside the shadow root");
+  assert.equal(initial.open, false);
+  assert.notEqual(initial.visibility, "visible");
+  assert.notEqual(initial.pointerEvents, "auto");
+  assert.ok(String(initial.backdrop).includes("blur"), `scrim must blur host page: ${initial.backdrop}`);
+
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+  await waitUntil(async () => await cdp.evaluate(`(() => { const s = document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.scrim'); return s && s.classList.contains('open'); })()`), 5000);
+  const opened = await cdp.evaluate(`(() => {
+    const sr = document.getElementById('ai-receptionist-host').shadowRoot;
+    const scrim = sr.querySelector('.scrim');
+    const cs = getComputedStyle(scrim);
+    const panel = sr.querySelector('.panel');
+    return { visibility: cs.visibility, pointerEvents: cs.pointerEvents, opacity: cs.opacity, scrimZ: Number(cs.zIndex), panelZ: panel ? Number(getComputedStyle(panel).zIndex) : 0, bodyOverflow: getComputedStyle(document.body).overflow };
+  })()`);
+  await sleep(250);
+  const openedSettled = await cdp.evaluate(`(() => { const cs = getComputedStyle(document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.scrim')); return { visibility: cs.visibility, pointerEvents: cs.pointerEvents, opacity: cs.opacity }; })()`);
+  assert.equal(openedSettled.visibility, "visible");
+  assert.equal(openedSettled.pointerEvents, "auto");
+  assert.equal(openedSettled.opacity, "1");
+  assert.ok(opened.scrimZ < opened.panelZ, "scrim must sit below the chat panel");
+  assert.equal(opened.bodyOverflow, "hidden", "host page scroll must lock while chatbox is open");
+
+  // Clicking the backdrop closes the chatbox and restores page scrolling.
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.scrim').click()");
+  await waitUntil(async () => await cdp.evaluate(`(() => { const sr = document.getElementById('ai-receptionist-host').shadowRoot; return !sr.querySelector('.panel').classList.contains('open') && !sr.querySelector('.scrim').classList.contains('open'); })()`), 5000);
+  await sleep(250);
+  const closed = await cdp.evaluate(`(() => {
+    const sr = document.getElementById('ai-receptionist-host').shadowRoot;
+    const cs = getComputedStyle(sr.querySelector('.scrim'));
+    return { visibility: cs.visibility, opacity: cs.opacity, bodyOverflow: document.body.style.overflow };
+  })()`);
+  assert.notEqual(closed.visibility, "visible");
+  assert.equal(closed.opacity, "0");
+  assert.notEqual(closed.bodyOverflow, "hidden");
+
+  // Reopen and press Escape — chatbox and scrim both close.
+  await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
+  await waitUntil(async () => await cdp.evaluate(`(() => { const s = document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.scrim'); return s && s.classList.contains('open'); })()`), 5000);
+  await cdp.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await waitUntil(async () => await cdp.evaluate(`(() => { const sr = document.getElementById('ai-receptionist-host').shadowRoot; return !sr.querySelector('.panel').classList.contains('open') && !sr.querySelector('.scrim').classList.contains('open'); })()`), 5000);
+  await cdp.send("Emulation.clearDeviceMetricsOverride");
+});

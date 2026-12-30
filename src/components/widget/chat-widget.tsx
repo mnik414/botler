@@ -2737,7 +2737,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           data-botler-scrim="1"
           aria-hidden="true"
           onClick={closeWidget}
-          className="fixed inset-0 z-[60] bg-slate-950/35 backdrop-blur-[3px] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200 dark:bg-black/55"
+          className="fixed inset-0 z-[60] bg-slate-950/38 backdrop-blur-[4px] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200 dark:bg-black/55"
         />
       )}
       {open && (

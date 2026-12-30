@@ -271,7 +271,7 @@ export function DashboardView() {
                     <span className="sm:hidden">منشی</span>
                   </Button>
                 </SheetTrigger>
-                <SheetContent side="left" className="p-0 w-full sm:max-w-md">
+                <SheetContent side="left" className="p-0 w-full sm:max-w-md" overlayClassName="bg-slate-950/40 backdrop-blur-[4px] dark:bg-black/55">
                   <SheetTitle className="sr-only">گفتگو با منشی</SheetTitle>
                   <div className="h-full">
                     <FloatingWidget tenantId={tenant.id} variant="panel" initialOpen disablePageContext />

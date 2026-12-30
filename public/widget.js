@@ -1,17 +1,18 @@
-/*! Botler Widget Loader v3.1.9 — styles + animated mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.2.0 — styles + animated mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.1.9";
+  var VERSION = "3.2.0";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
   var teardownFns = [];
   var placementHistoryCleanup = null;
+  var pageScrollLock = null;
   var state = {
     tenantId: null, accentColor: "#10b981", position: "left", positionExplicit: false, positionFromInit: false, launcherStyle: "classic", launcherSize: 100, bubbleText: "", bubbleBaseTimeoutMs: 3000, bubbleSmartTimeout: true, logoUrl: "",
     fontFamily: "", fontUrl: "", sessionId: "", eventQueue: [], eventTimer: null,
     identityEnabled: false, identityEndpoint: "", identityToken: "", identityChecked: false, identityFetchedAt: 0, identityPromise: null, identityTimer: null,
-    loaded: false, destroyed: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null,
+    loaded: false, destroyed: false, open: false, host: null, shadow: null, panel: null, iframe: null, launcher: null, scrim: null,
     base: "", waitingForBody: false, pendingOpen: false, pageContext: false,
     policy: null, widgetReady: false, pendingPtt: null, pendingPttTimer: null, pttPointer: null,
     holdTimer: null, holdStart: 0, suppressClick: false, assistantState: null, hud: null,
@@ -39,6 +40,32 @@
     if (!vv || typeof vv.addEventListener !== "function") return;
     try { vv.addEventListener(type, fn); } catch (e) { return; }
     teardownFns.push(function () { try { vv.removeEventListener(type, fn); } catch (e) {} });
+  }
+  function lockPageScroll() {
+    if (pageScrollLock || !d.body) return;
+    var b = d.body;
+    var prevOverflow = b.style.getPropertyValue("overflow");
+    var prevOverflowPrio = b.style.getPropertyPriority("overflow");
+    var prevPaddingRight = b.style.getPropertyValue("padding-right");
+    var prevPaddingRightPrio = b.style.getPropertyPriority("padding-right");
+    var scrollbarWidth = (w.innerWidth || 0) - (d.documentElement ? d.documentElement.clientWidth : 0);
+    b.style.setProperty("overflow", "hidden", "important");
+    if (scrollbarWidth > 0) b.style.setProperty("padding-right", scrollbarWidth + "px", "important");
+    pageScrollLock = {
+      overflow: prevOverflow, overflowPrio: prevOverflowPrio,
+      paddingRight: prevPaddingRight, paddingRightPrio: prevPaddingRightPrio
+    };
+  }
+  function unlockPageScroll() {
+    if (!pageScrollLock) return;
+    var b = d.body;
+    if (b) {
+      if (pageScrollLock.overflow) b.style.setProperty("overflow", pageScrollLock.overflow, pageScrollLock.overflowPrio);
+      else b.style.removeProperty("overflow");
+      if (pageScrollLock.paddingRight) b.style.setProperty("padding-right", pageScrollLock.paddingRight, pageScrollLock.paddingRightPrio);
+      else b.style.removeProperty("padding-right");
+    }
+    pageScrollLock = null;
   }
   var LAUNCHER_STYLES = { classic: 1, round: 1, logo: 1, mascot: 1 };
   var AVATAR_ACTIONS = { dance: 1, jump: 1, spin: 1, wave: 1, sing: 1, walk: 1, hide: 1, cookie: 1, nap: 1 };
@@ -1384,6 +1411,9 @@
     var style = d.createElement("style");
     style.textContent =
       ":host{all:initial}*{box-sizing:border-box;font-family:var(--botler-font,Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif)}" +
+      ".scrim{position:fixed;inset:0;z-index:2147482975;background:rgba(2,6,23,.38);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility 0s linear .2s;touch-action:manipulation}" +
+      ".scrim.open{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .2s ease,visibility 0s linear 0s}" +
+      "@media (prefers-color-scheme:dark){.scrim{background:rgba(0,0,0,.55)}}" +
       ".launcher{position:fixed;bottom:calc(var(--b-fab-bottom,18px) + env(safe-area-inset-bottom,0px));left:calc(var(--b-fab-left,18px) + env(safe-area-inset-left,0px));z-index:2147482995;display:flex;align-items:center;gap:calc(8px * var(--b-scale,1));border:0;cursor:pointer;border-radius:9999px;padding:calc(10px * var(--b-scale,1)) calc(16px * var(--b-scale,1)) calc(10px * var(--b-scale,1)) calc(12px * var(--b-scale,1));min-height:calc(48px * var(--b-scale,1));color:#fff;font-weight:600;font-size:calc(13px * var(--b-scale,1));box-shadow:0 10px 30px rgba(0,0,0,.25);pointer-events:auto;transition:transform .18s ease;background:var(--b-accent);touch-action:none;user-select:none;-webkit-user-select:none}" +
       ".launcher.right{left:auto;right:calc(var(--b-fab-right,18px) + env(safe-area-inset-right,0px))}" +
       ".launcher.corner-top{bottom:auto;top:calc(var(--b-fab-top,18px) + env(safe-area-inset-top,0px))}" +
@@ -1438,11 +1468,19 @@
       "@keyframes hudpulse{0%,100%{opacity:1}50%{opacity:.35}}" +
       "@media (max-width:480px){.panel{left:8px;right:8px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));height:calc(100dvh - 92px);max-height:none}.panel.right{left:8px;right:8px}.launcher.left{left:calc(var(--b-fab-left,12px) + env(safe-area-inset-left,0px))}.launcher.right{left:auto;right:calc(var(--b-fab-right,12px) + env(safe-area-inset-right,0px))}.launcher.corner-top{bottom:auto;top:calc(var(--b-fab-top,12px) + env(safe-area-inset-top,0px))}.hud{left:8px;right:8px;width:auto}.hud.right{left:8px;right:8px}}" +
       "@supports not (height:100dvh){.panel{max-height:calc(100vh - 104px)}}" +
-      "@media print{.launcher,.panel,.hud,.bav-root{display:none!important}}";
+      "@media (prefers-reduced-motion:reduce){.scrim{transition:none!important}}" +
+      "@media print{.launcher,.panel,.hud,.bav-root,.scrim{display:none!important}}";
     shadow.appendChild(style);
     applyWidgetFont();
 
     mountLauncher();
+
+    var scrim = el("div", "scrim");
+    scrim.setAttribute("data-botler-scrim", "1");
+    scrim.setAttribute("aria-hidden", "true");
+    scrim.addEventListener("click", function () { if (state.open) setOpen(false); });
+    shadow.appendChild(scrim);
+    state.scrim = scrim;
 
     var hud = el("div", "hud" + (state.position === "right" ? " right" : ""));
     hud.setAttribute("role", "status");
@@ -1462,6 +1500,10 @@
     addWindowEventListener("blur", cancelActiveHold);
     addWindowEventListener("pagehide", flushWidgetEvents);
     addDocumentEventListener("visibilitychange", onVisibilityChange);
+    addDocumentEventListener("keydown", function (ev) {
+      if (!state.open || !ev) return;
+      if ((ev.key === "Escape" || ev.key === "Esc") && !ev.defaultPrevented) setOpen(false);
+    });
     if (state.identityTimer) clearInterval(state.identityTimer);
     state.identityTimer = setInterval(function () {
       if (!state.destroyed && state.identityEnabled && d.visibilityState !== "hidden") refreshIdentityToken();
@@ -1712,7 +1754,13 @@
     state.open = open;
     if (!open) state.keyboardOpen = false;
     if (wasOpen !== open) trackWidgetEvent(open ? "widget_open" : "widget_close", { style: state.launcherStyle });
-    if (state.panel) state.panel.classList.toggle("open", open);
+    if (state.scrim) state.scrim.classList.toggle("open", open);
+    if (open) lockPageScroll(); else unlockPageScroll();
+    if (state.panel) {
+      state.panel.classList.toggle("open", open);
+      if (open) state.panel.setAttribute("aria-modal", "true");
+      else state.panel.removeAttribute("aria-modal");
+    }
     if (state.launcher) state.launcher.setAttribute("aria-expanded", open ? "true" : "false");
     if (state.avatar) {
       if (open) {
@@ -2663,6 +2711,7 @@
       try { placementHistoryCleanup(); } catch (e) {}
       placementHistoryCleanup = null;
     }
+    unlockPageScroll();
     var fns = teardownFns;
     teardownFns = [];
     for (var i = 0; i < fns.length; i++) {
@@ -2686,6 +2735,7 @@
     state.panel = null;
     state.iframe = null;
     state.launcher = null;
+    state.scrim = null;
     state.hud = null;
     state.host = null;
     state.shadow = null;
