@@ -2148,6 +2148,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const isBotler = session?.tenant?.slug === BOTLER_TENANT_SLUG;
   const headerTitle = buildWidgetTitle(agentName, tenantName, isBotler);
   const settings = session?.widgetSettings;
+  // Direct (non-embedded) widget must mirror the configured corner; customer
+  // sites get this from the loader, Botler's own pages render this component.
+  const widgetSide: "left" | "right" = settings?.position === "right" ? "right" : "left";
+  const widgetSideClass = widgetSide === "right" ? "right-5" : "left-5";
   const launcherStyle: LauncherStyle = !inIframe && settings?.launcherStyle && ["classic", "round", "logo", "mascot"].includes(settings.launcherStyle)
     ? settings.launcherStyle
     : "classic";
@@ -2179,7 +2183,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       customColor: av.customColor,
       name: agentName,
       size: mascotPx,
-      position: "left",
+      position: widgetSide,
       showShadow: av.shadow !== false,
       language: session?.tenant?.language || "fa",
       interactions: inter,
@@ -2228,7 +2232,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       try { ctrl.destroy(); } catch {}
       if (directAvatarRef.current === ctrl) directAvatarRef.current = null;
     };
-  }, [inIframe, isMascotLauncher, settings?.avatar, settings?.aiChatterEnabled, settings?.aiChatterCooldownSec, settings?.aiChatterCustomEnabled, settings?.aiChatterCustomPrompt, settings?.bubbleBaseTimeoutMs, settings?.bubbleSmartTimeout, session?.tenant?.language, agentName, tenantId, mascotPx]);
+  }, [inIframe, isMascotLauncher, widgetSide, settings?.avatar, settings?.aiChatterEnabled, settings?.aiChatterCooldownSec, settings?.aiChatterCustomEnabled, settings?.aiChatterCustomPrompt, settings?.bubbleBaseTimeoutMs, settings?.bubbleSmartTimeout, session?.tenant?.language, agentName, tenantId, mascotPx]);
 
   useEffect(() => {
     if (directAvatarRef.current) directAvatarRef.current.setPhase(hfPhase === "transcribing" ? "thinking" : hfPhase);
@@ -2824,7 +2828,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           role="dialog"
           aria-modal={scrimActive ? "true" : undefined}
           aria-label={headerTitle}
-          className="fixed bottom-5 left-5 z-[70] w-[calc(100vw-2.5rem)] max-w-sm h-[min(600px,80dvh)] shadow-2xl"
+          className={`fixed bottom-5 ${widgetSideClass} z-[70] w-[calc(100vw-2.5rem)] max-w-sm h-[min(600px,80dvh)] shadow-2xl`}
           style={isMascotLauncher
             ? { bottom: "calc(14px + env(safe-area-inset-bottom, 0px))", height: `min(600px, calc(100svh - ${Math.ceil(mascotPx * 0.89) + 28}px))` }
             : { paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
@@ -2837,7 +2841,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           {!open && (hfPhase !== "idle" || assistantNotice || pendingConfirmation) && (
             <div
               data-botler-widget="1"
-              className="fixed bottom-20 left-5 z-[70] w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl border bg-background p-3 text-xs shadow-2xl space-y-2"
+              className={`fixed bottom-20 ${widgetSideClass} z-[70] w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl border bg-background p-3 text-xs shadow-2xl space-y-2`}
               style={isMascotLauncher ? { bottom: mascotPx + 30 } : undefined}
               role="status"
               aria-live="polite"
@@ -2886,7 +2890,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onClick={onFabClick}
               aria-label={fabAriaLabel}
               aria-expanded={open}
-              className="fixed bottom-5 left-5 z-[70] touch-none select-none rounded-full border-0 bg-transparent p-0 shadow-none outline-none focus-visible:ring-4 focus-visible:ring-primary/40"
+              className={`fixed bottom-5 ${widgetSideClass} z-[70] touch-none select-none rounded-full border-0 bg-transparent p-0 shadow-none outline-none focus-visible:ring-4 focus-visible:ring-primary/40`}
             />
           ) : launcherStyle === "round" ? (
             <button
@@ -2898,7 +2902,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onContextMenu={(e) => e.preventDefault()}
               onClick={onFabClick}
               aria-label={fabAriaLabel}
-              className="fixed bottom-5 left-5 z-[70] flex touch-none select-none items-center justify-center rounded-full p-0 text-white shadow-2xl hover:scale-105 transition"
+              className={`fixed bottom-5 ${widgetSideClass} z-[70] flex touch-none select-none items-center justify-center rounded-full p-0 text-white shadow-2xl hover:scale-105 transition`}
               style={{ background: hfPhase === "recording" ? "#dc2626" : accent, marginBottom: "env(safe-area-inset-bottom, 0px)", width: roundPx, height: roundPx }}
             >
               {hfPhase === "recording" ? <Mic className="animate-pulse" style={{ width: roundIconPx, height: roundIconPx }} /> : hfPhase === "transcribing" || hfPhase === "thinking" ? <Loader2 className="animate-spin" style={{ width: roundIconPx, height: roundIconPx }} /> : hfPhase === "speaking" ? <Volume2 style={{ width: roundIconPx, height: roundIconPx }} /> : logoSrc ? (
@@ -2917,7 +2921,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onContextMenu={(e) => e.preventDefault()}
               onClick={onFabClick}
               aria-label={fabAriaLabel}
-              className="fixed bottom-5 left-5 z-[70] flex touch-none select-none items-center justify-center rounded-2xl bg-transparent p-0 shadow-none hover:scale-105 transition"
+              className={`fixed bottom-5 ${widgetSideClass} z-[70] flex touch-none select-none items-center justify-center rounded-2xl bg-transparent p-0 shadow-none hover:scale-105 transition`}
               style={{ marginBottom: "env(safe-area-inset-bottom, 0px)", width: logoPx, height: logoPx }}
             >
               {hfPhase === "recording" ? (
@@ -2942,7 +2946,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
               onContextMenu={(e) => e.preventDefault()}
               onClick={onFabClick}
               aria-label={fabAriaLabel}
-              className="fixed bottom-5 left-5 z-[70] flex touch-none select-none items-center rounded-full text-white shadow-2xl hover:scale-105 transition"
+              className={`fixed bottom-5 ${widgetSideClass} z-[70] flex touch-none select-none items-center rounded-full text-white shadow-2xl hover:scale-105 transition`}
               style={{
                 background: hfPhase === "recording" ? "#dc2626" : accent,
                 marginBottom: "env(safe-area-inset-bottom, 0px)",

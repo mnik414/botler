@@ -573,6 +573,13 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
   assert.ok(smartSnippet.includes("\"smartPlacementMode\":\"hide\""));
 });
 
+test("direct floating widget honors configured right-side placement", () => {
+  const src = fs.readFileSync("src/components/widget/chat-widget.tsx", "utf8");
+  assert.match(src, /settings\?\.position === "right" \? "right" : "left"/);
+  assert.match(src, /position:\s*widgetSide/);
+  assert.ok(!src.includes("fixed bottom-5 left-5"), "launcher/panel must not be hard-coded bottom-left");
+});
+
 test("launcher style and avatar settings are normalized, merged and backward compatible", () => {
   const legacy = parseWidgetSettings("{}");
   assert.equal(legacy.positionExplicit, false);
