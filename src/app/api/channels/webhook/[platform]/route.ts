@@ -11,6 +11,7 @@ import { LLMError } from "@/lib/llm-providers";
 import { raiseAlert, notifyTenant } from "@/lib/alerts";
 import { logger } from "@/lib/logger";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { appendHandoffNote } from "@/lib/handoff-message";
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_DELIVERY_ATTEMPTS = 3;
@@ -224,6 +225,7 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
           aiProviderId: tenant.agent.aiProviderId,
           captureLeads: tenant.agent.captureLeads,
           greetingMessage: tenant.agent.greetingMessage,
+          handoffNote: tenant.agent.handoffNote,
         },
         businessName: tenant.name,
         businessType: tenant.businessType,
@@ -247,6 +249,10 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
         dedupeMinutes: 5,
       });
       return { status: 503, body: { error: "سرویس هوش مصنوعی موقتاً در دسترس نیست", code, retryable: true } };
+    }
+
+    if (result.handoff) {
+      result = { ...result, reply: appendHandoffNote(result.reply, tenant.agent.handoffNote) };
     }
 
     const conversation = await db.conversation.upsert({

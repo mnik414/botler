@@ -22,6 +22,7 @@ import { detectAvatarPlayIntent } from "@/lib/avatar-intent";
 import { getVisitorIdentity } from "@/lib/widget-identity";
 import { decidePageAction, resolveDecisionProvider } from "@/lib/decision-provider";
 import { detectOperatorHandoffRequest } from "@/lib/handoff-intent";
+import { appendHandoffNote, buildHandoffReply } from "@/lib/handoff-message";
 
 const MAX_HISTORY = 8;
 
@@ -347,6 +348,7 @@ export async function POST(req: Request) {
 
     // Plan feature flags gate real capabilities (human handoff, leads, bookings).
     const humanHandoffAllowed = planFlags.humanHandoff !== false;
+    const handoffNote = tenant.agent.handoffNote;
     const leadsAllowed = planFlags.leadCapture !== false;
     const bookingsAllowed = planFlags.bookings !== false;
 
@@ -373,7 +375,7 @@ export async function POST(req: Request) {
           ? message.trim().slice(0, settings.limits.maxMessageLen)
           : "درخواست اتصال به اپراتور";
         if (humanHandoffAllowed) {
-          replyText = "درخواست شما ثبت شد و گفتگو به اپراتور انسانی منتقل شد؛ پاسخ اپراتور همین‌جا نمایش داده می‌شود.";
+          replyText = buildHandoffReply(handoffNote);
           actionHandoff = true;
         } else {
           replyText = "امکان اتصال مستقیم به اپراتور در پلن فعلی فعال نیست؛ لطفاً از راه‌های ارتباطی کسب‌وکار تماس بگیرید.";
@@ -403,7 +405,7 @@ export async function POST(req: Request) {
         }
         const selections = resolved.flowState.selections || [];
         userText = selections.length ? selections[selections.length - 1] : "انتخاب گزینه";
-        replyText = resolved.reply;
+        replyText = resolved.handoff && humanHandoffAllowed ? appendHandoffNote(resolved.reply, handoffNote) : resolved.reply;
         actionSources = resolved.sources;
         confidence = resolved.confidence;
         actionHandoff = resolved.handoff && humanHandoffAllowed;
@@ -576,6 +578,7 @@ export async function POST(req: Request) {
       aiProviderId: tenant.agent.aiProviderId,
       captureLeads: tenant.agent.captureLeads !== false && leadsAllowed,
       greetingMessage: tenant.agent.greetingMessage,
+      handoffNote: tenant.agent.handoffNote,
     };
     const businessProfile = {
       phone: tenant.phone,
@@ -759,7 +762,8 @@ export async function POST(req: Request) {
     const replyLanguage = pageActionMode && typeof result.replyLanguage === "string" ? result.replyLanguage : "";
     let finalReply = result.reply;
     if (!isActionTurn) {
-      const content = String(result.reply || "").trim() || finalSummary || "انجام شد.";
+      const baseContent = String(result.reply || "").trim() || finalSummary || "انجام شد.";
+      const content = result.handoff ? appendHandoffNote(baseContent, handoffNote) : baseContent;
       await db.message.create({
         data: {
           conversationId: convo!.id,

@@ -557,13 +557,18 @@ test("8. fallback chain + circuit breaker: primary failing provider falls back t
 
 test("9. human handoff: operator reply delivered to widget via server history, status kept until resolved", async () => {
   const tid = mainTenant.tenant.id;
+  const handoffNote = "برای مشاوره درباره رژیم غذایی، در واتساپ یا بله پیام دهید.\nشماره پشتیبانی: ۰۹۰۲۴۷۹۹۹۳۶";
   await env.prisma.agent.update({ where: { tenantId: tid }, data: { confidenceThreshold: 0.99 } });
   try {
+    const savedNote = await owner.patch(`/api/agent/${tid}`, { handoffNote: `  ${handoffNote}  \n` });
+    assert.equal(savedNote.status, 200, savedNote.text);
+    assert.equal(savedNote.json.handoffNote, handoffNote);
     const c = new TestClient(env.base, nextIp());
     const sess = await widgetSession(c, tid, { origin: env.base });
     const res = await chat(c, tid, sess.json.token, "ساعات کاری کافه آزمون چیست؟");
     assert.equal(res.status, 200);
     assert.equal(res.json.handoff, true);
+    assert.ok(res.json.reply.endsWith(`\n\n${handoffNote}`), "low-confidence handoff keeps the AI reply and appends the handoff note");
     const convId = res.json.conversationId;
     const trackToken = res.json.trackToken;
     const convo = await env.prisma.conversation.findUniqueOrThrow({ where: { id: convId } });
@@ -619,7 +624,29 @@ test("9. human handoff: operator reply delivered to widget via server history, s
     assert.equal((await env.prisma.conversation.findUniqueOrThrow({ where: { id: convId } })).satisfaction, 5);
     assert.equal((await c.post("/api/chat/feedback", { tenantId: tid, conversationId: convId, trackToken: "wrong-token-123456", rating: 1 })).status, 404);
   } finally {
-    await env.prisma.agent.update({ where: { tenantId: tid }, data: { confidenceThreshold: 0.55 } });
+    await env.prisma.agent.update({ where: { tenantId: tid }, data: { confidenceThreshold: 0.55, handoffNote: "" } });
+  }
+});
+
+test("9b. operator button handoff shows and persists the configured multiline note", async () => {
+  const tid = mainTenant.tenant.id;
+  const note = "خط اول پیام تکمیلی\nخط دوم: شماره پشتیبانی ۰۹۰۲۴۷۹۹۹۳۶";
+  const saved = await owner.patch(`/api/agent/${tid}`, { handoffNote: note });
+  assert.equal(saved.status, 200, saved.text);
+  try {
+    const c = new TestClient(env.base, nextIp());
+    const sess = await widgetSession(c, tid, { origin: env.base });
+    const res = await c.post("/api/chat", { tenantId: tid, widgetToken: sess.json.token, action: { kind: "handoff" } });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.handoff, true);
+    assert.equal(res.json.reply, `درخواست شما ثبت شد و گفتگو به اپراتور انسانی منتقل شد؛ پاسخ اپراتور همین‌جا نمایش داده می‌شود.\n\n${note}`);
+    const hist = await c.get(`/api/chat/history?tenantId=${tid}&conversationId=${res.json.conversationId}&trackToken=${res.json.trackToken}`);
+    assert.equal(hist.status, 200, hist.text);
+    const last = hist.json.messages[hist.json.messages.length - 1];
+    assert.equal(last.role, "assistant");
+    assert.equal(last.content, res.json.reply, "handoff note persists in conversation history");
+  } finally {
+    await env.prisma.agent.update({ where: { tenantId: tid }, data: { handoffNote: "" } });
   }
 });
 

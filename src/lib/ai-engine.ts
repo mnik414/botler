@@ -9,6 +9,7 @@ import { pageContextIsRelevant, type PageContextForPrompt } from "@/lib/page-con
 import { sanitizeIdentityExtra } from "@/lib/widget-identity";
 import type { ChatMessage, ChatResult, GrowthSignal, KnowledgeChunk, LeadCapture, RagResult, RagSource } from "@/lib/types";
 import { detectOperatorHandoffRequest } from "@/lib/handoff-intent";
+import { buildHandoffReply } from "@/lib/handoff-message";
 
 export { embedKnowledgeItem, invalidateKnowledgeCache };
 export const retrieveHybrid = retrieveHybridRaw;
@@ -267,6 +268,7 @@ export interface ReceptionistAgent {
   aiProviderId?: string | null;
   captureLeads?: boolean;
   greetingMessage?: string;
+  handoffNote?: string;
 }
 
 export interface ReceptionistResult extends ChatResult {
@@ -350,7 +352,7 @@ export async function runReceptionist(opts: {
   // handoff (same outcome as clicking the operator-connection button).
   if (agent.humanHandoff && detectOperatorHandoffRequest(userMessage)) {
     return {
-      reply: "درخواست شما ثبت شد و گفتگو به اپراتور انسانی منتقل شد؛ پاسخ اپراتور همین‌جا نمایش داده می‌شود.",
+      reply: buildHandoffReply(agent.handoffNote),
       confidence: 0.99,
       sources: [],
       handoff: true,

@@ -7,6 +7,7 @@ import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
 import { guardFeature } from "@/lib/plan-guards";
 import { isDecisionModelName } from "@/lib/decision-models";
+import { sanitizeHandoffNote } from "@/lib/handoff-message";
 
 function safeChannels(json: string): string[] {
   try {
@@ -50,7 +51,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
 
   try {
     const body = await parseJsonLimited<any>(req, 64 * 1024);
-    const allowed = ["name", "systemPrompt", "model", "modelOverride", "temperature", "confidenceThreshold", "greetingMessage", "voiceEnabled", "humanHandoff", "growthLoop", "captureLeads", "aiProviderId", "decisionProviderId"];
+    const allowed = ["name", "systemPrompt", "model", "modelOverride", "temperature", "confidenceThreshold", "greetingMessage", "handoffNote", "voiceEnabled", "humanHandoff", "growthLoop", "captureLeads", "aiProviderId", "decisionProviderId"];
     const data: any = {};
     for (const k of allowed) if (k in body) data[k] = body[k];
     if (data.modelOverride !== undefined) {
@@ -89,6 +90,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
   if (typeof data.name === "string" && data.name.length > 120) data.name = data.name.slice(0, 120);
   if (typeof data.systemPrompt === "string" && data.systemPrompt.length > 20000) data.systemPrompt = data.systemPrompt.slice(0, 20000);
   if (typeof data.greetingMessage === "string" && data.greetingMessage.length > 2000) data.greetingMessage = data.greetingMessage.slice(0, 2000);
+  if (data.handoffNote !== undefined) {
+    if (typeof data.handoffNote === "string") data.handoffNote = sanitizeHandoffNote(data.handoffNote);
+    else if (data.handoffNote === null) data.handoffNote = "";
+    else delete data.handoffNote;
+  }
   if (data.model !== undefined && (typeof data.model !== "string" || !data.model.trim())) delete data.model;
   else if (typeof data.model === "string") data.model = data.model.slice(0, 100);
   if (data.temperature !== undefined && (typeof data.temperature !== "number" || data.temperature < 0 || data.temperature > 2)) delete data.temperature;
@@ -114,8 +120,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
   }
   await writeAudit({
     req, actor: auth.user, tenantId: auth.tenantId, action: "owner.agent_updated", targetType: "agent", targetId: agent.id,
-    before: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, decisionProviderId: agent.decisionProviderId, humanHandoff: agent.humanHandoff },
-    after: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, decisionProviderId: agent.decisionProviderId, humanHandoff: agent.humanHandoff },
+    before: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, decisionProviderId: agent.decisionProviderId, humanHandoff: agent.humanHandoff, handoffNote: agent.handoffNote },
+    after: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, decisionProviderId: agent.decisionProviderId, humanHandoff: agent.humanHandoff, handoffNote: agent.handoffNote },
   });
   return NextResponse.json({ ...agent, channels: safeChannels(agent.channelsJson) });
   } catch (e) {

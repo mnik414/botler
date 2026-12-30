@@ -15,6 +15,7 @@ import { parsePagination } from "../src/lib/pagination";
 import { expandFinglish } from "../src/lib/text";
 import { detectSocialIntent, looksLikeOffTopic } from "../src/lib/ai-engine";
 import { detectOperatorHandoffRequest } from "../src/lib/handoff-intent";
+import { appendHandoffNote, buildHandoffReply, DEFAULT_HANDOFF_MESSAGE, sanitizeHandoffNote } from "../src/lib/handoff-message";
 import { validateFlowDefinition, travelRoleTemplate, flowNodeActions } from "../src/lib/flow-definition";
 import { findPlanByKey, requiresPaidCheckout } from "../src/lib/plans";
 import { parsePageContext, pageContextIsRelevant, pageContextAllowedForTenant, PAGE_CONTEXT_MAX_TEXT } from "../src/lib/page-context";
@@ -193,6 +194,20 @@ test("social intents are recognized naturally (including Finglish) without swall
   assert.equal(detectSocialIntent("رزرو میز میخوام"), null);
   assert.equal(looksLikeOffTopic("پایتخت فرانسه کجاست؟"), true);
   assert.equal(looksLikeOffTopic("قیمت رزرو ون چقدر است؟"), false);
+});
+
+test("handoff note builds a multiline follow-up without changing the default when empty", () => {
+  assert.equal(buildHandoffReply(""), DEFAULT_HANDOFF_MESSAGE);
+  const note = "برای مشاوره درباره رژیم غذایی، در واتساپ یا بله پیام دهید.\nشماره: ۰۹۰۲۴۷۹۹۹۳۶";
+  assert.equal(buildHandoffReply(`\n ${note} \r\n`), `${DEFAULT_HANDOFF_MESSAGE}\n\n${note}`);
+});
+
+test("appendHandoffNote adds the note once and cleans line endings", () => {
+  const note = "خط اول\r\nخط دوم  \r\n";
+  assert.equal(sanitizeHandoffNote(note), "خط اول\nخط دوم");
+  assert.equal(appendHandoffNote("پاسخ منشی", note), "پاسخ منشی\n\nخط اول\nخط دوم");
+  assert.equal(appendHandoffNote("پاسخ منشی\n\nخط اول\nخط دوم", note), "پاسخ منشی\n\nخط اول\nخط دوم");
+  assert.equal(appendHandoffNote("پاسخ منشی", "   "), "پاسخ منشی");
 });
 
 test("explicit operator handoff requests are detected but ordinary support questions are not", () => {

@@ -197,6 +197,7 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
           temperature: form.temperature,
           confidenceThreshold: form.confidenceThreshold,
           greetingMessage: form.greetingMessage,
+          handoffNote: form.handoffNote || "",
           channels: form.channels,
           voiceEnabled: form.voiceEnabled,
           humanHandoff: form.humanHandoff,
@@ -334,6 +335,22 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
               <ToggleRow icon={Sparkles} title="ثبت خودکار لید" description="وقت تشخیص شماره/ایمیل/نام در گفتگو، لید در CRM ثبت شود" checked={form.captureLeads !== false} onChange={(v) => set("captureLeads", v)} />
               <ToggleRow icon={Mic} title="پاسخگویی صوتی" description="گفتگوی صوتی ویجت (نگه داشتن دکمه و صحبت کردن) از تب «نصب ویجت» → بخش دستیار صفحه و گفتگوی صوتی فعال می‌شود" checked={form.voiceEnabled} onChange={(v) => set("voiceEnabled", v)} />
               <ToggleRow icon={Headphones} title="انتقال به اپراتور" description="در صورت پایین بودن اطمینان، گفتگو به اپراتور انسانی ارجاع شود" checked={form.humanHandoff} onChange={(v) => set("humanHandoff", v)} />
+              {form.humanHandoff && (
+                <div className="space-y-1.5 rounded-lg border bg-muted/20 p-3">
+                  <Label htmlFor="handoff-note">پیام تکمیلی اتصال به اپراتور (اختیاری)</Label>
+                  <Textarea
+                    id="handoff-note"
+                    value={form.handoffNote || ""}
+                    onChange={(e) => set("handoffNote", e.target.value)}
+                    rows={3}
+                    maxLength={1000}
+                    placeholder="مثلاً: برای مشاوره درباره رژیم غذایی، لطفاً در واتساپ یا بله به شماره … پیام دهید."
+                  />
+                  <p className="text-[11px] leading-5 text-muted-foreground">
+                    پس از پیام پیش‌فرض «درخواست شما ثبت شد…» در پاراگراف جدید نمایش داده می‌شود؛ برای اتصال خودکار به اپراتور هم همین متن به پاسخ منشی اضافه می‌شود. خالی بگذارید تا فقط پیام پیش‌فرض نمایش داده شود.
+                  </p>
+                </div>
+              )}
               <ToggleRow icon={TrendingUp} title="حلقه رشد (Growth Loop)" description="تشخیص صاحبان کسب‌وکار در میان مشتریان" checked={form.growthLoop} onChange={(v) => set("growthLoop", v)} />
             </div>
           </div>

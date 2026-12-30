@@ -165,6 +165,7 @@ export interface AgentConfig {
   temperature: number;
   confidenceThreshold: number;
   greetingMessage: string;
+  handoffNote?: string;
   channels: string[];
   voiceEnabled: boolean;
   humanHandoff: boolean;

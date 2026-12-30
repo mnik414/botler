@@ -185,6 +185,7 @@ model Agent {
   temperature         Float    @default(0.4)
   confidenceThreshold Float    @default(0.55)
   greetingMessage     String   @default("سلام! من منشی هوشمند کسب‌وکار شما هستم. چطور می‌توانم کمک کنم؟")
+  handoffNote         String   @default("") // optional extra line shown after the standard handoff message
   channelsJson        String   @default("[\"website\",\"widget\"]") // website | widget | instagram | whatsapp | voice
   voiceEnabled        Boolean  @default(false)
   humanHandoff        Boolean  @default(true)
