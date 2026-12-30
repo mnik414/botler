@@ -1,7 +1,7 @@
-/*! Botler Widget Loader v3.4.0 — no-flash config gate + chat skeleton + styles + 100 job-mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.4.1 — no-placeholder mascot gate + mid-stare blink + no-flash config gate + chat skeleton + styles + 100 job-mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.4.0";
+  var VERSION = "3.4.1";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
@@ -73,7 +73,7 @@
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-fe89fda769.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-c53be1ca8c.js";
   function normalizeLauncherSize(v) {
     var n = typeof v === "number" ? v : Number(v);
     if (!isFinite(n)) return 100;
@@ -660,6 +660,16 @@
   function mountLauncher() {
     if (!state.shadow || state.destroyed || !state.appearanceReady) return;
     var styleName = LAUNCHER_STYLES[state.launcherStyle] ? state.launcherStyle : "classic";
+    // Mascot launchers need the avatar runtime before anything is shown. Never
+    // paint the temporary icon-circle placeholder: the first visible state
+    // must be the real mascot starting its entrance drop.
+    if (styleName === "mascot") {
+      if (!state.avatarAsset) state.avatarAsset = FALLBACK_AVATAR_ASSET;
+      if (!w.BotlerAvatar || !w.BotlerAvatar.mount) {
+        loadAvatarRuntime();
+        return;
+      }
+    }
     var launcher = d.createElement("button");
     launcher.type = "button";
     launcher.className = "launcher" + (styleName === "classic" ? "" : " style-" + styleName);
@@ -672,7 +682,7 @@
     var logoSrc = safeLogoSrc();
     var icon = '<span class="icon" aria-hidden="true">' + BOTLER_MARK + '</span>';
     if (styleName === "mascot") {
-      launcher.className += " mascot loading";
+      launcher.className += " mascot";
       launcher.style.width = mascotSize() + "px";
       launcher.style.height = mascotSize() + "px";
       launcher.innerHTML = icon + '<span class="txt"></span>';
@@ -705,21 +715,25 @@
     applyPlacementVisibility();
     syncLauncherLayout();
     updateLauncherVisual();
-    if (styleName === "mascot") {
-      if (w.BotlerAvatar && w.BotlerAvatar.mount && state.avatarAsset) mountMascot();
-      else if (state.avatarAsset) loadAvatarRuntime();
-    }
+    if (styleName === "mascot") mountMascot();
   }
   function loadAvatarRuntime() {
     if (state.destroyed || !state.avatarAsset || state.avatarLoading || state.launcherStyle !== "mascot") return;
-    if (w.BotlerAvatar && w.BotlerAvatar.mount) { mountMascot(); return; }
+    if (w.BotlerAvatar && w.BotlerAvatar.mount) {
+      if (state.launcher) mountMascot();
+      else mountLauncher();
+      return;
+    }
     state.avatarLoading = true;
     var s = d.createElement("script");
     s.src = state.base + state.avatarAsset;
     s.async = true;
     s.onload = function () {
       state.avatarLoading = false;
-      if (!state.destroyed && state.launcherStyle === "mascot") mountMascot();
+      if (!state.destroyed && state.launcherStyle === "mascot") {
+        if (state.launcher) mountMascot();
+        else mountLauncher();
+      }
     };
     s.onerror = function () {
       state.avatarLoading = false;
@@ -741,7 +755,6 @@
     var av = state.avatarConfig && typeof state.avatarConfig === "object" ? state.avatarConfig : {};
     var inter = av.interactions && typeof av.interactions === "object" ? av.interactions : {};
     var size = mascotSize();
-    state.launcher.classList.remove("loading");
     state.launcher.innerHTML = "";
     try {
       state.avatar = w.BotlerAvatar.mount({
@@ -1470,9 +1483,6 @@
       ".launcher.mascot{display:block;width:112px;height:112px;min-height:0;padding:0;border-radius:50%;background:transparent!important;box-shadow:none!important;overflow:visible;transition:none}" +
       ".launcher.mascot:hover{transform:none}" +
       ".launcher.mascot.recording,.launcher.mascot.speaking{background:transparent!important;box-shadow:none!important}" +
-      ".launcher.mascot.loading{display:flex;align-items:center;justify-content:center}" +
-      ".launcher.mascot.loading .icon{width:64%;height:64%;background:var(--b-accent);box-shadow:0 12px 32px rgba(0,0,0,.22);color:#fff}" +
-      ".launcher.mascot.loading .icon svg{width:44%;height:44%}" +
       ".panel{position:fixed;bottom:calc(78px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));width:min(390px,calc(100vw - 24px));height:min(620px,calc(100dvh - 104px));max-height:calc(100vh - 104px);z-index:2147482985;border-radius:18px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.08);background:#fff;display:none;pointer-events:auto}" +
       ".panel.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
       ".panel.open{display:flex;flex-direction:column}" +

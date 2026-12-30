@@ -556,6 +556,7 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
   }
   assert.ok(!/\bpoint\s*:/.test(loader), "smart placement must only allow the four corners");
   assert.ok(!/new Function|eval\s*\(/.test(loader), "loader must not use eval/new Function (host CSP safe)");
+  assert.ok(!loader.includes(".launcher.mascot.loading"), "mascot launcher must never paint a static loading placeholder");
   const snippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t" });
   assert.ok(snippet.includes(WIDGET_FILE));
   const mascotSnippet = buildWidgetSnippet({ origin: "https://botler.help", tenantId: "t", launcherStyle: "mascot", accentColor: "#8b5cf6" });

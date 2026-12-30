@@ -605,6 +605,8 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   let F: FaceParams = { ...baseFace };
   let blinkAt = 2;
   let blinkT = 0;
+  let stareBlinkDelay = 0;
+  let stareBlinkT = 0;
   let winkT = 0;
   let twitch = 0;
   let twitchSide = 0;
@@ -832,6 +834,13 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (currentAction === "nap") currentAction = null;
     clearTimer(moodTimer);
     setMood("surprised", 3200);
+    if (!reduced) {
+      // A guaranteed comedic blink right in the middle of the wide-eyed stare.
+      stareBlinkDelay = 1.25;
+      stareBlinkT = 0;
+      blinkT = 0;
+      blinkAt = Math.max(blinkAt, 2.6);
+    }
     if (mode2 === "rest" && spot === "home" && !reduced) {
       sqv += 3;
       void hopInPlace(44, 0.42);
@@ -846,6 +855,8 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     waving = 0;
     chewing = 0;
     talkPlan = null;
+    stareBlinkDelay = 0;
+    stareBlinkT = 0;
     clearTimer(moodTimer);
     moodTimer = 0;
     mood = "sleepy";
@@ -1034,6 +1045,8 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   function interrupt() {
     act++;
     cancelHop();
+    stareBlinkDelay = 0;
+    stareBlinkT = 0;
     stopIdleActions();
     focusTarget = null;
     busyAction = false;
@@ -1733,7 +1746,8 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     ground.style.transform = `translate3d(${box.x.toFixed(2)}px,0,0) scale(${(1 - h * 0.5).toFixed(3)})`;
     const hovering = !!(dockPoint && !perchPoint && homeSpot().y < floor() - 48);
     const belowFloor = !bottomAnchor && pos.y > floor() + 8;
-    const hiddenByState = perchPoint || dockTop || hovering || (isFixed && hidden) || belowFloor;
+    const aboveViewport = isFixed && !bottomAnchor && pos.y + size <= 0;
+    const hiddenByState = perchPoint || dockTop || hovering || (isFixed && hidden) || belowFloor || aboveViewport;
     ground.style.opacity = hiddenByState ? "0" : String(clamp(1 - h * 0.8, 0, 1));
   }
   function placeSay() {
@@ -1899,13 +1913,30 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (asleep) { T.o = 0.13 + 0.1 * Math.sin(t * 1.8); T.eye = "shut"; T.s = 0.3; T.w = 8; T.r = 1; }
     if (waving > 0) { T.cheek = Math.max(T.cheek, 1); T.s = Math.max(T.s, 0.5); }
 
-    blinkAt -= dt;
-    if (blinkAt < 0) {
-      blinkAt = rnd(1.8, 5);
-      blinkT = 0.13;
-      if (Math.random() < 0.2) blinkAt = 0.28;
+    if (stareBlinkDelay > 0) {
+      stareBlinkDelay -= dt;
+      if (stareBlinkDelay <= 0) {
+        stareBlinkDelay = 0;
+        if (!asleep && mood === "surprised" && !busyAction && !drag && !recording && !phaseTalking && !talkPlan && mode2 !== "drag") {
+          stareBlinkT = 0.22;
+          blinkT = 0;
+          blinkAt = rnd(2.4, 4.2);
+        }
+      }
     }
-    if (blinkT > 0) { blinkT -= dt; T.open = 0; }
+    if (stareBlinkT > 0) {
+      stareBlinkT -= dt;
+      T.open = 0;
+      T.eye = "round";
+    } else {
+      blinkAt -= dt;
+      if (blinkAt < 0) {
+        blinkAt = rnd(1.8, 5);
+        blinkT = 0.13;
+        if (Math.random() < 0.2) blinkAt = 0.28;
+      }
+      if (blinkT > 0) { blinkT -= dt; T.open = 0; }
+    }
     if (winkT > 0) winkT -= dt;
     twitch *= Math.exp(-dt * 9);
     if (!asleep && !isPortrait && Math.random() < dt * 0.35) {
@@ -2055,6 +2086,13 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     } else {
       homeNow();
     }
+
+    // Paint the very first frame at the real starting position (offscreen for
+    // the entrance drop) and keep the ground shadow hidden until frame one.
+    anchor.style.transform = `translate3d(${pos.x.toFixed(2)}px,${pos.y.toFixed(2)}px,0)`;
+    const initialRig = anchor.querySelector(".bav-rig") as HTMLElement | null;
+    if (initialRig) initialRig.style.transform = "translateY(0px) rotate(0deg) scale(1,1)";
+    if (ground) ground.style.opacity = "0";
 
     const onResize = () => updateBounds(false);
     if (isFixed) {
