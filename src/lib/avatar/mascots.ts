@@ -574,16 +574,19 @@ function mascot(i: number, id: string, over?: any) {
   const [name, job, h, , base] = M[i], o: any = { ...base, ...over };
   const u = id + i;
   const tones = jobMascotTones(h, typeof o.customColor === "string" ? o.customColor : "");
-  const pawC = tones.paw, line = tones.line, bodyMid = tones.bodyMid;
+  const pawC = tones.paw, bodyMid = tones.bodyMid;
   const inner = tones.inner, earC = tones.ear, cheek = tones.cheek;
-  const O = `stroke="${line}" stroke-width="3.5" stroke-linejoin="round"`;
+  // Match the original Funny mascots: no hard dark outline on the body or
+  // limbs, just the same barely-visible soft edge they use on ears and tails.
+  const EDGE = `stroke="rgba(42,27,74,.14)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"`;
+  const O = EDGE;
   const STK = `stroke="#2a1b4a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"`;
   const paws = o.glove || pawC;
   const item = (k: string) => {
     const d = ITEM_SHIFT[k] || [0, 0], v = ITEMS[k]().replace(/fill="PAW"/g, `fill="${paws}"`);
     return d[0] || d[1] ? at(d[0], d[1], v) : v;
   };
-  const hand = (x: number, y: number, f = paws) => E(x, y, 14, 12, f, STK) + L(`M${x - 4} ${y + 6}v5M${x + 4} ${y + 6}v5`, INK, 1.6, 'opacity=".45"');
+  const hand = (x: number, y: number, f = paws) => E(x, y, 14, 12, f, EDGE) + L(`M${x - 4} ${y + 6}v5M${x + 4} ${y + 6}v5`, INK, 1.6, 'opacity=".45"');
   const FX = (o.fx || []).map((k: string) => item(k)).join('');
   const [fit, ...fa] = o.fit || ['none'];
   const baseFace = jobBaseFace(o.ey, o.m);
@@ -630,15 +633,14 @@ function mascot(i: number, id: string, over?: any) {
   s += G(O, jobEarsMarkup(o.e, earC, inner));
   if (!o.nofeet) {
     if (o.feet === 'fins') {
-      s += G(STK, ITEMS.fins());
+      s += G(EDGE, ITEMS.fins());
     } else {
-      s += `<g class="bav-footL" stroke="${line}" stroke-width="3.5">${E(92, 213, 19, 12, earC)}</g>`;
-      s += `<g class="bav-footR" stroke="${line}" stroke-width="3.5">${E(148, 213, 19, 12, earC)}</g>`;
+      s += `<g class="bav-footL" ${EDGE}>${E(92, 213, 19, 12, earC)}</g>`;
+      s += `<g class="bav-footR" ${EDGE}>${E(148, 213, 19, 12, earC)}</g>`;
     }
   }
   s += P(BODY, `url(#g${u})`);
-  s += G(`clip-path="url(#c${u})"`, G(STK, FITS[fit](...fa)), P('M38 141C38 193 73 213 120 213C167 213 202 193 202 141C196 190 164 204 120 204C76 204 44 190 38 141Z', 'rgba(30,14,60,.14)'));
-  s += L(BODY, line, 3.5);
+  s += G(`clip-path="url(#c${u})"`, G(EDGE, FITS[fit](...fa)), P('M38 141C38 193 73 213 120 213C167 213 202 193 202 141C196 190 164 204 120 204C76 204 44 190 38 141Z', 'rgba(30,14,60,.14)'));
   s += `<g class="bav-shine">${E(82, 76, 24, 11, 'rgba(255,255,255,.55)', 'transform="rotate(-28 82 76)"')}${C(62, 95, 4.5, 'rgba(255,255,255,.6)')}</g>`;
   s += `<g class="bav-face">`;
   s += `<g class="bav-cheeks" opacity=".55">${E(68, 140, 13, 8, cheek)}${E(172, 140, 13, 8, cheek)}</g>`;
@@ -656,7 +658,7 @@ function mascot(i: number, id: string, over?: any) {
       both += G(STK, at(120, 188, item(o.f)));
       both += hand(54, 192) + hand(186, 192);
     } else if (o.namaste) {
-      both += P('M119 160Q104 172 104 190Q112 196 119 190ZM121 160Q136 172 136 190Q128 196 121 190Z', paws, STK) + hand(192, 188);
+      both += P('M119 160Q104 172 104 190Q112 196 119 190ZM121 160Q136 172 136 190Q128 196 121 190Z', paws, EDGE) + hand(192, 188);
       both += G(STK, at(200, 180, item(o.r))) + hand(44, 188);
     }
     s += `<g class="bav-hands-both">${both}</g>`;
@@ -669,7 +671,7 @@ function mascot(i: number, id: string, over?: any) {
     } else {
       if (o.l) {
         left += G(STK, at(restLX, restLY, item(o.l)));
-        if (o.shh) left += G(STK, R(112, 146, 14, 36, paws, 7));
+        if (o.shh) left += G(EDGE, R(112, 146, 14, 36, paws, 7));
         if (!o.bare) left += o.shh ? hand(117, 184) : hand(restLX, restLY);
       } else if (!o.bare) left += hand(restLX, restLY);
       if (o.r) {
@@ -679,11 +681,11 @@ function mascot(i: number, id: string, over?: any) {
     }
     if (canArmL) {
       const dL = jobArmPath(60, 166, restLX, restLY, 'L');
-      s += `<g class="bav-armL"><path class="bav-armL-out" d="${dL}" fill="none" stroke="${line}" stroke-width="20" stroke-linecap="round"/><path class="bav-armL-in" d="${dL}" fill="none" stroke="${bodyMid}" stroke-width="14" stroke-linecap="round"/></g>`;
+      s += `<g class="bav-armL"><path class="bav-armL-out" d="${dL}" fill="none" stroke="rgba(42,27,74,.14)" stroke-width="18" stroke-linecap="round"/><path class="bav-armL-in" d="${dL}" fill="none" stroke="${bodyMid}" stroke-width="14" stroke-linecap="round"/></g>`;
     }
     if (canArmR) {
       const dR = jobArmPath(180, 166, restRX, restRY, 'R');
-      s += `<g class="bav-armR"><path class="bav-armR-out" d="${dR}" fill="none" stroke="${line}" stroke-width="20" stroke-linecap="round"/><path class="bav-armR-in" d="${dR}" fill="none" stroke="${bodyMid}" stroke-width="14" stroke-linecap="round"/></g>`;
+      s += `<g class="bav-armR"><path class="bav-armR-out" d="${dR}" fill="none" stroke="rgba(42,27,74,.14)" stroke-width="18" stroke-linecap="round"/><path class="bav-armR-in" d="${dR}" fill="none" stroke="${bodyMid}" stroke-width="14" stroke-linecap="round"/></g>`;
     }
     s += `<g class="bav-handL">${left}</g><g class="bav-handR">${right}</g>`;
   }

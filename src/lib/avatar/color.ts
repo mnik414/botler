@@ -1,7 +1,7 @@
 // Small, dependency-free color helpers shared by the avatar renderer, the
 // dashboard and the widget runtime. Job mascots derive all of their body tones
 // from one theme color, so a custom color can recolor the whole character while
-// keeping the original outlines, highlights and shading depth.
+// keeping the soft edges, highlights and shading depth.
 
 export function normalizeAvatarHexColor(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -70,7 +70,6 @@ export interface JobMascotTones {
   mid: string;
   dark: string;
   paw: string;
-  line: string;
   bodyMid: string;
   inner: string;
   ear: string;
@@ -90,7 +89,6 @@ export function jobMascotTones(hue: number, customColor?: string): JobMascotTone
       mid: `hsl(${hue},76%,72%)`,
       dark: `hsl(${hue},58%,57%)`,
       paw: `hsl(${hue} 72% 80%)`,
-      line: `hsl(${hue} 42% 36%)`,
       bodyMid: `hsl(${hue} 76% 72%)`,
       inner: `hsl(${hue} 85% 86%)`,
       ear: `hsl(${hue} 66% 68%)`,
@@ -102,7 +100,6 @@ export function jobMascotTones(hue: number, customColor?: string): JobMascotTone
     mid: custom,
     dark: mixAvatarHex(custom, "#000000", 0.22),
     paw: mixAvatarHex(custom, "#ffffff", 0.28),
-    line: mixAvatarHex(custom, "#000000", 0.55),
     bodyMid: custom,
     inner: mixAvatarHex(custom, "#ffffff", 0.55),
     ear: mixAvatarHex(custom, "#000000", 0.1),
