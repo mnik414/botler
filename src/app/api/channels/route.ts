@@ -6,6 +6,7 @@ import { randomBytes } from "crypto";
 import { encryptSecret } from "@/lib/crypto";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
+import { markBotlerManuallyManagedIfPlatform } from "@/lib/platform-tenant";
 import { guardCount } from "@/lib/plan-guards";
 import { getSiteUrl, readRuntimeEnv } from "@/lib/branding";
 
@@ -172,6 +173,7 @@ export async function POST(req: Request) {
         const current: string[] = JSON.parse(agentRow.channelsJson || "[]");
         if (Array.isArray(current) && !current.includes(platform)) {
           await db.agent.update({ where: { tenantId: auth.tenantId }, data: { channelsJson: JSON.stringify([...current, platform]) } });
+          await markBotlerManuallyManagedIfPlatform(auth.tenantId);
         }
       }
     } catch {}

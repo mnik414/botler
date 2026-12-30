@@ -4,6 +4,7 @@ import { isResponse, requireTenantOwner } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { writeAudit } from "@/lib/audit";
+import { markBotlerManuallyManagedIfPlatform } from "@/lib/platform-tenant";
 import { getChannelAdapter } from "@/lib/channel-adapters";
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -47,6 +48,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         const current: string[] = JSON.parse(agentRow.channelsJson || "[]");
         if (Array.isArray(current) && current.includes(conn.platform)) {
           await db.agent.update({ where: { tenantId: auth.tenantId }, data: { channelsJson: JSON.stringify(current.filter((x) => x !== conn.platform)) } });
+          await markBotlerManuallyManagedIfPlatform(auth.tenantId);
         }
       }
     } catch {}

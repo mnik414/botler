@@ -47,7 +47,7 @@ export async function GET(req: Request) {
     const enriched = tenants.map((t) => ({ ...t, effectiveStatus: effectiveTenantStatus(t, t.subscription) }));
     const liveTenants = enriched.filter((t) => t.slug !== BOTLER_TENANT_SLUG);
     // MRR counts only paid/active subscriptions of non-suspended workspaces.
-    const payingTenants = enriched.filter((t) => t.effectiveStatus === "active" && t.subscription?.status === "active");
+    const payingTenants = enriched.filter((t) => t.slug !== BOTLER_TENANT_SLUG && t.effectiveStatus === "active" && t.subscription?.status === "active");
     const byPlan = plans.map((p) => {
       const count = payingTenants.filter((t) => t.planId === p.id).length;
       return { plan: p.name, code: p.code, count, revenue: count * p.priceMonthly };

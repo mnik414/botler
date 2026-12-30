@@ -7,6 +7,7 @@ import { getPlatformSettings } from "@/lib/config";
 import { ALLOWED_UPLOAD_EXTENSIONS, assertMagicMatches } from "@/lib/file-extract";
 import { enqueueJob } from "@/lib/ingestion-worker";
 import { guardBytes, guardCount } from "@/lib/plan-guards";
+import { markBotlerManuallyManagedIfPlatform } from "@/lib/platform-tenant";
 import path from "node:path";
 
 // POST /api/knowledge/upload — bounded streaming upload → DB job queue.
@@ -90,6 +91,7 @@ export async function POST(req: Request) {
       payload: { fileName: file.name, mime: file.type, dataBase64: buffer.toString("base64") },
       maxAttempts: 3,
     });
+    await markBotlerManuallyManagedIfPlatform(auth.tenantId);
 
     return NextResponse.json(
       { id: item.id, status: "queued", progress: 0, job: { id: job.id, status: job.status }, message: "فایل در صف پردازش قرار گرفت." },

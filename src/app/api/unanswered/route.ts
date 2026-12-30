@@ -4,6 +4,7 @@ import { isResponse, requireTenant, requireTenantOwner } from "@/lib/auth";
 import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { buildChunks } from "@/lib/text";
 import { embedKnowledgeItem, invalidateKnowledgeCache } from "@/lib/rag";
+import { markBotlerManuallyManagedIfPlatform } from "@/lib/platform-tenant";
 
 export async function GET(req: Request) {
   try {
@@ -49,6 +50,7 @@ export async function PATCH(req: Request) {
           progress: 100,
         },
       });
+      await markBotlerManuallyManagedIfPlatform(auth.tenantId);
       await embedKnowledgeItem(auth.tenantId, item.id, chunks);
       invalidateKnowledgeCache(auth.tenantId);
       await db.unansweredQuestion.update({ where: { id: row.id }, data: { resolvedAt: new Date() } });

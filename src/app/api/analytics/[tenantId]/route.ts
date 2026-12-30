@@ -4,6 +4,7 @@ import { analyzeConversations } from "@/lib/ai-engine";
 import { isResponse, requireTenantOwner } from "@/lib/auth";
 import { handleRouteError } from "@/lib/http";
 import { effectiveTenantStatus } from "@/lib/tenant-status";
+import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 
 const CHANNELS = ["widget", "website", "telegram", "bale", "instagram", "whatsapp", "tiktok", "airbnb", "voice"];
 
@@ -72,6 +73,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ tenantId
       ? windowConversations.reduce((s, c) => s + (c.confidence || 0), 0) / windowConversations.length
       : 0;
     const statusCounts = new Map(leadsByStatusRows.map((r) => [r.status, r._count._all]));
+    const isPlatform = tenant?.slug === BOTLER_TENANT_SLUG;
+    const usageLimit = (value: number | undefined) => (isPlatform ? -1 : (value ?? 0));
 
     return NextResponse.json({
       tenant,
@@ -95,12 +98,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ tenantId
       },
       usage: subscription
         ? {
-            message: { used: subscription.messageUsage, limit: subscription.plan.messageLimit },
-            conversation: { used: subscription.conversationUsage, limit: subscription.plan.conversationLimit },
-            voice: { used: subscription.voiceUsage, limit: subscription.plan.voiceMinutes },
-            token: { used: subscription.tokenUsage, limit: subscription.plan.tokenLimit },
+            message: { used: subscription.messageUsage, limit: usageLimit(subscription.plan?.messageLimit) },
+            conversation: { used: subscription.conversationUsage, limit: usageLimit(subscription.plan?.conversationLimit) },
+            voice: { used: subscription.voiceUsage, limit: usageLimit(subscription.plan?.voiceMinutes) },
+            token: { used: subscription.tokenUsage, limit: usageLimit(subscription.plan?.tokenLimit) },
           }
-        : null,
+        : isPlatform
+          ? {
+              message: { used: 0, limit: -1 },
+              conversation: { used: 0, limit: -1 },
+              voice: { used: 0, limit: -1 },
+              token: { used: 0, limit: -1 },
+            }
+          : null,
       trends,
       channels,
       leadsByStatus: ["new", "contacted", "converted", "lost"].map((s) => ({ status: s, count: statusCounts.get(s) || 0 })),

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { isResponse, requireRole } from "@/lib/auth";
 import { handleRouteError } from "@/lib/http";
 import { effectiveTenantStatus } from "@/lib/tenant-status";
+import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import { parseAllowedDomains, parseWidgetSettings } from "@/lib/tenant-settings";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -35,6 +36,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const { aiProviders: _p, ...rest } = tenant;
     return NextResponse.json({
       ...rest,
+      isPlatform: tenant.slug === BOTLER_TENANT_SLUG,
       effectiveStatus: effectiveTenantStatus(tenant, tenant.subscription),
       allowedDomains: parseAllowedDomains(tenant.allowedDomainsJson),
       widgetSettings: parseWidgetSettings(tenant.widgetSettingsJson),

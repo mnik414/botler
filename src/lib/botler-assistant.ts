@@ -8,6 +8,7 @@ import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import { buildChunks } from "@/lib/text";
 import { invalidateKnowledgeCache } from "@/lib/rag";
 import { logger } from "@/lib/logger";
+import { isBotlerManuallyManaged } from "@/lib/platform-tenant";
 import {
   BOTLER_AGENT_NAME,
   BOTLER_GREETING,
@@ -75,6 +76,27 @@ async function syncBotlerAssistant(force: boolean): Promise<string | null> {
       data: { status: "active", deletedAt: null },
       include: { agent: true },
     });
+  }
+
+  // Once the platform owner edits Botler's assistant/knowledge via its
+  // dashboard, those changes are authoritative: keep creating a missing agent
+  // if needed, but never overwrite manual edits with generated marketing copy.
+  if (await isBotlerManuallyManaged()) {
+    if (!tenant.agent) {
+      await db.agent.create({
+        data: {
+          tenantId: tenant.id,
+          name: BOTLER_AGENT_NAME,
+          systemPrompt: BOTLER_SYSTEM_PROMPT,
+          greetingMessage: BOTLER_GREETING,
+          channelsJson: JSON.stringify(["website", "widget"]),
+          voiceEnabled: false,
+          humanHandoff: false,
+          growthLoop: false,
+        },
+      }).catch(() => {});
+    }
+    return tenant.id;
   }
 
   const configRow = await db.platformConfig.findUnique({ where: { key: FINGERPRINT_KEY } });

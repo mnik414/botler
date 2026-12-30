@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { readCookie, CSRF_COOKIE, newCsrfToken } from "@/lib/csrf";
+import { resolveSessionTenant } from "@/lib/platform-tenant";
 
 // Returns the current session derived from the httpOnly cookie + DB.
 export async function GET(req: Request) {
@@ -14,6 +15,7 @@ export async function GET(req: Request) {
       include: { tenant: true },
     });
     if (!user) return unauthorized();
+    const sessionTenant = await resolveSessionTenant(user);
 
     const response = NextResponse.json({
       id: user.id,
@@ -26,16 +28,7 @@ export async function GET(req: Request) {
       phoneVerified: !!user.phoneVerifiedAt,
       twoFactorEnabled: user.twoFactorEnabled,
       impersonatedBy: auth.impersonatedBy || null,
-      tenant: user.tenant
-        ? {
-            id: user.tenant.id,
-            slug: user.tenant.slug,
-            name: user.tenant.name,
-            businessType: user.tenant.businessType,
-            accentColor: user.tenant.accentColor,
-            status: user.tenant.status,
-          }
-        : null,
+      tenant: sessionTenant,
     });
     if (!readCookie(req, CSRF_COOKIE)) {
       response.cookies.set(CSRF_COOKIE, newCsrfToken(), {

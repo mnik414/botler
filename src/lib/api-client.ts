@@ -55,7 +55,7 @@ export interface Session {
   phoneVerified?: boolean;
   twoFactorEnabled?: boolean;
   impersonatedBy?: string | null;
-  tenant: { id: string; slug: string; name: string; businessType: string; accentColor: string; status?: string } | null;
+  tenant: { id: string; slug: string; name: string; businessType: string; accentColor: string; status?: string; isPlatform?: boolean } | null;
 }
 
 export interface Plan {

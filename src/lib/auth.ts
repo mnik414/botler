@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import { jwtVerify, SignJWT } from "jose";
 
 export interface AuthUser {
@@ -141,15 +142,26 @@ export async function requireTenant(
 
   const allowed = opts.roles ?? TENANT_ROLES;
   const isSuperAdmin = user.role === "super_admin";
-  if (isSuperAdmin && opts.allowSuperAdmin !== true) {
-    return forbidden("دسترسی مدیر پلتفرم به داده‌های کسب‌وکار مجاز نیست");
-  }
   if (!isSuperAdmin && !allowed.includes(user.role)) return forbidden();
 
   let tenantId: string;
   if (isSuperAdmin) {
-    if (!requestedTenantId) return jsonError(400, "tenantId required");
-    tenantId = requestedTenantId;
+    if (opts.allowSuperAdmin) {
+      if (!requestedTenantId) return jsonError(400, "tenantId required");
+      tenantId = requestedTenantId;
+    } else if (requestedTenantId) {
+      // Superadmins own the platform tenant (botler) implicitly, but may not
+      // read customer-tenant data through the owner/tenant APIs.
+      const target = await db.tenant.findUnique({ where: { id: requestedTenantId }, select: { slug: true } });
+      if (!target || target.slug !== BOTLER_TENANT_SLUG) {
+        return forbidden("دسترسی مدیر پلتفرم به داده‌های کسب‌وکار مجاز نیست");
+      }
+      tenantId = requestedTenantId;
+    } else {
+      const platform = await db.tenant.findUnique({ where: { slug: BOTLER_TENANT_SLUG }, select: { id: true } });
+      if (!platform) return jsonError(404, "کسب‌وکار یافت نشد");
+      tenantId = platform.id;
+    }
   } else {
     if (!user.tenantId) return forbidden();
     if (requestedTenantId && requestedTenantId !== user.tenantId) return forbidden();
@@ -159,7 +171,11 @@ export async function requireTenant(
   if (!opts.allowSuspended) {
     const tenant = await db.tenant.findUnique({ where: { id: tenantId }, select: { status: true, deletedAt: true } });
     if (!tenant || tenant.deletedAt || tenant.status === "deleted") return jsonError(404, "کسب‌وکار یافت نشد");
-    if (tenant.status === "suspended") return forbidden("این کسب‌وکار موقتاً غیرفعال شده است");
+    // Superadmin platform configuration endpoints must still be able to
+    // inspect/reactivate a suspended tenant (e.g. admin PATCH status).
+    if (tenant.status === "suspended" && !(isSuperAdmin && opts.allowSuperAdmin)) {
+      return forbidden("این کسب‌وکار موقتاً غیرفعال شده است");
+    }
   }
 
   return { user, tenantId };
@@ -173,9 +189,6 @@ export async function requireTenantOwner(
   const user = await getAuthUser(req);
   if (!user) return unauthorized();
   const isSuperAdmin = user.role === "super_admin";
-  if (isSuperAdmin && opts.allowSuperAdmin !== true) {
-    return forbidden("دسترسی مدیر پلتفرم به داده‌های کسب‌وکار مجاز نیست");
-  }
   if (!isSuperAdmin && !OWNER_ROLES.includes(user.role)) return forbidden();
   return requireTenant(req, requestedTenantId, { roles: OWNER_ROLES, ...opts, allowSuperAdmin: opts.allowSuperAdmin === true });
 }

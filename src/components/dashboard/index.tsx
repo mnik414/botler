@@ -126,7 +126,11 @@ export function DashboardView() {
 
   const tenant = session.tenant;
   const bt = getBusinessType(tenant.businessType);
-  const tab = dashboardTab in TITLES ? dashboardTab : "overview";
+  const isPlatform = session.role === "super_admin" || !!tenant.isPlatform;
+  const navItems = isPlatform ? NAV.filter((item) => item.key !== "billing" && item.key !== "referral") : NAV;
+  const tab = dashboardTab in TITLES && (!isPlatform || (dashboardTab !== "billing" && dashboardTab !== "referral"))
+    ? dashboardTab
+    : "overview";
   const meta = TITLES[tab];
 
   const SidebarBody = (
@@ -134,7 +138,7 @@ export function DashboardView() {
       {/* Tenant brand */}
       <div className="p-4 border-b">
         <button
-          onClick={() => setView("marketplace")}
+          onClick={() => setView(isPlatform ? "admin" : "marketplace")}
           className="flex items-center gap-3 w-full text-right hover:bg-accent rounded-lg p-2 -m-2 transition"
         >
           <div
@@ -145,14 +149,18 @@ export function DashboardView() {
           </div>
           <div className="flex-1 min-w-0">
             <div className="font-bold text-sm truncate">{tenant.name}</div>
-            <div className="text-[11px] text-muted-foreground">{BUSINESS_TYPE_LABELS[tenant.businessType] || bt.label}</div>
+            {isPlatform ? (
+              <div className="text-[10px] text-primary font-medium">پلتفرم باتلر · نامحدود</div>
+            ) : (
+              <div className="text-[11px] text-muted-foreground">{BUSINESS_TYPE_LABELS[tenant.businessType] || bt.label}</div>
+            )}
           </div>
         </button>
       </div>
 
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto scroll-area p-2 space-y-0.5">
-        {NAV.map((item) => {
+        {navItems.map((item) => {
           const active = tab === item.key;
           return (
             <button
@@ -196,9 +204,15 @@ export function DashboardView() {
               {session.email}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => setView("marketplace")}>
-              <ExternalLink className="size-4" /> مشاهده در بازار کسب‌وکارها
-            </DropdownMenuItem>
+            {isPlatform ? (
+              <DropdownMenuItem onClick={() => setView("admin")}>
+                <ShieldCheck className="size-4" /> بازگشت به پنل مدیریت
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem onClick={() => setView("marketplace")}>
+                <ExternalLink className="size-4" /> مشاهده در بازار کسب‌وکارها
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => { setPasswordDialogOpen(true); setCurrentPassword(""); setNewPassword(""); }}>
               <Lock className="size-4" /> تغییر رمز عبور
             </DropdownMenuItem>
@@ -254,15 +268,28 @@ export function DashboardView() {
               </div>
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="hidden sm:inline-flex gap-1.5 text-muted-foreground"
-                onClick={() => setView("marketplace")}
-              >
-                <ExternalLink className="size-4" />
-                <span className="hidden md:inline">صفحه عمومی</span>
-              </Button>
+              {isPlatform ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5 text-muted-foreground"
+                  onClick={() => setView("admin")}
+                  title="بازگشت به پنل مدیریت"
+                >
+                  <ShieldCheck className="size-4" />
+                  <span className="hidden sm:inline">پنل مدیریت</span>
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="hidden sm:inline-flex gap-1.5 text-muted-foreground"
+                  onClick={() => setView("marketplace")}
+                >
+                  <ExternalLink className="size-4" />
+                  <span className="hidden md:inline">صفحه عمومی</span>
+                </Button>
+              )}
               <Sheet open={chatOpen} onOpenChange={setChatOpen}>
                 <SheetTrigger asChild>
                   <Button size="sm" className="gap-1.5 h-10 sm:h-9 px-2.5 sm:px-3">
@@ -287,7 +314,7 @@ export function DashboardView() {
         {/* Tab content */}
         <main id="main-content" className="flex-1 overflow-y-auto">
           <div className="container mx-auto px-3 py-4 sm:px-4 sm:py-5 lg:px-6 lg:py-6 max-w-7xl">
-            <PaymentAlert tenantId={tenant.id} />
+            {!isPlatform && <PaymentAlert tenantId={tenant.id} />}
             <Banners session={session} />
             <AnimatePresence mode="wait">
               <motion.div
@@ -312,8 +339,8 @@ export function DashboardView() {
                 {tab === "channels" && <ChannelsTab tenantId={tenant.id} />}
                 {tab === "analytics" && <AnalyticsTab tenantId={tenant.id} />}
                 {tab === "widget-analytics" && <WidgetAnalyticsTab tenantId={tenant.id} />}
-                {tab === "billing" && <BillingTab tenantId={tenant.id} />}
-                {tab === "referral" && <ReferralTab tenantId={tenant.id} />}
+                {tab === "billing" && !isPlatform && <BillingTab tenantId={tenant.id} />}
+                {tab === "referral" && !isPlatform && <ReferralTab tenantId={tenant.id} />}
                 {tab === "widget" && <WidgetTab tenantId={tenant.id} />}
               </motion.div>
             </AnimatePresence>

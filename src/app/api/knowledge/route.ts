@@ -9,6 +9,7 @@ import { embedKnowledgeItem, invalidateKnowledgeCache } from "@/lib/rag";
 import { enqueueJob } from "@/lib/ingestion-worker";
 import { isPrivateHostname } from "@/lib/safe-http";
 import { guardCount, guardBytes } from "@/lib/plan-guards";
+import { markBotlerManuallyManagedIfPlatform } from "@/lib/platform-tenant";
 
 const ALLOWED_TYPES = ["faq", "text", "website"];
 const MAX_CONTENT_LENGTH = 1_000_000;
@@ -106,6 +107,7 @@ export async function POST(req: Request) {
         knowledgeItemId: item.id,
         payload: { url: parsed.toString(), maxPages: 8, maxDepth: 1, recrawlHours: 24 },
       });
+      await markBotlerManuallyManagedIfPlatform(auth.tenantId);
       return NextResponse.json({ ...item, job: { id: job.id, status: job.status }, status: "queued" }, { status: 202 });
     }
 
@@ -137,6 +139,7 @@ export async function POST(req: Request) {
       },
     });
     if (auth.tenantId) {
+      await markBotlerManuallyManagedIfPlatform(auth.tenantId);
       await embedKnowledgeItem(auth.tenantId, item.id, chunks);
       invalidateKnowledgeCache(auth.tenantId);
     }

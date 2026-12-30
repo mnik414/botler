@@ -13,7 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Search, Building2, Pause, Play, MessageSquare, BookOpen, Users, Eye, Clock, AlertTriangle, ExternalLink, ShieldCheck } from "lucide-react";
+import { useApp } from "@/store/app-store";
+import { Search, Building2, Pause, Play, MessageSquare, BookOpen, Users, Eye, Clock, AlertTriangle, ExternalLink, ShieldCheck, Store } from "lucide-react";
 
 const STATUS_FILTERS = ["all", "active", "trial", "trial_expired", "suspended", "past_due", "canceled"];
 const STATUS_LABELS_FA: Record<string, string> = {
@@ -23,6 +24,13 @@ const STATUS_LABELS_FA: Record<string, string> = {
 
 export function AdminTenants() {
   const { data, loading, error, reload, setData } = useAsync<any[]>(() => api("/api/tenants"), []);
+  const setView = useApp((s) => s.setView);
+  const setDashboardTab = useApp((s) => s.setDashboardTab);
+  const isPlatformTenant = (t: any) => !!t && (t.isPlatform === true || t.slug === "botler");
+  const goPlatformDashboard = () => {
+    setDashboardTab("overview");
+    setView("dashboard");
+  };
   const [query, setQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("all");
   const [planFilter, setPlanFilter] = React.useState("all");
@@ -118,7 +126,11 @@ export function AdminTenants() {
                       </div>
                     </TableCell>
                     <TableCell><Badge variant="outline" className={`text-[10px] ${statusBadgeClass(st)}`}>{STATUS_LABELS_FA[st] || statusLabel(st)}</Badge></TableCell>
-                    <TableCell className="text-xs">{t.plan?.name || "—"}</TableCell>
+                    <TableCell className="text-xs">
+                      {isPlatformTenant(t) ? (
+                        <Badge variant="secondary" className="text-[10px]">پلتفرم · نامحدود</Badge>
+                      ) : (t.plan?.name || "—")}
+                    </TableCell>
                     <TableCell className="hidden lg:table-cell text-[11px] text-muted-foreground">
                       {toFa(t._count?.conversations || 0)} گفتگو · {toFa(t._count?.leads || 0)} لید · {toFa(t._count?.knowledge || 0)} دانش
                     </TableCell>
@@ -126,7 +138,9 @@ export function AdminTenants() {
                     <TableCell>
                       <div className="flex items-center gap-1 flex-wrap">
                         <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" onClick={() => openDetail(t.id)}><Eye className="size-3" /> جزئیات</Button>
-                        {st === "suspended" ? (
+                        {isPlatformTenant(t) ? (
+                          <Button size="sm" variant="default" className="h-7 text-[10px] gap-1" onClick={goPlatformDashboard}><Store className="size-3" /> داشبورد باتلر</Button>
+                        ) : st === "suspended" ? (
                           <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" disabled={busy} onClick={() => patchTenant(t, { status: "active" }, "فعال شد")}><Play className="size-3" /> فعال‌سازی</Button>
                         ) : (
                           <Button size="sm" variant="outline" className="h-7 text-[10px] gap-1" disabled={busy} onClick={() => { if (window.confirm("کسب‌وکار غیرفعال شود؟ داده‌های آن حذف نمی‌شود و با فعال‌سازی برمی‌گردد.")) patchTenant(t, { status: "suspended" }, "غیرفعال شد"); }}><Pause className="size-3" /> غیرفعال‌سازی</Button>
@@ -151,22 +165,40 @@ export function AdminTenants() {
             <div className="space-y-4 text-xs">
               <div className="flex flex-wrap gap-2 items-center">
                 <Badge variant="outline" className={statusBadgeClass(detail.effectiveStatus)}>{STATUS_LABELS_FA[detail.effectiveStatus] || detail.effectiveStatus}</Badge>
-                <Badge variant="secondary">{detail.plan?.name || "بدون پلن"}</Badge>
-                {detail.subscription?.status === "trial" && <Badge variant="outline">پایان آزمایش: {formatDate(detail.subscription.renewsAt)}</Badge>}
+                {isPlatformTenant(detail) ? (
+                  <Badge variant="secondary">پلتفرم باتلر — نامحدود</Badge>
+                ) : (
+                  <>
+                    <Badge variant="secondary">{detail.plan?.name || "بدون پلن"}</Badge>
+                    {detail.subscription?.status === "trial" && <Badge variant="outline">پایان آزمایش: {formatDate(detail.subscription.renewsAt)}</Badge>}
+                  </>
+                )}
               </div>
 
               <div className="grid sm:grid-cols-2 gap-3">
-                <div className="rounded-lg border p-3 space-y-2">
-                  <div className="font-semibold">تغییر پلن و دوره آزمایشی</div>
-                  <Select value={detail.plan?.id || ""} onValueChange={(v) => patchTenant(detail, { planId: v }, "پلن تغییر کرد")}>
-                    <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="انتخاب پلن" /></SelectTrigger>
-                    <SelectContent>{plans.map((p) => <SelectItem key={p.id} value={p.id}>{p.name} ({p.code})</SelectItem>)}</SelectContent>
-                  </Select>
-                  <div className="flex gap-2 items-center">
-                    <Input dir="ltr" type="number" min={1} max={365} className="h-8 w-20 text-xs" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
-                    <Button size="sm" variant="outline" className="h-8 text-[11px]" disabled={busy || !Number.isInteger(Number(trialDays)) || Number(trialDays) < 1 || Number(trialDays) > 365} onClick={() => patchTenant(detail, { extendTrialDays: Number(trialDays) }, "دوره آزمایشی تمدید شد")}>تمدید آزمایشی از امروز</Button>
+                {isPlatformTenant(detail) ? (
+                  <div className="rounded-lg border p-3 space-y-2">
+                    <div className="font-semibold">پلتفرم باتلر</div>
+                    <p className="text-[11px] leading-5 text-muted-foreground">
+                      این کسب‌وکار خودِ پلتفرم باتلر است؛ به‌صورت داخلی و نامحدود مدیریت می‌شود و نیازی به پلن، تمدید آزمایشی یا حساب مالک جداگانه ندارد. مدیر پلتفرم مالک آن است.
+                    </p>
+                    <Button size="sm" className="h-8 text-[11px] gap-1.5" onClick={goPlatformDashboard}>
+                      <Store className="size-3.5" /> رفتن به داشبورد باتلر
+                    </Button>
                   </div>
-                </div>
+                ) : (
+                  <div className="rounded-lg border p-3 space-y-2">
+                    <div className="font-semibold">تغییر پلن و دوره آزمایشی</div>
+                    <Select value={detail.plan?.id || ""} onValueChange={(v) => patchTenant(detail, { planId: v }, "پلن تغییر کرد")}>
+                      <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="انتخاب پلن" /></SelectTrigger>
+                      <SelectContent>{plans.map((p) => <SelectItem key={p.id} value={p.id}>{p.name} ({p.code})</SelectItem>)}</SelectContent>
+                    </Select>
+                    <div className="flex gap-2 items-center">
+                      <Input dir="ltr" type="number" min={1} max={365} className="h-8 w-20 text-xs" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
+                      <Button size="sm" variant="outline" className="h-8 text-[11px]" disabled={busy || !Number.isInteger(Number(trialDays)) || Number(trialDays) < 1 || Number(trialDays) > 365} onClick={() => patchTenant(detail, { extendTrialDays: Number(trialDays) }, "دوره آزمایشی تمدید شد")}>تمدید آزمایشی از امروز</Button>
+                    </div>
+                  </div>
+                )}
                 <div className="rounded-lg border p-3 space-y-2">
                   <div className="font-semibold">مصرف و درآمد</div>
                   <div className="grid grid-cols-2 gap-1.5 text-[11px]">
@@ -174,8 +206,8 @@ export function AdminTenants() {
                     <span>توکن‌ها: {formatNumber(detail.totalTokens || 0)}</span>
                     <span>دانش: {toFa(detail.knowledge?.length || 0)} منبع</span>
                     <span>کاربران: {toFa(detail.users?.length || 0)}</span>
-                    <span>مصرف پیام: {toFa(detail.subscription?.messageUsage || 0)} / {formatPlanLimit(detail.plan?.messageLimit)}</span>
-                    <span>مصرف گفتگو: {toFa(detail.subscription?.conversationUsage || 0)} / {formatPlanLimit(detail.plan?.conversationLimit)}</span>
+                    <span>مصرف پیام: {toFa(detail.subscription?.messageUsage || 0)} / {isPlatformTenant(detail) ? "نامحدود" : formatPlanLimit(detail.plan?.messageLimit)}</span>
+                    <span>مصرف گفتگو: {toFa(detail.subscription?.conversationUsage || 0)} / {isPlatformTenant(detail) ? "نامحدود" : formatPlanLimit(detail.plan?.conversationLimit)}</span>
                   </div>
                   <div className="text-[11px] font-semibold mt-2">آخرین فاکتورها</div>
                   {(detail.invoices || []).slice(0, 4).map((inv: any) => (
@@ -217,6 +249,9 @@ export function AdminTenants() {
 
               <div className="rounded-lg border p-3">
                 <div className="font-semibold mb-1.5 flex items-center gap-1"><Users className="size-3.5" /> کاربران</div>
+                {isPlatformTenant(detail) && (detail.users || []).length === 0 && (
+                  <div className="text-[11px] text-muted-foreground">این کسب‌وکار توسط مدیر پلتفرم (سوپرادمین) مدیریت می‌شود و حساب مالک جداگانه ندارد.</div>
+                )}
                 {(detail.users || []).map((u: any) => (
                   <div key={u.id} className="flex justify-between items-center gap-2 py-0.5 text-[11px]">
                     <span>{u.name} <span className="text-muted-foreground font-mono" dir="ltr">{u.email}</span></span>

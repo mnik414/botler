@@ -11,6 +11,7 @@ import { sendMail, appBaseUrl } from "@/lib/mailer";
 import { getPlatformSettings } from "@/lib/config";
 import { addDays } from "@/lib/date";
 import { effectiveTenantStatus } from "@/lib/tenant-status";
+import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import {
   REFERRAL_SIGNUP_CREDITS,
   REFERRAL_SIGNUP_COMMISSION,
@@ -70,7 +71,11 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
     take: 500,
   });
-  return NextResponse.json(tenants.map((t) => ({ ...t, effectiveStatus: effectiveTenantStatus(t, t.subscription) })));
+  return NextResponse.json(tenants.map((t) => ({
+    ...t,
+    isPlatform: t.slug === BOTLER_TENANT_SLUG,
+    effectiveStatus: effectiveTenantStatus(t, t.subscription),
+  })));
 }
 
 // Register a new business — public signup endpoint

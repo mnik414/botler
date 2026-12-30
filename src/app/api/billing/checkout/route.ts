@@ -5,6 +5,7 @@ import { isResponse, requireTenantOwner } from "@/lib/auth";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { createOrReuseCheckoutInvoice } from "@/lib/checkout";
 import { publicCard } from "@/lib/invoices";
+import { isPlatformTenantId } from "@/lib/platform-tenant";
 
 // POST /api/billing/checkout
 // Creates (or reuses) a pending_payment invoice with an immutable plan
@@ -21,6 +22,10 @@ export async function POST(req: Request) {
 
     const auth = await requireTenantOwner(req, body.tenantId);
     if (isResponse(auth)) return auth;
+
+    if (await isPlatformTenantId(auth.tenantId)) {
+      return NextResponse.json({ error: "پلتفرم باتلر به‌صورت داخلی و نامحدود است و نیازی به خرید پلن ندارد." }, { status: 400 });
+    }
 
     const { planId } = body;
     if (typeof planId !== "string" || !planId) {

@@ -5,6 +5,7 @@ import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { buildChunks } from "@/lib/text";
 import { embedKnowledgeItem, invalidateKnowledgeCache } from "@/lib/rag";
 import { enqueueJob } from "@/lib/ingestion-worker";
+import { markBotlerManuallyManagedIfPlatform } from "@/lib/platform-tenant";
 
 // PATCH /api/knowledge/[id] — edit title/content/question/url and re-chunk.
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -43,6 +44,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         version: { increment: 1 },
       },
     });
+    await markBotlerManuallyManagedIfPlatform(auth.tenantId);
     await embedKnowledgeItem(auth.tenantId, id, chunks);
     invalidateKnowledgeCache(auth.tenantId);
     // Queue a reindex job only when embeddings provider exists; keeps audit trail of processing.
@@ -73,6 +75,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
     await db.knowledgeItem.delete({ where: { id } });
     await db.ingestionJob.deleteMany({ where: { knowledgeItemId: id, status: "queued" } }).catch(() => {});
+    await markBotlerManuallyManagedIfPlatform(auth.tenantId);
     invalidateKnowledgeCache(auth.tenantId);
     return NextResponse.json({ ok: true });
   } catch (e) {

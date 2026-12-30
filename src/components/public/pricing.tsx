@@ -40,7 +40,11 @@ export function PricingPage() {
   }, []);
 
   const choosePlan = async (plan: Plan) => {
-    if (session?.tenant && (session.role === "business_owner" || session.role === "super_admin")) {
+    if (session?.role === "super_admin") {
+      window.location.assign("/?view=admin");
+      return;
+    }
+    if (session?.tenant && session.role === "business_owner") {
       setStarting(plan.id);
       try {
         const r = await api<any>("/api/billing/checkout", {

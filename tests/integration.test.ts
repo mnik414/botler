@@ -1025,11 +1025,21 @@ test("14. admin completeness: platform-only admin, privacy separation, no impers
   const uid = createdAdmin.json.id;
   // Admin password reset endpoint is removed
   assert.equal((await admin.post(`/api/admin/users/${uid}/reset-password`, {})).status, 404);
-  // Admin cannot change roles/tenant/password of business users
+  // Admin cannot change roles/tenant of business users, but can reset a
+  // business user's password on request (tested on a disposable operator).
   const ownerUser = users.json.users[0];
   assert.equal((await admin.patch(`/api/admin/users/${ownerUser.id}`, { role: "operator" })).status, 403);
-  assert.equal((await admin.patch(`/api/admin/users/${ownerUser.id}`, { newPassword: "NewPass12345!" })).status, 403);
   assert.equal((await admin.patch(`/api/admin/users/${ownerUser.id}`, { tenantId: null })).status, 403);
+  const tempResetEmail = `reset-${Date.now()}@test.local`;
+  const tempResetUser = await env.prisma.user.create({
+    data: { email: tempResetEmail, name: "اپراتور موقت", passwordHash: await bcrypt.hash("TempPass1234", 4), role: "operator", tenantId: mainTenant.tenant.id, emailVerifiedAt: new Date() },
+  });
+  const resetPw = await admin.patch(`/api/admin/users/${tempResetUser.id}`, { newPassword: "NewPass12345!" });
+  assert.equal(resetPw.status, 200, resetPw.text);
+  const resetLogin = await new TestClient(env.base, nextIp()).login(tempResetEmail, "NewPass12345!");
+  assert.equal(resetLogin.status, 200, resetLogin.text);
+  await env.prisma.authSession.deleteMany({ where: { userId: tempResetUser.id } });
+  await env.prisma.user.delete({ where: { id: tempResetUser.id } });
   // Suspend + restore platform admin test account
   assert.equal((await admin.patch(`/api/admin/users/${uid}`, { deleted: true })).status, 200);
   assert.equal((await admin.patch(`/api/admin/users/${uid}`, { deleted: false })).status, 200);
@@ -2158,6 +2168,93 @@ test("23. Botler's own site assistant: self-heals legacy tenant, syncs complete 
   assert.ok(starter);
   assert.ok(prompt2.includes("استارتر"));
   assert.ok(prompt2.includes(starter.priceMonthly.toLocaleString("fa-IR")), "pricing answer must use live DB price");
+});
+
+test("23b. platform tenant (botler): superadmin implicit owner, unlimited plan, dashboard API access", async () => {
+  const botler = await env.prisma.tenant.findUniqueOrThrow({ where: { slug: "botler" } });
+  const starter = await env.prisma.plan.findUniqueOrThrow({ where: { code: "starter" } });
+
+  // Even with a tiny, already-expired trial subscription, Botler stays unlimited/active.
+  await env.prisma.subscription.upsert({
+    where: { tenantId: botler.id },
+    create: {
+      tenantId: botler.id, planId: starter.id, status: "trial",
+      renewsAt: new Date(Date.now() - 24 * 3600_000),
+      planSnapshotJson: JSON.stringify({ ...starter, id: starter.id, price: starter.priceMonthly, billingPeriod: starter.billingPeriod || "monthly" }),
+    },
+    update: { planId: starter.id, status: "trial", renewsAt: new Date(Date.now() - 24 * 3600_000) },
+  });
+
+  const me = await admin.get("/api/auth/me");
+  assert.equal(me.status, 200, me.text);
+  assert.equal(me.json.tenant?.slug, "botler");
+  assert.equal(me.json.tenant?.isPlatform, true);
+
+  const detail = await admin.get(`/api/tenants/${botler.id}`);
+  assert.equal(detail.status, 200, detail.text);
+  assert.equal(detail.json.isPlatform, true);
+  assert.equal(detail.json.effectiveStatus, "active");
+  assert.equal(detail.json.planSnapshot?.code, "platform");
+  assert.equal(detail.json.entitlements?.messageLimit, -1);
+  assert.equal(detail.json.entitlements?.knowledgeItemsLimit, -1);
+  assert.equal(detail.json.entitlements?.featureFlags?.apiAccess, true);
+
+  // Admin list marks it as platform and its effective status is active.
+  const list = await admin.get("/api/tenants");
+  const botlerRow = list.json.find((t: any) => t.slug === "botler");
+  assert.equal(botlerRow?.isPlatform, true);
+  assert.equal(botlerRow?.effectiveStatus, "active");
+
+  // Superadmin can use the Botler tenant dashboard APIs.
+  for (const path of [
+    `/api/knowledge?tenantId=${botler.id}`,
+    `/api/conversations?tenantId=${botler.id}`,
+    `/api/leads?tenantId=${botler.id}`,
+    `/api/bookings?tenantId=${botler.id}`,
+    `/api/flows?tenantId=${botler.id}`,
+    `/api/notifications?tenantId=${botler.id}`,
+    `/api/unanswered?tenantId=${botler.id}`,
+    `/api/tenants/${botler.id}`,
+    `/api/tenants/${botler.id}/operators`,
+    `/api/agent/${botler.id}`,
+  ]) {
+    const res = await admin.get(path);
+    assert.equal(res.status, 200, `${path} -> ${res.status}: ${res.text}`);
+  }
+  const analytics = await admin.get(`/api/analytics/${botler.id}`);
+  assert.equal(analytics.status, 200, analytics.text);
+  assert.equal(analytics.json.usage?.message?.limit, -1);
+
+  // Dashboard edit works and marks Botler as manually managed (sync must not overwrite).
+  const agentEdit = await admin.patch(`/api/agent/${botler.id}`, { greetingMessage: "سلام مدیریت‌شده از داشبورد باتلر" });
+  assert.equal(agentEdit.status, 200, agentEdit.text);
+  assert.equal(agentEdit.json.greetingMessage, "سلام مدیریت‌شده از داشبورد باتلر");
+  const override = await env.prisma.platformConfig.findUnique({ where: { key: "botler_manual_override" } });
+  assert.equal(JSON.parse(override?.valueJson || "{}").value, true);
+
+  // Unlimited quota overrides the expired trial for Botler's public widget chat.
+  const c = new TestClient(env.base, nextIp());
+  const sess = await widgetSession(c, botler.id, { origin: env.base });
+  assert.equal(sess.status, 200, sess.text);
+  mockAi.state.requests.length = 0;
+  const q = await chat(c, botler.id, sess.json.token, "سلام");
+  assert.equal(q.status, 200, q.text);
+  assert.ok(q.json.reply);
+
+  // Platform plan/profile protections and no self-billing checkout.
+  assert.equal((await admin.patch(`/api/tenants/${botler.id}`, { status: "suspended" })).status, 400);
+  assert.equal((await admin.patch(`/api/tenants/${botler.id}`, { planId: starter.id })).status, 400);
+  assert.equal((await admin.patch(`/api/tenants/${botler.id}`, { extendTrialDays: 3 })).status, 400);
+  assert.equal((await admin.patch(`/api/tenants/${botler.id}`, { name: "باتلر" })).status, 200);
+  const checkout = await admin.post("/api/billing/checkout", { tenantId: botler.id, planId: starter.id });
+  assert.equal(checkout.status, 400, checkout.text);
+
+  // Still strictly forbidden on customer tenants (no impersonation / data leakage).
+  assert.equal((await admin.get(`/api/knowledge?tenantId=${mainTenant.tenant.id}`)).status, 403);
+  assert.equal((await admin.get(`/api/conversations?tenantId=${mainTenant.tenant.id}`)).status, 403);
+  assert.equal((await admin.get(`/api/leads?tenantId=${mainTenant.tenant.id}`)).status, 403);
+  assert.equal((await admin.get(`/api/analytics/${mainTenant.tenant.id}`)).status, 403);
+  assert.equal((await admin.get(`/api/tenants/${mainTenant.tenant.id}/operators`)).status, 403);
 });
 
 test("24. platform tax rate setting: admin-configurable, validated and applied only to new invoices", async () => {

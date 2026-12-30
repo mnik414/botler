@@ -8,6 +8,7 @@ import { writeAudit } from "@/lib/audit";
 import { guardFeature } from "@/lib/plan-guards";
 import { isDecisionModelName } from "@/lib/decision-models";
 import { sanitizeHandoffNote } from "@/lib/handoff-message";
+import { markBotlerManuallyManagedIfPlatform } from "@/lib/platform-tenant";
 
 function safeChannels(json: string): string[] {
   try {
@@ -118,6 +119,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ tenant
   } else {
     agent = await db.agent.update({ where: { tenantId: auth.tenantId }, data });
   }
+  await markBotlerManuallyManagedIfPlatform(auth.tenantId);
   await writeAudit({
     req, actor: auth.user, tenantId: auth.tenantId, action: "owner.agent_updated", targetType: "agent", targetId: agent.id,
     before: { name: agent.name, modelOverride: agent.modelOverride, aiProviderId: agent.aiProviderId, decisionProviderId: agent.decisionProviderId, humanHandoff: agent.humanHandoff, handoffNote: agent.handoffNote },

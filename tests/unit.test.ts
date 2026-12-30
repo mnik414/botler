@@ -40,6 +40,7 @@ import { parseChatterAiReply, personalizeChatterLines, sanitizeChatterText } fro
 import { isValidCron, cronMatches } from "../src/lib/backup";
 import { rfc3986Encode, buildSignedS3Request } from "../src/lib/s3-client";
 import { homePathForRole, homeTabForRole } from "../src/lib/auth-routes";
+import { effectiveTenantStatus } from "../src/lib/tenant-status";
 import { cleanWidgetRoutePath, cleanWidgetRouteQuery, findBestWidgetRouteRule, normalizeWidgetRouteRules, WIDGET_ROUTE_RULES_MAX } from "../src/lib/widget-route-rules";
 import { AVATAR_CATEGORIES, AVATAR_CHARACTER_IDS, AVATAR_GALLERY_ITEMS, AVATAR_ACTION_IDS, AVATAR_CORNER_IDS, avatarDisplayName, avatarPresetSettings, defaultMascotName, effectiveAssistantName, getAvatarColors, getCharacterDef, normalizeAvatarSettings, normalizeAvatarCharacterId, normalizeLauncherSize, launcherMascotPx, scaledLauncherPx, resolveAssistantGreeting } from "../src/lib/avatar/config";
 import { JOB_MASCOTS, JOB_MASCOT_CATEGORIES, getJobMascot } from "../src/lib/avatar/mascots";
@@ -53,6 +54,11 @@ import { readCookie, widgetVisitorCookie, WIDGET_VISITOR_COOKIE } from "../src/l
 import { DEFAULT_PUSH_SUBJECT, normalizePushSubject, normalizePushSubscriptionInput } from "../src/lib/push-utils";
 import { detectBrowserFamily, installGuide, notificationBlockedGuide, urlBase64ToUint8Array } from "../src/lib/pwa-client";
 import fs from "node:fs";
+
+test("platform tenant is always active even with an expired trial subscription", () => {
+  assert.equal(effectiveTenantStatus({ slug: "botler", status: "active" }, { status: "trial", renewsAt: new Date(Date.now() - 86400000) }), "active");
+  assert.equal(effectiveTenantStatus({ slug: "customer", status: "active" }, { status: "trial", renewsAt: new Date(Date.now() - 86400000) }), "trial_expired");
+});
 
 test("toEn converts Persian and Arabic-Indic digits", () => {
   assert.equal(toEn("۰۹۱۲۳۴۵۶۷۸۹"), "09123456789");

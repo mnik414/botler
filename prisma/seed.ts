@@ -165,6 +165,13 @@ async function ensureBotlerTenant() {
     console.log("  🤖 Botler assistant tenant created (slug: botler)");
   }
 
+  const overrideRow = await db.platformConfig.findUnique({ where: { key: "botler_manual_override" } }).catch(() => null);
+  let manualOverride = false;
+  try {
+    const parsed = JSON.parse(overrideRow?.valueJson || "{}");
+    manualOverride = (parsed && typeof parsed === "object" && "value" in parsed ? parsed.value : parsed) === true;
+  } catch {}
+
   const agentData = {
     name: BOTLER_AGENT_NAME,
     systemPrompt: BOTLER_SYSTEM_PROMPT,
@@ -182,57 +189,59 @@ async function ensureBotlerTenant() {
         growthLoop: false,
       },
     });
-  } else {
+  } else if (!manualOverride) {
     await db.agent.update({ where: { tenantId: tenant.id }, data: agentData }).catch(() => {});
   }
 
-  const existing = await db.knowledgeItem.findMany({
-    where: { tenantId: tenant.id },
-    select: { id: true, title: true },
-  });
-  const byTitle = new Map(existing.map((item) => [item.title, item.id]));
-  for (const entry of knowledge) {
-    const chunks = buildChunks(entry.content, entry.question);
-    const chunksJson = JSON.stringify(chunks);
-    const legacyId = byTitle.get(entry.title);
-    if (legacyId) {
-      await db.knowledgeItem.update({
-        where: { id: legacyId },
-        data: {
-          type: entry.type,
-          title: entry.title,
-          question: entry.question,
-          content: entry.content,
-          chunksJson,
-          status: "ready",
-          errorMessage: "",
-          size: entry.content.length,
-          progress: 100,
-          version: { increment: 1 },
-        },
-      });
-    } else {
-      await db.knowledgeItem.create({
-        data: {
-          id: entry.id,
-          tenantId: tenant.id,
-          type: entry.type,
-          title: entry.title,
-          question: entry.question,
-          content: entry.content,
-          chunksJson,
-          status: "ready",
-          size: entry.content.length,
-          progress: 100,
-        },
-      });
+  if (!manualOverride) {
+    const existing = await db.knowledgeItem.findMany({
+      where: { tenantId: tenant.id },
+      select: { id: true, title: true },
+    });
+    const byTitle = new Map(existing.map((item) => [item.title, item.id]));
+    for (const entry of knowledge) {
+      const chunks = buildChunks(entry.content, entry.question);
+      const chunksJson = JSON.stringify(chunks);
+      const legacyId = byTitle.get(entry.title);
+      if (legacyId) {
+        await db.knowledgeItem.update({
+          where: { id: legacyId },
+          data: {
+            type: entry.type,
+            title: entry.title,
+            question: entry.question,
+            content: entry.content,
+            chunksJson,
+            status: "ready",
+            errorMessage: "",
+            size: entry.content.length,
+            progress: 100,
+            version: { increment: 1 },
+          },
+        });
+      } else {
+        await db.knowledgeItem.create({
+          data: {
+            id: entry.id,
+            tenantId: tenant.id,
+            type: entry.type,
+            title: entry.title,
+            question: entry.question,
+            content: entry.content,
+            chunksJson,
+            status: "ready",
+            size: entry.content.length,
+            progress: 100,
+          },
+        });
+      }
     }
+    await db.platformConfig.upsert({
+      where: { key: "botler_kb_fingerprint" },
+      create: { key: "botler_kb_fingerprint", valueJson: JSON.stringify({ value: fingerprint }) },
+      update: { valueJson: JSON.stringify({ value: fingerprint }) },
+    });
   }
-  await db.platformConfig.upsert({
-    where: { key: "botler_kb_fingerprint" },
-    create: { key: "botler_kb_fingerprint", valueJson: JSON.stringify({ value: fingerprint }) },
-    update: { valueJson: JSON.stringify({ value: fingerprint }) },
-  });
   console.log(`  🤖 Botler assistant ready (${knowledge.length} knowledge items)`);
   return tenant;
 }

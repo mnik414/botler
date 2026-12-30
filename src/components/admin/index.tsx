@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   LayoutDashboard, Building2, CreditCard, Wallet, Cpu, Sparkles, LogOut, Menu, ShieldAlert, Moon, Sun, ChevronLeft, Receipt, Lock,
-  Users, Settings, Activity, FileText, LifeBuoy, ShieldCheck, Mouse,
+  Users, Settings, Activity, FileText, LifeBuoy, ShieldCheck, Mouse, Store,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { motion } from "framer-motion";
@@ -54,7 +54,7 @@ const NAV = [
 ] as const;
 
 export function AdminView() {
-  const { session, adminTab, setAdminTab, logout } = useApp();
+  const { session, adminTab, setAdminTab, setView, logout } = useApp();
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -126,6 +126,16 @@ export function AdminView() {
             <div className="text-[10px] text-muted-foreground">پنل مدیریت پلتفرم</div>
           </div>
         </div>
+      </div>
+
+      <div className="px-3 pt-3">
+        <Button
+          variant="outline"
+          className="w-full justify-start gap-2"
+          onClick={() => { setView("dashboard"); setMobileOpen(false); }}
+        >
+          <Store className="size-4" /> داشبورد باتلر
+        </Button>
       </div>
 
       <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto scroll-area">

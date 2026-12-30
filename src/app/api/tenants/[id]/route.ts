@@ -9,7 +9,8 @@ import { writeAudit } from "@/lib/audit";
 import { addDays } from "@/lib/date";
 import { effectiveTenantStatus } from "@/lib/tenant-status";
 import { getRetrievalMode } from "@/lib/rag";
-import { getTenantEntitlements } from "@/lib/entitlements";
+import { getTenantEntitlements, buildPlatformPlanSnapshot } from "@/lib/entitlements";
+import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import { parsePlanSnapshot, planToSnapshot } from "@/lib/plans";
 import { getPlatformSettings } from "@/lib/config";
 
@@ -59,20 +60,24 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       });
       if (!tenant) return NextResponse.json({ error: "not found" }, { status: 404 });
       const base = parseAllowedDomains(tenant.allowedDomainsJson);
+      const isPlatform = tenant.slug === BOTLER_TENANT_SLUG;
       const retrievalMode = await getRetrievalMode(id).catch(() => "lexical" as const);
       const entitlements = await getTenantEntitlements(id).catch(() => null);
       const identity = await getTenantIdentityConfig(id);
       const { allowedDomainsJson, widgetSettingsJson, socialJson, ...rest } = tenant;
       return NextResponse.json({
         ...rest,
+        isPlatform,
         allowedDomains: base,
         widgetSettings: parseWidgetSettings(widgetSettingsJson),
         social: parseJsonObject(socialJson),
         identity,
         effectiveStatus: effectiveTenantStatus(tenant, tenant.subscription),
         retrievalMode,
-        planSnapshot: parsePlanSnapshot(tenant.subscription?.planSnapshotJson) || (tenant.plan ? planToSnapshot(tenant.plan) : null),
-        pendingPlanSnapshot: parsePlanSnapshot((tenant.subscription as any)?.pendingPlanSnapshotJson),
+        planSnapshot: isPlatform
+          ? buildPlatformPlanSnapshot()
+          : parsePlanSnapshot(tenant.subscription?.planSnapshotJson) || (tenant.plan ? planToSnapshot(tenant.plan) : null),
+        pendingPlanSnapshot: isPlatform ? null : parsePlanSnapshot((tenant.subscription as any)?.pendingPlanSnapshotJson),
         entitlements,
       });
     }
@@ -102,6 +107,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const existing = await db.tenant.findUnique({ where: { id } });
     if (!existing) return NextResponse.json({ error: "کسب‌وکار یافت نشد" }, { status: 404 });
     const isAdmin = auth.user.role === "super_admin";
+    const isPlatformTenant = existing.slug === BOTLER_TENANT_SLUG;
+    if (isAdmin && isPlatformTenant && (body.planId !== undefined || body.extendTrialDays !== undefined || (typeof body.status === "string" && body.status !== "active"))) {
+      return NextResponse.json({ error: "پلتفرم باتلر به‌صورت داخلی و نامحدود مدیریت می‌شود و پلن یا وضعیت آن قابل تغییر نیست." }, { status: 400 });
+    }
     const entitlements = await getTenantEntitlements(id).catch(() => null);
     const flags = entitlements?.featureFlags || {};
     const data: any = {};
@@ -223,6 +232,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const { allowedDomainsJson, widgetSettingsJson, socialJson, ...rest } = tenant;
     return NextResponse.json({
       ...rest,
+      isPlatform: tenant.slug === BOTLER_TENANT_SLUG,
       allowedDomains: parseAllowedDomains(allowedDomainsJson),
       widgetSettings: parseWidgetSettings(widgetSettingsJson),
       social: parseJsonObject(socialJson),

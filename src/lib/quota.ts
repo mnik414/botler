@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { BOTLER_TENANT_SLUG } from "@/lib/botler";
 import { addPeriod, parsePlanSnapshot, planToSnapshot, type PlanSnapshot } from "@/lib/plans";
 import { effectiveTenantStatus } from "@/lib/tenant-status";
 
@@ -26,12 +27,14 @@ function periodForSnapshot(snap: PlanSnapshot): { period: PlanSnapshot["billingP
 export async function checkQuota(tenantId: string): Promise<QuotaResult> {
   const tenant = await db.tenant.findUnique({
     where: { id: tenantId },
-    select: { status: true, deletedAt: true, plan: true, subscription: true },
+    select: { slug: true, status: true, deletedAt: true, plan: true, subscription: true },
   });
   if (!tenant) return { ok: false, reason: "کسب‌وکار یافت نشد", code: "TENANT_NOT_FOUND" };
   if (tenant.deletedAt || tenant.status === "deleted" || tenant.status === "suspended") {
     return { ok: false, reason: "این کسب‌وکار موقتاً غیرفعال شده است", code: "TENANT_SUSPENDED" };
   }
+  // Botler's own platform tenant is unlimited and never trial-limited.
+  if (tenant.slug === BOTLER_TENANT_SLUG) return { ok: true };
 
   let sub = tenant.subscription;
   if (!sub) return { ok: true };
@@ -127,9 +130,10 @@ function checkLimits(plan: PlanSnapshot | null, sub: any): QuotaResult {
 async function subscriptionLimit(tenantId: string, pick: (snap: PlanSnapshot) => number): Promise<{ hasSub: boolean; limit: number }> {
   const tenant = await db.tenant.findUnique({
     where: { id: tenantId },
-    select: { plan: true, subscription: { select: { planSnapshotJson: true } } },
+    select: { slug: true, plan: true, subscription: { select: { planSnapshotJson: true } } },
   });
   if (!tenant?.subscription) return { hasSub: false, limit: 0 };
+  if (tenant.slug === BOTLER_TENANT_SLUG) return { hasSub: true, limit: -1 };
   const snap = limitsFrom(tenant.plan, tenant.subscription);
   return { hasSub: true, limit: snap ? pick(snap) : 0 };
 }
