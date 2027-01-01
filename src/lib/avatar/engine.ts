@@ -257,7 +257,7 @@ export function bubbleDurationMs(text: string, opts: { baseMs?: number; smart?: 
 }
 
 const CSS = `
-.bav-bound{box-sizing:border-box;margin:0;padding:0;border:0;background:none;overflow:visible;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:none;cursor:grab}
+.bav-bound{box-sizing:border-box;margin:0;padding:0;border:0;background:none;overflow:visible;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:none;cursor:grab;will-change:transform}
 .bav-bound.bav-held{cursor:grabbing}
 .bav-bound .bav-rig{width:100%;height:100%;transform-origin:50% 92%;will-change:transform}
 .bav-bound .bav-svg{display:block;width:100%;height:100%;overflow:visible;transform-origin:50% 56%;will-change:transform;pointer-events:none}
@@ -498,6 +498,8 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   let fxNode: HTMLDivElement | null = null;
   let ground: HTMLDivElement | null = null;
   let sayEl: HTMLDivElement | null = null;
+  let sayW = 0;
+  let sayH = 0;
   let refs: RigRefs;
 
   if (isPortrait) {
@@ -867,6 +869,8 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
     if (isFixed && (isOpen || hidden)) return;
     const visibleText = String(text).slice(0, 160);
     sayEl.textContent = visibleText;
+    sayW = 0;
+    sayH = 0;
     sayEl.classList.add("on");
     placeSay();
     clearTimer(sayTimer);
@@ -1721,21 +1725,13 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   }
 
   // ── live overlays (shadow + speech bubble) ─────────────────────────────
-  function readAnchorBox() {
-    if (anchor && typeof anchor.getBoundingClientRect === "function") {
-      try {
-        const r = anchor.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          const p = toLocal(r.left, r.top);
-          return { x: p.x, y: p.y, w: r.width, h: r.height };
-        }
-      } catch { /* ignore */ }
-    }
-    return { x: pos.x, y: pos.y, w: size, h: size };
-  }
+  // Use the engine's own physics coordinates instead of reading layout every
+  // frame. getBoundingClientRect()/offsetWidth inside the rAF loop forced a
+  // synchronous style+layout pass on every mascot frame, which made the
+  // opening hop stutter as soon as the chat panel was visible.
   function placeShadow() {
     if (!ground || !showShadow) return;
-    const box = readAnchorBox();
+    const box = { x: pos.x, y: pos.y, w: size, h: size };
     // While bottom-anchored the mascot is resting on its floor; any old
     // physics coordinate is irrelevant and must never hide the shadow.
     const h = bottomAnchor ? 0 : clamp((floor() - pos.y - off) / 260, 0, 1);
@@ -1748,10 +1744,14 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
   }
   function placeSay() {
     if (!sayEl || !sayEl.classList.contains("on")) return;
-    const bw = sayEl.offsetWidth;
-    const bh = sayEl.offsetHeight;
+    if (!sayW || !sayH) {
+      sayW = sayEl.offsetWidth;
+      sayH = sayEl.offsetHeight;
+    }
+    const bw = sayW;
+    const bh = sayH;
     if (!bw || !bh) return;
-    const box = readAnchorBox();
+    const box = { x: pos.x, y: pos.y, w: size, h: size };
     const cx = box.x + box.w / 2;
     const gap = 12;
     const margin = 12;
@@ -2021,6 +2021,8 @@ export function mountAvatar(options: AvatarMountOptions): AvatarController {
       if (bottomAnchor) syncPhysicalPos();
       return;
     }
+    sayW = 0;
+    sayH = 0;
     const deltaH = bounds.h - old.h;
     // Do not translate/clamp an active chat perch on viewport height changes:
     // the panel owner recomputes it from the real panel rect on every

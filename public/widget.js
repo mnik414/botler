@@ -25,7 +25,7 @@
     placementTimer: null, placementLoadTimer: null, placementResizeTimer: null, placementLastPath: "", placementHistoryHooked: false,
     placementCacheMem: {}, greeted: false, helloPending: false, helloShown: false, stableViewportW: 0, stableViewportH: 0, routeResizeTimer: null,
     keyboardOpen: false, viewportSyncRaf: 0, viewportSettleTimer: 0,
-    appearanceReady: false, panelReadyTimer: null,
+    appearanceReady: false, panelReadyTimer: null, panelIframeSrc: "", panelIframeStarted: false, panelOpening: false, panelReadyPending: false, panelOpeningTimer: null, scrimMotionTimer: null,
     aiChatterEnabled: false, chatterLines: [], chatterCooldownMs: 90000, chatterLoading: false, chatterLoaded: false, chatterSeq: 0
   };
   function addWindowEventListener(type, fn, opts) {
@@ -73,7 +73,7 @@
   var AVATAR_MOODS = { happy: 1, love: 1, curious: 1, surprised: 1, sad: 1, grumpy: 1, sleepy: 1, dizzy: 1 };
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
-  var FALLBACK_AVATAR_ASSET = "/widget-avatar-be0713d26a.js";
+  var FALLBACK_AVATAR_ASSET = "/widget-avatar-4b56556796.js";
   var CONFIG_REQUEST_TIMEOUT_MS = 8000;
   var CONFIG_RETRY_MAX_MS = 15000;
   function normalizeLauncherSize(v) {
@@ -1508,6 +1508,7 @@
       ":host{all:initial}*{box-sizing:border-box;font-family:var(--botler-font,Vazirmatn,system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif)}" +
       ".scrim{position:fixed;inset:0;z-index:2147482975;background:rgba(2,6,23,.38);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility 0s linear .2s;touch-action:manipulation}" +
       ".scrim.open{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .2s ease,visibility 0s linear 0s}" +
+      ".scrim.motion{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}" +
       "@media (prefers-color-scheme:dark){.scrim{background:rgba(0,0,0,.55)}}" +
       ".launcher{position:fixed;bottom:calc(var(--b-fab-bottom,18px) + env(safe-area-inset-bottom,0px));left:calc(var(--b-fab-left,18px) + env(safe-area-inset-left,0px));z-index:2147482995;display:flex;align-items:center;gap:calc(8px * var(--b-scale,1));border:0;cursor:pointer;border-radius:9999px;padding:calc(10px * var(--b-scale,1)) calc(16px * var(--b-scale,1)) calc(10px * var(--b-scale,1)) calc(12px * var(--b-scale,1));min-height:calc(48px * var(--b-scale,1));color:#fff;font-weight:600;font-size:calc(13px * var(--b-scale,1));box-shadow:0 10px 30px rgba(0,0,0,.25);pointer-events:auto;transition:transform .18s ease;background:var(--b-accent);touch-action:none;user-select:none;-webkit-user-select:none}" +
       ".launcher.right{left:auto;right:calc(var(--b-fab-right,18px) + env(safe-area-inset-right,0px))}" +
@@ -1535,11 +1536,12 @@
       ".launcher.mascot{display:block;width:112px;height:112px;min-height:0;padding:0;border-radius:50%;background:transparent!important;box-shadow:none!important;overflow:visible;transition:none}" +
       ".launcher.mascot:hover{transform:none}" +
       ".launcher.mascot.recording,.launcher.mascot.speaking{background:transparent!important;box-shadow:none!important}" +
-      ".panel{position:fixed;bottom:calc(78px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));width:min(390px,calc(100vw - 24px));height:min(620px,calc(100dvh - 104px));max-height:calc(100vh - 104px);z-index:2147482985;border-radius:18px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.08);background:#fff;display:none;pointer-events:auto}" +
+      ".panel{position:fixed;bottom:calc(78px + env(safe-area-inset-bottom,0px));left:calc(18px + env(safe-area-inset-left,0px));width:min(390px,calc(100vw - 24px));height:min(620px,calc(100dvh - 104px));max-height:calc(100vh - 104px);z-index:2147482985;border-radius:18px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.08);background:#fff;display:flex;flex-direction:column;visibility:hidden;pointer-events:none;contain:layout paint style}" +
       ".panel.right{left:auto;right:calc(18px + env(safe-area-inset-right,0px))}" +
-      ".panel.open{display:flex;flex-direction:column}" +
-      ".panel iframe{width:100%;height:100%;border:0;display:block;background:#fff;opacity:0;transition:opacity .18s ease}" +
-      ".panel.sk-ready iframe{opacity:1}" +
+      ".panel.open{visibility:visible;pointer-events:auto}" +
+      ".panel iframe{width:100%;height:100%;border:0;display:block;background:#fff;opacity:0;visibility:hidden;transition:opacity .18s ease}" +
+      ".panel.sk-ready iframe{opacity:1;visibility:visible}" +
+      ".panel.opening iframe{visibility:hidden!important}" +
       ".panel-skeleton{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;background:#f6f5fa;color:#1f2937;direction:rtl;transition:opacity .18s ease,visibility 0s linear 0s}" +
       ".panel.sk-ready .panel-skeleton{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s ease,visibility 0s linear .18s}" +
       ".p-sk-head{height:64px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--sk-accent,#d9dce6)}" +
@@ -1847,12 +1849,74 @@
     var sk = state.panel.querySelector(".panel-skeleton");
     if (sk) sk.style.setProperty("--sk-accent", state.accentColor);
   }
+  function startPanelIframe() {
+    if (!state.iframe || state.panelIframeStarted || !state.panelIframeSrc) return;
+    state.panelIframeStarted = true;
+    state.iframe.src = state.panelIframeSrc;
+  }
   function markPanelReady() {
     if (state.panelReadyTimer) { clearTimeout(state.panelReadyTimer); state.panelReadyTimer = null; }
+    if (state.panelOpening) { state.panelReadyPending = true; return; }
     if (state.panel) state.panel.classList.add("sk-ready");
   }
+  function cancelPanelOpening() {
+    if (state.panelOpeningTimer) { clearTimeout(state.panelOpeningTimer); state.panelOpeningTimer = null; }
+    if (state.panelOpening) {
+      state.panelOpening = false;
+      if (state.panel) state.panel.classList.remove("opening");
+    }
+    if (state.panelReadyPending) {
+      state.panelReadyPending = false;
+      markPanelReady();
+    }
+  }
+  function finishPanelOpening() {
+    state.panelOpeningTimer = null;
+    state.panelOpening = false;
+    if (state.panel) state.panel.classList.remove("opening");
+    if (!state.open) return;
+    startPanelIframe();
+    if (state.panelReadyPending) {
+      state.panelReadyPending = false;
+      markPanelReady();
+    }
+  }
+  function holdPanelForMascot(ms) {
+    if (!state.panel) return;
+    if (state.panelOpeningTimer) clearTimeout(state.panelOpeningTimer);
+    state.panelOpening = true;
+    state.panel.classList.add("opening");
+    state.panelOpeningTimer = setTimeout(function () {
+      finishPanelOpening();
+    }, ms);
+  }
+  function isReducedMotion() {
+    try { return !!(w.matchMedia && w.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; }
+  }
+  function mascotHopHoldMs(perch) {
+    if (!state.avatar || !perch || typeof state.avatar.getState !== "function") return 0;
+    var st = state.avatar.getState();
+    if (!st) return 0;
+    var dx = perch.x - st.x, dy = perch.y - st.y;
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < 1) return 0;
+    if (isReducedMotion()) return 80;
+    var dur = Math.max(0.54, Math.min(0.9, 0.5 + dist / 2400));
+    return Math.ceil(dur * 1000) + 50;
+  }
+  function setScrimMotion(on, ms) {
+    if (!state.scrim) return;
+    if (state.scrimMotionTimer) { clearTimeout(state.scrimMotionTimer); state.scrimMotionTimer = null; }
+    state.scrim.classList.toggle("motion", !!on);
+    if (on && ms > 0) {
+      state.scrimMotionTimer = setTimeout(function () {
+        state.scrimMotionTimer = null;
+        if (state.scrim) state.scrim.classList.remove("motion");
+      }, ms);
+    }
+  }
 
-  function ensurePanel() {
+  function ensurePanel(deferIframe) {
     if (state.panel) return;
     var panel = d.createElement("div");
     panel.className = "panel" + (placementIsRight(activePlacement()) ? " right" : "");
@@ -1873,9 +1937,11 @@
     if (state.identityChecked) hashParts.push("identityChecked=1");
     if (state.identityToken) hashParts.push("identity=" + encodeURIComponent(state.identityToken));
     if (hashParts.length) frameSrc += "#" + hashParts.join("&");
-    iframe.src = frameSrc;
+    state.panelIframeSrc = frameSrc;
+    state.panelIframeStarted = false;
     iframe.addEventListener("load", function () {
       if (state.destroyed || state.panelReadyTimer) return;
+      if (state.panel && state.panel.classList.contains("sk-ready")) return;
       state.panelReadyTimer = setTimeout(function () {
         state.panelReadyTimer = null;
         markPanelReady();
@@ -1888,6 +1954,7 @@
     state.iframe = iframe;
     state.widgetReady = false;
     syncLauncherLayout();
+    if (!deferIframe) startPanelIframe();
   }
 
   function setOpen(open, skipIdentityWait) {
@@ -1899,9 +1966,15 @@
       return;
     }
     var wasOpen = state.open;
-    if (open) ensurePanel();
+    var isMascot = state.launcherStyle === "mascot";
+    var deferIframe = open && !wasOpen && isMascot && !!state.avatar && !(state.panel && state.panel.classList.contains("sk-ready"));
+    if (open) ensurePanel(deferIframe);
     state.open = open;
-    if (!open) state.keyboardOpen = false;
+    if (!open) {
+      state.keyboardOpen = false;
+      cancelPanelOpening();
+      if (isMascot) setScrimMotion(true, 300);
+    }
     if (wasOpen !== open) trackWidgetEvent(open ? "widget_open" : "widget_close", { style: state.launcherStyle });
     if (state.scrim) state.scrim.classList.toggle("open", open);
     if (open) lockPageScroll(); else unlockPageScroll();
@@ -1915,8 +1988,17 @@
       if (open) {
         syncLauncherLayout();
         var perch = computePerch();
+        var holdMs = (!wasOpen && isMascot) ? mascotHopHoldMs(perch) : 0;
         if (perch) state.avatar.setPerch(perch);
         state.avatar.setOpen(true);
+        if (!wasOpen) {
+          if (holdMs > 0) {
+            setScrimMotion(true, holdMs);
+            if (state.panel && !state.panel.classList.contains("sk-ready")) holdPanelForMascot(holdMs);
+          } else {
+            startPanelIframe();
+          }
+        }
         if (!state.greeted && typeof state.avatar.hello === "function") { state.greeted = true; state.helloShown = true; state.avatar.hello(); }
       } else {
         state.avatar.setOpen(false);
@@ -2863,6 +2945,8 @@
     }
     state.configInflight = false;
     if (state.panelReadyTimer) { clearTimeout(state.panelReadyTimer); state.panelReadyTimer = null; }
+    if (state.panelOpeningTimer) { clearTimeout(state.panelOpeningTimer); state.panelOpeningTimer = null; }
+    if (state.scrimMotionTimer) { clearTimeout(state.scrimMotionTimer); state.scrimMotionTimer = null; }
     state.pttPointer = null;
     state.pendingPtt = null;
     if (placementHistoryCleanup) {
@@ -2902,6 +2986,10 @@
     state.widgetReady = false;
     state.appearanceReady = false;
     state.pendingOpen = false;
+    state.panelIframeSrc = "";
+    state.panelIframeStarted = false;
+    state.panelOpening = false;
+    state.panelReadyPending = false;
     state.assistantState = null;
   }
 
