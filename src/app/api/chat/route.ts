@@ -13,7 +13,7 @@ import { parseJsonLimited, handleRouteError } from "@/lib/http";
 import { verifyWidgetToken, verifyWidgetVisitorToken } from "@/lib/crypto";
 import { getPlatformSettings } from "@/lib/config";
 import { parseAllowedDomains, parseWidgetSettings } from "@/lib/tenant-settings";
-import { pageContextAllowedForTenant, parsePageContext, persistPageContextKnowledge } from "@/lib/page-context";
+import { pageContextAllowedForTenant, parsePageContext } from "@/lib/page-context";
 import { LLMError } from "@/lib/llm-providers";
 import { raiseAlert, notifyTenant } from "@/lib/alerts";
 import { logger } from "@/lib/logger";
@@ -562,14 +562,13 @@ export async function POST(req: Request) {
 
     // Opt-in visible page-section context from the website widget. It is only
     // read/used when the owner enabled pageContextEnabled in widget settings and
-    // the page URL belongs to the tenant's allowed domains.
+    // the page URL belongs to the tenant's allowed domains. This context is
+    // strictly request-scoped: it must never be saved to knowledge/RAG or shared.
     let pageContext: ReturnType<typeof parsePageContext> = null;
-    let pageContextSource: { id: string; title: string } | null = null;
     if (widgetSettings.pageContextEnabled) {
       const parsedContext = parsePageContext(body.pageContext);
       if (parsedContext && pageContextAllowedForTenant(parsedContext, parseAllowedDomains(tenant.allowedDomainsJson))) {
         pageContext = parsedContext;
-        pageContextSource = await persistPageContextKnowledge(tenantId, parsedContext).catch(() => null);
       }
     }
 
@@ -597,9 +596,7 @@ export async function POST(req: Request) {
       whatsapp: tenant.whatsapp,
     };
     const flowContext = convo ? parseFlowState(convo.flowStateJson).selections || [] : [];
-    const pageContextForAi = pageContext
-      ? { ...pageContext, sourceId: pageContextSource?.id, sourceTitle: pageContextSource?.title }
-      : undefined;
+    const pageContextForAi = pageContext || undefined;
 
     // Cheap decision-model routing: if the tenant configured a Decisions API
     // model (Gemini Decision 2 etc), use it to decide whether this message is a

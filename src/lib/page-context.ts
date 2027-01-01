@@ -1,12 +1,9 @@
 // Visible page-section context captured by the website widget (tenant opt-in).
 // The content comes from an untrusted host page: it is validated, stripped of
 // markup/control characters, size-limited and never executed as instructions.
-import { db } from "@/lib/db";
-import { buildChunks, normalizePersian, tokenize } from "@/lib/text";
-import { invalidateKnowledgeCache } from "@/lib/rag";
-import { guardBytes, guardCount } from "@/lib/plan-guards";
+// It is strictly request-scoped and is NEVER persisted to shared knowledge or RAG.
+import { normalizePersian, tokenize } from "@/lib/text";
 import { hostAllowed } from "@/lib/tenant-settings";
-import { logger } from "@/lib/logger";
 
 export const PAGE_CONTEXT_MAX_TEXT = 6000;
 export const PAGE_CONTEXT_MAX_TITLE = 200;
@@ -106,68 +103,4 @@ export function pageContextIsRelevant(message: string, pageText: string): { rele
   const relevant = deictic || hits > 0;
   const score = Math.min(1, (deictic ? 0.55 : 0) + (hits > 0 ? 0.3 + 0.25 * coverage : 0));
   return { relevant, score: Number(score.toFixed(2)) };
-}
-
-// Save/update the visible section as a dedicated per-page knowledge item
-// (type "page") so it is visible to the owner and reusable by RAG later.
-// Returns the knowledge item id/title, or null when the plan quota is full or
-// persistence fails (the current request still uses the transient context).
-export async function persistPageContextKnowledge(tenantId: string, ctx: PageContext): Promise<{ id: string; title: string } | null> {
-  try {
-    const existing = await db.knowledgeItem.findFirst({
-      where: { tenantId, type: "page", url: ctx.url },
-      orderBy: { updatedAt: "desc" },
-    });
-    if (existing) {
-      if (existing.content === ctx.text && existing.title === ctx.title) {
-        return { id: existing.id, title: existing.title };
-      }
-      const chunks = buildChunks(ctx.text);
-      await db.knowledgeItem.update({
-        where: { id: existing.id },
-        data: {
-          title: ctx.title,
-          content: ctx.text,
-          chunksJson: JSON.stringify(chunks),
-          size: ctx.text.length,
-          status: "ready",
-          errorMessage: "",
-          progress: 100,
-          version: { increment: 1 },
-        },
-      });
-      invalidateKnowledgeCache(tenantId);
-      return { id: existing.id, title: ctx.title };
-    }
-
-    const [count, used] = await Promise.all([
-      db.knowledgeItem.count({ where: { tenantId } }),
-      db.knowledgeItem.aggregate({ where: { tenantId }, _sum: { size: true } }),
-    ]);
-    const countGuard = await guardCount(tenantId, "knowledgeItemsLimit", count);
-    if (!countGuard.ok) return null;
-    const storageGuard = await guardBytes(tenantId, "knowledgeStorageMb", used._sum.size || 0, ctx.text.length);
-    if (!storageGuard.ok) return null;
-
-    const chunks = buildChunks(ctx.text);
-    const item = await db.knowledgeItem.create({
-      data: {
-        tenantId,
-        type: "page",
-        title: ctx.title,
-        content: ctx.text,
-        question: "",
-        url: ctx.url,
-        chunksJson: JSON.stringify(chunks),
-        status: "ready",
-        size: ctx.text.length,
-        progress: 100,
-      },
-    });
-    invalidateKnowledgeCache(tenantId);
-    return { id: item.id, title: item.title };
-  } catch (e: any) {
-    logger.warn("page context knowledge save failed", { tenantId, error: e?.message });
-    return null;
-  }
 }

@@ -422,7 +422,7 @@ test("e2e 10: widget conversation history lists previous chats after 'new chat' 
   assert.equal(cdp.exceptions.filter((e) => e.includes("ReferenceError")).length, 0);
 });
 
-test("e2e 11: visible page section context follows the viewport and is saved to knowledge when owner opts in", async () => {
+test("e2e 11: visible page section context follows the viewport and stays request-scoped when owner opts in", async () => {
   await openHost("context.html");
   await waitUntil(async () => await cdp.evaluate("!!document.getElementById('ai-receptionist-host')?.shadowRoot?.querySelector('.launcher')"), 10000);
   await cdp.evaluate("document.getElementById('ai-receptionist-host').shadowRoot.querySelector('.launcher').click()");
@@ -447,9 +447,7 @@ test("e2e 11: visible page section context follows the viewport and is saved to 
   const firstPrompt = mockAi.state.requests[mockAi.state.requests.length - 1].messages[0].content;
   assert.ok(firstPrompt.includes("قیمت محصول ویژه: ۴۵۰ هزار تومان"), "currently visible section must reach the model");
   assert.ok(!firstPrompt.includes("OFFSCREEN999"), "offscreen section must not be captured");
-  const pageItem = await env.prisma.knowledgeItem.findFirst({ where: { tenantId, type: "page", url: { contains: "context.html" } } });
-  assert.ok(pageItem && pageItem.url.includes("context.html"));
-  assert.ok(pageItem.content.includes("قیمت محصول ویژه: ۴۵۰ هزار تومان"));
+  assert.equal(await env.prisma.knowledgeItem.count({ where: { tenantId, type: "page" } }), 0, "page context must never be stored in knowledge");
 
   await cdp.evaluate("window.scrollTo(0, document.body.scrollHeight)");
   await sleep(300);
@@ -460,9 +458,7 @@ test("e2e 11: visible page section context follows the viewport and is saved to 
   const secondPrompt = mockAi.state.requests[mockAi.state.requests.length - 1].messages[0].content;
   assert.ok(secondPrompt.includes("OFFSCREEN999"), "newly visible section must be captured after scrolling");
   assert.ok(!secondPrompt.includes("قیمت محصول ویژه: ۴۵۰ هزار تومان"), "scrolled-out section must not be captured");
-  assert.equal(await env.prisma.knowledgeItem.count({ where: { tenantId, type: "page", url: pageItem.url } }), 1);
-  const updated = await env.prisma.knowledgeItem.findUniqueOrThrow({ where: { id: pageItem.id } });
-  assert.ok(updated.content.includes("OFFSCREEN999"));
+  assert.equal(await env.prisma.knowledgeItem.count({ where: { tenantId, type: "page" } }), 0, "scrolled page context must never be stored");
 });
 
 test("e2e 12: page assistant bridge — snapshot, declarative DOM actions, undo, confirmation, HTML edits and form/scroll rollback", async () => {

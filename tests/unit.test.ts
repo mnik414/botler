@@ -1136,6 +1136,7 @@ test("verified customer extra is sanitized, capped, and injected with high prior
   assert.ok(block.includes("<verified_extra>"));
   assert.ok(block.includes("09962836003"));
   assert.ok(block.includes("اولویت بالا"));
+  assert.ok(block.includes("فقط اگر در همین بلوک آمده باشد"));
   assert.ok(!block.includes("</verified_extra></verified_extra>"));
 });
 
