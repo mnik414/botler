@@ -54,7 +54,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
           createdAt: true,
           plan: true,
           subscription: { include: { plan: true } },
-          agent: { select: { id: true, name: true, greetingMessage: true, voiceEnabled: true, model: true, modelOverride: true, aiProviderId: true } },
+          agent: { select: { id: true, name: true, greetingMessage: true, voiceEnabled: true, model: true, modelOverride: true, aiProviderId: true, humanHandoff: true } },
           widgetInstalls: { orderBy: { lastSeenAt: 'desc' }, take: 5 },
         },
       });

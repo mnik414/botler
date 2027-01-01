@@ -182,6 +182,7 @@ interface WidgetSessionInfo {
     };
   } | null;
   assistantPolicy?: AssistantPolicy;
+  humanHandoffEnabled?: boolean;
   serverStt?: boolean;
   startFlow?: ChatStartFlow | null;
   faqButtons?: ChatFaqButton[];
@@ -367,6 +368,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const [session, setSession] = useState<WidgetSessionInfo | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [handoff, setHandoff] = useState(false);
+  const operatorHandoffEnabled = session?.humanHandoffEnabled !== false;
   const [rated, setRated] = useState(false);
   const [assistantPolicy, setAssistantPolicy] = useState<AssistantPolicy>(DEFAULT_ASSISTANT_POLICY);
   const [hfPhase, setHfPhase] = useState<AssistantPhase>("idle");
@@ -421,6 +423,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const initPromiseRef = useRef<Promise<WidgetSessionInfo | null> | null>(null);
   const conversationRef = useRef<{ id: string | null; token: string | null }>({ id: null, token: null });
   const pageContextEnabledRef = useRef(false);
+  const handoffEnabledRef = useRef(true);
   const loadingRef = useRef(false);
   const ratedRef = useRef(false);
   const stickRef = useRef(true);
@@ -479,6 +482,10 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   useEffect(() => {
     pageContextEnabledRef.current = !!session?.widgetSettings?.pageContextEnabled;
   }, [session?.widgetSettings?.pageContextEnabled]);
+
+  useEffect(() => {
+    handoffEnabledRef.current = session?.humanHandoffEnabled !== false;
+  }, [session?.humanHandoffEnabled]);
 
   // Apply the tenant's custom widget font inside the chat iframe. The iframe is
   // cross-origin from the host site, so it must load the font URL itself.
@@ -670,6 +677,8 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       }
       setSession(r.data);
       setSessionError(null);
+      handoffEnabledRef.current = r.data.humanHandoffEnabled !== false;
+      if (!handoffEnabledRef.current) setHandoff(false);
       sessionTokenRef.current = r.data.token;
       applyAssistantPolicy(r.data.assistantPolicy);
       serverSttRef.current = !!r.data.serverStt;
@@ -732,7 +741,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       }
       const data = await res.json();
       if (conversationRef.current.id !== cid) return false;
-      setHandoff(data.status === "handoff");
+      setHandoff(!!handoffEnabledRef.current && data.status === "handoff");
       if (Array.isArray(data.messages)) {
         const mapped: WidgetMsg[] = data.messages.map((m: any) => ({
           id: m.id, role: m.role === "operator" ? "operator" : m.role === "assistant" ? "assistant" : "user",
@@ -1439,7 +1448,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
       }
       return withoutStreaming;
     });
-    setHandoff(!!reply.handoff);
+    setHandoff(!!reply.handoff && handoffEnabledRef.current);
     if (reply.leadCaptured) toast.success("اطلاعات شما ثبت شد، به‌زودی تماس می‌گیریم.");
     if (reply.bookingCreated) toast.success(`${reply.bookingCreated.label} شما ثبت شد ✓`);
     if (newCid && newTok) setTimeout(() => {
@@ -1500,7 +1509,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
     setRated(false);
     setShowFeedback(false);
     setShowJump(false);
-    setHandoff(conv.status === "handoff");
+    setHandoff(!!handoffEnabledRef.current && conv.status === "handoff");
     setMessages([]);
     setConversationLoading(true);
     try {
@@ -1622,7 +1631,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
             if (payload.conversationId) { setConversationId(payload.conversationId); conversationRef.current.id = payload.conversationId; }
             if (payload.trackToken) { setTrackToken(payload.trackToken); conversationRef.current.token = payload.trackToken; }
             if (payload.conversationId && payload.trackToken) persistConversation(payload.conversationId, payload.trackToken);
-            if (payload.handoff !== undefined) setHandoff(!!payload.handoff);
+            if (payload.handoff !== undefined) setHandoff(!!payload.handoff && handoffEnabledRef.current);
             if (payload.assistantPolicy) applyAssistantPolicy(payload.assistantPolicy);
           } else if (eventName === "done") {
             finished = true;
@@ -1649,6 +1658,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
 
   const sendAction = useCallback(async (action: ChatAction) => {
     if (loadingRef.current || conversationLoading) return;
+    if (action.kind === "handoff" && !handoffEnabledRef.current) return;
     if (action.kind === "send") {
       await sendText(action.sendText || action.label);
       return;
@@ -2351,10 +2361,11 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
   const assistantCount = messages.filter((m) => m.role === "assistant").length;
   const glassActionClass = "text-[12px] font-medium px-3.5 py-2 rounded-xl border border-primary/20 bg-background/80 backdrop-blur-sm shadow-sm hover:bg-accent hover:border-primary/40 active:scale-[0.98] transition text-foreground";
   const renderActionButtons = (actions: ChatAction[], keyPrefix: string) => {
-    if (!actions.length) return null;
+    const visibleActions = operatorHandoffEnabled ? actions : actions.filter((action) => action.kind !== "handoff");
+    if (!visibleActions.length) return null;
     return (
       <div className="flex flex-wrap gap-2 mt-2 justify-end" role="group" aria-label="گزینه‌های پاسخ">
-        {actions.map((action) => (
+        {visibleActions.map((action) => (
           <button
             key={`${keyPrefix}:${action.id}`}
             type="button"
@@ -2641,7 +2652,7 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
         )}
 
         {/* Always directly below the last message, inside the scrollable chat */}
-        <div className="grid grid-cols-2 gap-2 pt-1">
+        <div className={`grid ${operatorHandoffEnabled ? "grid-cols-2" : "grid-cols-1"} gap-2 pt-1`}>
           <button
             type="button"
             onClick={startNewChat}
@@ -2650,17 +2661,19 @@ export function FloatingWidget({ tenantId, initialOpen = false, variant = "float
           >
             <Plus className="size-3.5" /> گفتگوی جدید
           </button>
-          <button
-            type="button"
-            onClick={() => handleAction({ id: "operator", label: "اتصال به اپراتور", kind: "handoff" })}
-            disabled={loading || conversationLoading || handoff}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-primary/20 bg-background/80 backdrop-blur-sm px-3 py-2 text-[11px] font-medium shadow-sm hover:bg-accent hover:border-primary/40 transition disabled:opacity-50"
-          >
-            <Headphones className="size-3.5" /> {handoff ? "متصل به اپراتور" : "اتصال به اپراتور"}
-          </button>
+          {operatorHandoffEnabled && (
+            <button
+              type="button"
+              onClick={() => handleAction({ id: "operator", label: "اتصال به اپراتور", kind: "handoff" })}
+              disabled={loading || conversationLoading || handoff}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-primary/20 bg-background/80 backdrop-blur-sm px-3 py-2 text-[11px] font-medium shadow-sm hover:bg-accent hover:border-primary/40 transition disabled:opacity-50"
+            >
+              <Headphones className="size-3.5" /> {handoff ? "متصل به اپراتور" : "اتصال به اپراتور"}
+            </button>
+          )}
         </div>
 
-        {handoff && (
+        {operatorHandoffEnabled && handoff && (
           <div className="flex justify-center">
             <div className="flex items-center gap-2 text-xs bg-amber-500/10 text-amber-800 border border-amber-500/30 rounded-full px-3 py-1.5">
               <AlertCircle className="size-3.5" /> گفتگو به اپراتور انسانی منتقل شد؛ پاسخ اپراتور همین‌جا نمایش داده می‌شود.

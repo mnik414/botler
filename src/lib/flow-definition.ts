@@ -173,12 +173,15 @@ export function parseChatActions(raw: string | null | undefined): ChatAction[] {
   }
 }
 
-export function flowNodeActions(flowId: string, node: FlowNode): ChatAction[] {
-  return node.options.map((opt) => {
-    const base: ChatAction = { id: `${node.id}:${opt.id}`, label: opt.label, kind: "flow_option", flowId, nodeId: node.id, optionId: opt.id };
-    if (opt.action === "send") return { ...base, kind: "send", sendText: opt.message || opt.label };
-    return base;
-  });
+export function flowNodeActions(flowId: string, node: FlowNode, opts?: { allowHandoff?: boolean }): ChatAction[] {
+  const allowHandoff = opts?.allowHandoff !== false;
+  return node.options
+    .filter((opt) => allowHandoff || opt.action !== "handoff")
+    .map((opt) => {
+      const base: ChatAction = { id: `${node.id}:${opt.id}`, label: opt.label, kind: "flow_option", flowId, nodeId: node.id, optionId: opt.id };
+      if (opt.action === "send") return { ...base, kind: "send", sendText: opt.message || opt.label };
+      return base;
+    });
 }
 
 // Starter template useful for travel / transport businesses; admin can edit every text.

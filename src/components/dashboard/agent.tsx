@@ -313,7 +313,7 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
             <div className="space-y-2">
               <div className="flex items-center justify-between"><Label>آستانه اطمینان (Confidence Threshold)</Label><span className="text-xs tabular-nums text-muted-foreground">{toFa(Math.round(form.confidenceThreshold * 100))}٪</span></div>
               <Slider value={[form.confidenceThreshold]} min={0} max={1} step={0.05} onValueChange={(v) => set("confidenceThreshold", v[0])} />
-              <p className="text-[11px] text-muted-foreground">اگر اطمینان پاسخ کمتر از این مقدار باشد، گفتگو به اپراتور ارجاع و سوال در گزارش «سوالات بی‌پاسخ» ثبت می‌شود.</p>
+              <p className="text-[11px] text-muted-foreground">اگر اطمینان پاسخ کمتر از این مقدار باشد، سوال در گزارش «سوالات بی‌پاسخ» ثبت می‌شود{form.humanHandoff ? " و گفتگو به اپراتور ارجاع داده می‌شود" : ""}.</p>
             </div>
           </div>
         </SectionCard>
@@ -338,7 +338,7 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
             <div className="space-y-3">
               <ToggleRow icon={Sparkles} title="ثبت خودکار لید" description="وقت تشخیص شماره/ایمیل/نام در گفتگو، لید در CRM ثبت شود" checked={form.captureLeads !== false} onChange={(v) => set("captureLeads", v)} />
               <ToggleRow icon={Mic} title="پاسخگویی صوتی" description="گفتگوی صوتی ویجت (نگه داشتن دکمه و صحبت کردن) از تب «نصب ویجت» → بخش دستیار صفحه و گفتگوی صوتی فعال می‌شود" checked={form.voiceEnabled} onChange={(v) => set("voiceEnabled", v)} />
-              <ToggleRow icon={Headphones} title="انتقال به اپراتور" description="در صورت پایین بودن اطمینان، گفتگو به اپراتور انسانی ارجاع شود" checked={form.humanHandoff} onChange={(v) => set("humanHandoff", v)} />
+              <ToggleRow icon={Headphones} title="اتصال به اپراتور (پشتیبانی انسانی)" description="با روشن بودن، دکمه «اتصال به اپراتور» در ویجت نمایش داده می‌شود و در صورت درخواست مشتری یا اطمینان پایین، گفتگو به اپراتور ارجاع می‌شود. برای غیرفعال کردن کامل اتصال به اپراتور، خاموش کنید." checked={form.humanHandoff} onChange={(v) => set("humanHandoff", v)} />
               {form.humanHandoff && (
                 <div className="space-y-1.5 rounded-lg border bg-muted/20 p-3">
                   <Label htmlFor="handoff-note">پیام تکمیلی اتصال به اپراتور (اختیاری)</Label>
@@ -380,7 +380,7 @@ export function AgentTab({ tenantId }: { tenantId: string }) {
             <SumRow label="مدل مؤثر" value={form.modelOverride || selectedProvider?.model || "—"} />
             <SumRow label="دمای پاسخگویی" value={toFa(form.temperature.toFixed(2))} />
             <SumRow label="ثبت لید" value={<Badge variant="outline" className="text-[10px]">{form.captureLeads !== false ? "روشن" : "خاموش"}</Badge>} />
-            <SumRow label="انتقال به اپراتور" value={<Badge variant="outline" className="text-[10px]">{form.humanHandoff ? "روشن" : "خاموش"}</Badge>} />
+            <SumRow label="اتصال به اپراتور" value={<Badge variant="outline" className="text-[10px]">{form.humanHandoff ? "روشن" : "خاموش"}</Badge>} />
             <SumRow label="حلقه رشد" value={<Badge variant="outline" className="text-[10px]">{form.growthLoop ? "روشن" : "خاموش"}</Badge>} />
           </div>
         </SectionCard>

@@ -117,6 +117,8 @@ export async function POST(req: Request) {
     });
     const entitlements = await getTenantEntitlements(tenantId).catch(() => null);
     const planFlags = entitlements?.featureFlags || {};
+    // Owner-controlled master switch + plan gate for any human operator handoff.
+    const handoffEnabled = tenant.agent.humanHandoff === true && planFlags.humanHandoff !== false;
     const assistantPolicy: AssistantPolicy = resolveAssistantPolicy({
       platform: settings,
       planFlags,
@@ -228,8 +230,8 @@ export async function POST(req: Request) {
           conversationId: convo.id,
           trackToken: convo.trackToken,
           reply: replyMsg?.content || "",
-          handoff: convo.status === "handoff" || !!replyMsg?.handoff,
-          ...(convo.status === "handoff" && !replyMsg ? { operatorPending: true } : {}),
+          handoff: handoffEnabled && (convo.status === "handoff" || !!replyMsg?.handoff),
+          ...(handoffEnabled && convo.status === "handoff" && !replyMsg ? { operatorPending: true } : {}),
           ...(widgetSettings.showConfidence ? { confidence: replyMsg?.confidence || 0 } : {}),
           ...(widgetSettings.showSources ? { sources: storedSources } : {}),
           actions: parseChatActions(replyMsg?.actionsJson),
@@ -266,6 +268,13 @@ export async function POST(req: Request) {
     }
     if (convo && sessionMsgCount >= settings.limits.dailySessionMessages) {
       return NextResponse.json({ error: "سقف پیام این گفتگو پر شده است. لطفاً گفتگوی جدیدی شروع کنید.", code: "SESSION_MESSAGE_LIMIT" }, { status: 429 });
+    }
+
+    // If the owner turned operator handoff off, release any previously handed-off
+    // conversation back to the AI instead of leaving it stuck waiting for an operator.
+    if (convo && convo.status === "handoff" && !handoffEnabled) {
+      await db.conversation.update({ where: { id: convo.id }, data: { status: "ai" } });
+      convo = { ...convo, status: "ai" };
     }
 
     // Handoff conversations belong to a human operator: never run AI again.
@@ -354,8 +363,8 @@ export async function POST(req: Request) {
       }
     }
 
-    // Plan feature flags gate real capabilities (human handoff, leads, bookings).
-    const humanHandoffAllowed = planFlags.humanHandoff !== false;
+    // Plan feature flags gate real capabilities (leads, bookings); the tenant
+    // switch above also has to be on for human handoff.
     const handoffNote = tenant.agent.handoffNote;
     const leadsAllowed = planFlags.leadCapture !== false;
     const bookingsAllowed = planFlags.bookings !== false;
@@ -382,11 +391,11 @@ export async function POST(req: Request) {
         userText = textHandoffRequest && actionKind !== "handoff"
           ? message.trim().slice(0, settings.limits.maxMessageLen)
           : "درخواست اتصال به اپراتور";
-        if (humanHandoffAllowed) {
+        if (handoffEnabled) {
           replyText = buildHandoffReply(handoffNote);
           actionHandoff = true;
         } else {
-          replyText = "امکان اتصال مستقیم به اپراتور در پلن فعلی فعال نیست؛ لطفاً از راه‌های ارتباطی کسب‌وکار تماس بگیرید.";
+          replyText = "اتصال به اپراتور در حال حاضر برای این کسب‌وکار غیرفعال است؛ لطفاً سوال خود را بپرسید یا از راه‌های ارتباطی کسب‌وکار تماس بگیرید.";
         }
         confidence = 0.95;
       } else if (actionKind === "faq") {
@@ -406,6 +415,7 @@ export async function POST(req: Request) {
           nodeId: typeof rawAction.nodeId === "string" ? rawAction.nodeId : "",
           optionId: typeof rawAction.optionId === "string" ? rawAction.optionId : "",
           previousState: convo?.flowStateJson,
+          allowHandoff: handoffEnabled,
         });
         if (!resolved.ok) {
           await releaseReserved();
@@ -413,10 +423,10 @@ export async function POST(req: Request) {
         }
         const selections = resolved.flowState.selections || [];
         userText = selections.length ? selections[selections.length - 1] : "انتخاب گزینه";
-        replyText = resolved.handoff && humanHandoffAllowed ? appendHandoffNote(resolved.reply, handoffNote) : resolved.reply;
+        replyText = resolved.handoff && handoffEnabled ? appendHandoffNote(resolved.reply, handoffNote) : resolved.reply;
         actionSources = resolved.sources;
         confidence = resolved.confidence;
-        actionHandoff = resolved.handoff && humanHandoffAllowed;
+        actionHandoff = resolved.handoff && handoffEnabled;
         actions = resolved.actions;
         nextFlowState = resolved.flowState;
       }
@@ -577,7 +587,7 @@ export async function POST(req: Request) {
       systemPrompt: tenant.agent.systemPrompt,
       temperature: tenant.agent.temperature,
       confidenceThreshold: tenant.agent.confidenceThreshold,
-      humanHandoff: tenant.agent.humanHandoff && humanHandoffAllowed,
+      humanHandoff: handoffEnabled,
       growthLoop: tenant.agent.growthLoop,
       name: assistantName,
       model: tenant.agent.model,
@@ -698,6 +708,10 @@ export async function POST(req: Request) {
         },
         { status: 503, headers: { "Retry-After": "30" } }
       );
+    }
+
+    if (!handoffEnabled && result && typeof result === "object" && result.handoff) {
+      result = { ...result, handoff: false };
     }
 
     // A successful AI turn proves the provider is configured/healthy again.

@@ -7,6 +7,7 @@ import { getPlatformSettings } from "@/lib/config";
 import { getEffectiveAssistantPolicy, resolveAssistantPolicy } from "@/lib/assistant-policy";
 import { signWidgetToken, signWidgetVisitorToken, verifyWidgetVisitorToken, newWidgetVisitorId, WIDGET_VISITOR_TTL_SEC } from "@/lib/crypto";
 import { getStartChatPayload } from "@/lib/chat-flows";
+import { getTenantEntitlements } from "@/lib/entitlements";
 import { WIDGET_VISITOR_COOKIE, readCookie, widgetVisitorCookie } from "@/lib/widget-cookie";
 import { effectiveAssistantName, resolveAssistantGreeting } from "@/lib/avatar/config";
 import {
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
     const settings = await getPlatformSettings();
     const tenant = await db.tenant.findUnique({
       where: { id: tenantId },
-      include: { agent: { select: { name: true, greetingMessage: true } } },
+      include: { agent: { select: { name: true, greetingMessage: true, humanHandoff: true } } },
     });
     if (!tenant || tenant.deletedAt || tenant.status === "deleted") {
       return NextResponse.json({ error: "کسب‌وکار یافت نشد", code: "NOT_FOUND" }, { status: 404 });
@@ -116,7 +117,9 @@ export async function POST(req: Request) {
       resolveAssistantPolicy({ platform: settings, planFlags: {}, widgetSettings }),
     );
     const serverStt = !!settings.assistant.sttProviderId;
-    const { startFlow, faqButtons } = await getStartChatPayload(tenantId).catch(() => ({ startFlow: null, faqButtons: [] }));
+    const entitlements = await getTenantEntitlements(tenantId).catch(() => null);
+    const humanHandoffEnabled = tenant.agent?.humanHandoff === true && entitlements?.featureFlags?.humanHandoff !== false;
+    const { startFlow, faqButtons } = await getStartChatPayload(tenantId, { allowHandoff: humanHandoffEnabled }).catch(() => ({ startFlow: null, faqButtons: [] }));
     const token = signWidgetToken({
       tenantId,
       origin: effectiveHost,
@@ -190,6 +193,7 @@ export async function POST(req: Request) {
       widgetSettings,
       verifiedIdentity: toPublicCustomerIdentity(verifiedIdentity),
       assistantPolicy,
+      humanHandoffEnabled,
       serverStt,
       startFlow,
       faqButtons,

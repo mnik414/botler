@@ -636,6 +636,7 @@ test("9b. operator button handoff shows and persists the configured multiline no
   try {
     const c = new TestClient(env.base, nextIp());
     const sess = await widgetSession(c, tid, { origin: env.base });
+    assert.equal(sess.json.humanHandoffEnabled, true);
     const res = await c.post("/api/chat", { tenantId: tid, widgetToken: sess.json.token, action: { kind: "handoff" } });
     assert.equal(res.status, 200, res.text);
     assert.equal(res.json.handoff, true);
@@ -647,6 +648,65 @@ test("9b. operator button handoff shows and persists the configured multiline no
     assert.equal(last.content, res.json.reply, "handoff note persists in conversation history");
   } finally {
     await env.prisma.agent.update({ where: { tenantId: tid }, data: { handoffNote: "" } });
+  }
+});
+
+test("9c. operator handoff switch disables widget button, explicit requests and auto handoff, and releases waiting conversations", async () => {
+  const tid = mainTenant.tenant.id;
+  try {
+    // Enabled: handoff works and widget session exposes the button capability.
+    await owner.patch(`/api/agent/${tid}`, { humanHandoff: true, confidenceThreshold: 0.99 });
+    const c = new TestClient(env.base, nextIp());
+    let sess = await widgetSession(c, tid, { origin: env.base });
+    assert.equal(sess.status, 200, sess.text);
+    assert.equal(sess.json.humanHandoffEnabled, true);
+    const handed = await chat(c, tid, sess.json.token, "ساعات کاری کافه آزمون چیست؟");
+    assert.equal(handed.status, 200, handed.text);
+    assert.equal(handed.json.handoff, true);
+    const convId = handed.json.conversationId;
+    const trackToken = handed.json.trackToken;
+
+    // Owner flips the dashboard switch off.
+    const off = await owner.patch(`/api/agent/${tid}`, { humanHandoff: false, confidenceThreshold: 0.55 });
+    assert.equal(off.status, 200, off.text);
+    assert.equal(off.json.humanHandoff, false);
+    sess = await widgetSession(c, tid, { origin: env.base });
+    assert.equal(sess.status, 200, sess.text);
+    assert.equal(sess.json.humanHandoffEnabled, false, "widget must hide the operator button when the switch is off");
+
+    // Hidden button action must not connect to an operator even if called directly.
+    const act = await c.post("/api/chat", { tenantId: tid, widgetToken: sess.json.token, action: { kind: "handoff" } });
+    assert.equal(act.status, 200, act.text);
+    assert.equal(act.json.handoff, false);
+    assert.ok(!act.json.operatorPending);
+    const actConv = await env.prisma.conversation.findUniqueOrThrow({ where: { id: act.json.conversationId } });
+    assert.equal(actConv.status, "ai");
+
+    // Explicit text request must not auto-connect.
+    const reqBefore = mockAi.state.requests.length;
+    const txt = await chat(c, tid, sess.json.token, "منو به اپراتور وصل کن");
+    assert.equal(txt.status, 200, txt.text);
+    assert.equal(txt.json.handoff, false);
+    assert.equal(mockAi.state.requests.length, reqBefore, "disabled explicit handoff should answer deterministically");
+    const txtConv = await env.prisma.conversation.findUniqueOrThrow({ where: { id: txt.json.conversationId } });
+    assert.equal(txtConv.status, "ai");
+
+    // Previously handed-off conversations are released back to the AI.
+    mockAi.state.requests.length = 0;
+    const resume = await chat(c, tid, sess.json.token, "ساعات کاری کافه آزمون چیست؟", { conversationId: convId, trackToken });
+    assert.equal(resume.status, 200, resume.text);
+    assert.equal(resume.json.handoff, false);
+    assert.equal(mockAi.state.requests.length, 1);
+    assert.equal((await env.prisma.conversation.findUniqueOrThrow({ where: { id: convId } })).status, "ai");
+
+    // Low-confidence answers no longer auto-handoff while the switch is off.
+    await owner.patch(`/api/agent/${tid}`, { confidenceThreshold: 0.99 });
+    const low = await chat(c, tid, sess.json.token, "ساعات کاری کافه آزمون چیست؟");
+    assert.equal(low.status, 200, low.text);
+    assert.equal(low.json.handoff, false);
+    assert.equal((await env.prisma.conversation.findUniqueOrThrow({ where: { id: low.json.conversationId } })).status, "ai");
+  } finally {
+    await owner.patch(`/api/agent/${tid}`, { humanHandoff: true, confidenceThreshold: 0.55 });
   }
 });
 
@@ -707,6 +767,17 @@ test("10. channels: verified connect, webhook auth before JSON, idempotency, del
   const handoffMsgRow = await env.prisma.message.findFirstOrThrow({ where: { conversationId: convHandoff.id }, orderBy: { createdAt: "desc" } });
   assert.equal(handoffMsgRow.role, "user");
   assert.equal(handoffMsgRow.content, "پیام دوم مشتری برای اپراتور");
+  // Owner disables operator handoff: waiting channel conversation returns to AI.
+  await env.prisma.agent.update({ where: { tenantId: tid }, data: { humanHandoff: false } });
+  const reqBeforeRelease = mockAi.state.requests.length;
+  const sendBeforeRelease = mockAi.state.sendCalls.length;
+  const releaseUpdate = { update_id: 777003, message: { message_id: 3, text: "ساعات کاری کافه آزمون چیست؟", chat: { id: 555001 }, from: { first_name: "علی" } } };
+  const releaseHook = await fetch(env.base + webhookPath, { method: "POST", headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret }, body: JSON.stringify(releaseUpdate) });
+  assert.equal(releaseHook.status, 200, await releaseHook.clone().text());
+  assert.equal(mockAi.state.requests.length, reqBeforeRelease + 1, "released channel conversation should call AI again");
+  assert.equal(mockAi.state.sendCalls.length, sendBeforeRelease + 1);
+  assert.equal((await env.prisma.conversation.findUniqueOrThrow({ where: { id: convHandoff.id } })).status, "ai");
+  await env.prisma.agent.update({ where: { tenantId: tid }, data: { humanHandoff: true } });
   // Conversation quota counted for channel conversations: limit 1
   // Use a dedicated tenant with starter plan and set its subscription usage to limit-1 before first webhook
   const limTenant = await createTenantWithOwner("quota-chan", "کافه سهمیه", { planCode: "starter" });

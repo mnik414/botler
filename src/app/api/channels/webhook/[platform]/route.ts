@@ -167,8 +167,14 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
   const senderKey = `${tenantId}:${platform}:${parsed.senderId}`.slice(0, 300);
   let existingConv = await db.conversation.findUnique({ where: { senderKey }, select: { id: true, status: true } });
   const isNewConversation = !existingConv;
+  const handoffEnabled = conn.handoffEnabled !== false && tenant.agent.humanHandoff === true;
 
   try {
+    // Owner disabled operator handoff: release any waiting conversation back to AI.
+    if (existingConv && existingConv.status === "handoff" && !handoffEnabled) {
+      await db.conversation.update({ where: { id: existingConv.id }, data: { status: "ai" } });
+      existingConv = { ...existingConv, status: "ai" };
+    }
     // Handoff conversations belong to a human operator: store the message for the
     // operator inbox without calling the AI or sending an automated channel reply.
     if (existingConv && existingConv.status === "handoff") {
@@ -225,7 +231,7 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
           systemPrompt: tenant.agent.systemPrompt,
           temperature: tenant.agent.temperature,
           confidenceThreshold: tenant.agent.confidenceThreshold,
-          humanHandoff: conn.handoffEnabled && tenant.agent.humanHandoff,
+          humanHandoff: handoffEnabled,
           growthLoop: tenant.agent.growthLoop,
           name: assistantName,
           model: tenant.agent.model,
@@ -259,6 +265,9 @@ async function processMessage({ platform, tenantId, conn, adapter, credentials, 
       return { status: 503, body: { error: "سرویس هوش مصنوعی موقتاً در دسترس نیست", code, retryable: true } };
     }
 
+    if (result.handoff && !handoffEnabled) {
+      result = { ...result, handoff: false };
+    }
     if (result.handoff) {
       result = { ...result, reply: appendHandoffNote(result.reply, tenant.agent.handoffNote) };
     }

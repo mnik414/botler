@@ -351,6 +351,9 @@ test("guided flow validation and option mapping", () => {
   assert.equal(actions[0].kind, "flow_option");
   assert.equal(actions[2].kind, "send");
   assert.equal(actions[2].sendText, "سوالات متداول");
+  const withHandoff = { ...root, options: [...root.options, { id: "human", label: "اتصال به اپراتور", action: "handoff" as const }] };
+  assert.ok(flowNodeActions("flow-1", withHandoff).some((a) => a.label === "اتصال به اپراتور"));
+  assert.ok(!flowNodeActions("flow-1", withHandoff, { allowHandoff: false }).some((a) => a.label === "اتصال به اپراتور"));
 
   const badNext = validateFlowDefinition({
     startNodeId: "a",

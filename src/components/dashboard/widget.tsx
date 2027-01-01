@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   Copy, Check, Globe, Palette, Loader2, ExternalLink, Smartphone, AlertCircle,
   ShieldCheck, Code2, LayoutGrid, Clock, Save, Info, Sparkles, SlidersHorizontal,
-  Plus, Trash2, MapPin,
+  Plus, Trash2, MapPin, Headphones,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useApp } from "@/store/app-store";
@@ -67,6 +67,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
   const [quickText, setQuickText] = React.useState("");
   const [showSources, setShowSources] = React.useState(false);
   const [showConfidence, setShowConfidence] = React.useState(false);
+  const [operatorHandoffEnabled, setOperatorHandoffEnabled] = React.useState(true);
   const [pageContextEnabled, setPageContextEnabled] = React.useState(false);
   const [assistantActionsEnabled, setAssistantActionsEnabled] = React.useState(false);
   const [assistantAllowHtmlEdits, setAssistantAllowHtmlEdits] = React.useState(false);
@@ -108,6 +109,7 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
     setQuickText((tenant.widgetSettings?.quickQuestions || []).join("\n"));
     setShowSources(!!tenant.widgetSettings?.showSources);
     setShowConfidence(!!tenant.widgetSettings?.showConfidence);
+    setOperatorHandoffEnabled(tenant.agent?.humanHandoff !== false);
     setPageContextEnabled(!!tenant.widgetSettings?.pageContextEnabled);
     setAssistantActionsEnabled(!!tenant.widgetSettings?.assistantActionsEnabled);
     setAssistantAllowHtmlEdits(!!tenant.widgetSettings?.assistantAllowHtmlEdits);
@@ -213,6 +215,12 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
         // blank, so the AI knows who it is without inheriting an old name.
         name: sanitizeAvatarName(avatar.name) || getCharacterDef(avatar.character).name,
       };
+      if (operatorHandoffEnabled !== (tenant.agent?.humanHandoff !== false)) {
+        await api(`/api/agent/${tenantId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ humanHandoff: operatorHandoffEnabled }),
+        });
+      }
       await api(`/api/tenants/${tenantId}`, {
         method: "PATCH",
         body: JSON.stringify({
@@ -872,6 +880,23 @@ export function WidgetTab({ tenantId }: { tenantId: string }) {
               <Textarea id="widget-quick" value={quickText} onChange={(e) => setQuickText(e.target.value)} rows={4} placeholder={"ساعات کاری؟\nقیمت‌ها چطوره؟\nرزرو میز"} />
             </div>
             <div className="space-y-3 pt-2 border-t">
+              <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+                <div>
+                  <div className="text-sm font-medium flex items-center gap-1.5"><Headphones className="size-3.5" /> اتصال به اپراتور (پشتیبانی انسانی)</div>
+                  <div className="text-[11px] text-muted-foreground leading-5 mt-1">
+                    وقتی روشن است، دکمه «اتصال به اپراتور» در ویجت نمایش داده می‌شود و در صورت درخواست مشتری یا اطمینان پایین، گفتگو به اپراتور ارجاع می‌شود. اگر اپراتور ندارید یا مدتی پاسخ نمی‌دهید، خاموش کنید تا دکمه مخفی شود و هیچ گفتگویی به اپراتور وصل نشود.
+                  </div>
+                  {tenant.entitlements?.featureFlags?.humanHandoff === false && (
+                    <div className="text-[11px] text-amber-800 mt-1">قابلیت انتقال به اپراتور در پلن فعلی شما فعال نیست.</div>
+                  )}
+                </div>
+                <Switch
+                  checked={operatorHandoffEnabled}
+                  onCheckedChange={setOperatorHandoffEnabled}
+                  disabled={tenant.entitlements?.featureFlags?.humanHandoff === false}
+                  aria-label="اتصال به اپراتور"
+                />
+              </div>
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium">نمایش عنوان منابع به مشتری</div>

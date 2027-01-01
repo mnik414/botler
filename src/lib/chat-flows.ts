@@ -44,7 +44,7 @@ export async function getPinnedFaqButtons(tenantId: string): Promise<ChatFaqButt
   return selected.map((f) => ({ id: f.id, question: (f.question || f.title || "سوال متداول").slice(0, 160), title: (f.title || "").slice(0, 160) }));
 }
 
-export async function getStartChatPayload(tenantId: string): Promise<StartChatPayload> {
+export async function getStartChatPayload(tenantId: string, opts?: { allowHandoff?: boolean }): Promise<StartChatPayload> {
   const [flow, faqButtons] = await Promise.all([getActiveFlow(tenantId), getPinnedFaqButtons(tenantId)]);
   let startFlow: ChatStartFlow | null = null;
   if (flow) {
@@ -54,7 +54,7 @@ export async function getStartChatPayload(tenantId: string): Promise<StartChatPa
         flowId: flow.id,
         nodeId: root.id,
         message: root.message,
-        actions: flowNodeActions(flow.id, root),
+        actions: flowNodeActions(flow.id, root, opts),
       };
     }
   }
@@ -93,8 +93,10 @@ export async function resolveFlowOption(input: {
   nodeId: string;
   optionId: string;
   previousState?: string | null;
+  allowHandoff?: boolean;
 }): Promise<FlowActionResult> {
   const { tenantId, flowId, nodeId, optionId } = input;
+  const allowHandoff = input.allowHandoff !== false;
   const flow = await db.chatFlow.findFirst({ where: { id: flowId, tenantId } });
   if (!flow) return { ok: false, status: 404, error: "مسیر گفتگو یافت نشد" };
   const definition = parseFlowDefinition(flow.nodesJson);
@@ -114,7 +116,7 @@ export async function resolveFlowOption(input: {
     return {
       ok: true,
       reply: target.message,
-      actions: flowNodeActions(flow.id, target),
+      actions: flowNodeActions(flow.id, target, { allowHandoff }),
       handoff: false,
       flowState: { flowId: flow.id, nodeId: target.id, completed: false, selections },
       sources: [],
@@ -137,6 +139,17 @@ export async function resolveFlowOption(input: {
   }
 
   if (option.action === "handoff") {
+    if (!allowHandoff) {
+      return {
+        ok: true,
+        reply: "اتصال به اپراتور در حال حاضر برای این کسب‌وکار غیرفعال است؛ لطفاً سوال خود را بپرسید یا از راه‌های ارتباطی کسب‌وکار تماس بگیرید.",
+        actions: [],
+        handoff: false,
+        flowState: { flowId: flow.id, nodeId: node.id, completed: true, selections },
+        sources: [],
+        confidence: 0.9,
+      };
+    }
     return {
       ok: true,
       reply: option.message || "درخواست شما ثبت شد؛ همکاران ما به‌زودی پاسخ می‌دهند.",
