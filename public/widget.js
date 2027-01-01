@@ -1,7 +1,7 @@
-/*! Botler Widget Loader v3.4.1 — no-placeholder mascot gate + mid-stare blink + no-flash config gate + chat skeleton + styles + 100 job-mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
+/*! Botler Widget Loader v3.4.2 — strict no-default config gate + retrying config sync + no-placeholder mascot gate + mid-stare blink + chat skeleton + styles + 100 job-mascot launcher + AI site-aware chatter + dismissible/timed bubbles + perch + four-corner smart placement + query/media route rules + adjustable FAB size, lazy iframe, Shadow DOM isolation, page-assistant bridge */
 (function (w, d) {
   "use strict";
-  var VERSION = "3.4.1";
+  var VERSION = "3.4.2";
   var existing = w.AIReceptionist;
   if (existing && existing.__loaded && existing.__version === VERSION) return;
   var preQueue = (existing && (existing._q || existing.q)) || [];
@@ -18,14 +18,14 @@
     holdTimer: null, holdStart: 0, suppressClick: false, assistantState: null, hud: null,
     undos: [], undoSeq: 0, activeAction: false, dragThreshold: 90, holdMs: 350,
     avatar: null, avatarConfig: null, avatarAsset: "", avatarLoading: false, avatarScriptEl: null, avatarSize: 0, mascotEntered: false, assistantName: "",
-    language: "fa", configRequested: false, voiceAllowed: null,
+    language: "fa", configLoaded: false, configInflight: false, configAttempt: 0, configRetryTimer: null, configAbort: null, avatarRetryTimer: null, voiceAllowed: null,
     smartEnabled: false, smartMode: "smooth", placementToken: "", placement: "",
     routeRules: [], routeConfigLoaded: false, activeRouteRule: null, routeHidden: false,
     placementResolved: false, placementHiding: false, placementSeq: 0, placementAbort: null,
     placementTimer: null, placementLoadTimer: null, placementResizeTimer: null, placementLastPath: "", placementHistoryHooked: false,
     placementCacheMem: {}, greeted: false, helloPending: false, helloShown: false, stableViewportW: 0, stableViewportH: 0, routeResizeTimer: null,
     keyboardOpen: false, viewportSyncRaf: 0, viewportSettleTimer: 0,
-    appearanceReady: false, configTimer: null, panelReadyTimer: null,
+    appearanceReady: false, panelReadyTimer: null,
     aiChatterEnabled: false, chatterLines: [], chatterCooldownMs: 90000, chatterLoading: false, chatterLoaded: false, chatterSeq: 0
   };
   function addWindowEventListener(type, fn, opts) {
@@ -74,14 +74,28 @@
   var AVATAR_SIZES = { sm: 92, md: 116, lg: 140 };
   var LAUNCHER_SIZE_MIN = 50, LAUNCHER_SIZE_MAX = 150;
   var FALLBACK_AVATAR_ASSET = "/widget-avatar-be0713d26a.js";
+  var CONFIG_REQUEST_TIMEOUT_MS = 8000;
+  var CONFIG_RETRY_MAX_MS = 15000;
   function normalizeLauncherSize(v) {
     var n = typeof v === "number" ? v : Number(v);
     if (!isFinite(n)) return 100;
     return Math.max(LAUNCHER_SIZE_MIN, Math.min(LAUNCHER_SIZE_MAX, Math.round(n)));
   }
   function launcherScale() { return normalizeLauncherSize(state.launcherSize) / 100; }
-  function defaultAvatarConfig() {
-    return { character: "pip", name: "", palette: "lavender", customColor: "#b7a4ff", size: "md", preset: "playful", shadow: true, interactions: { drag: true, poke: true, roam: "near", idle: "lively", idleChatter: true, nap: true, napAfterSec: 30, sound: true, volume: 45, aiActions: true, actions: ["dance", "jump", "spin", "wave", "sing", "walk", "hide", "cookie", "nap"] } };
+  function retryDelayMs(attempt) {
+    var n = Math.max(0, Math.min(4, Number(attempt) || 0));
+    return Math.min(CONFIG_RETRY_MAX_MS, 1000 * Math.pow(2, n));
+  }
+  function isValidWidgetConfig(cfg) {
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return false;
+    if (!LAUNCHER_STYLES[cfg.launcherStyle]) return false;
+    if (cfg.launcherStyle === "mascot") {
+      var av = cfg.avatar;
+      if (!av || typeof av !== "object" || Array.isArray(av)) return false;
+      if (typeof av.character !== "string" || !av.character.trim()) return false;
+      if (typeof av.palette !== "string" || !av.palette.trim()) return false;
+    }
+    return true;
   }
   var BOTLER_MARK = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 4v16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M7 4.5h4.5a3.25 3.25 0 0 1 0 6.5H7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 11h5a3.25 3.25 0 0 1 0 6.5H7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19.3" cy="4.5" r="1.9" fill="#fbbf24"/></svg>';
 
@@ -664,6 +678,8 @@
     // paint the temporary icon-circle placeholder: the first visible state
     // must be the real mascot starting its entrance drop.
     if (styleName === "mascot") {
+      var avCfg = state.avatarConfig;
+      if (!avCfg || typeof avCfg !== "object" || typeof avCfg.character !== "string" || !avCfg.character.trim()) return;
       if (!state.avatarAsset) state.avatarAsset = FALLBACK_AVATAR_ASSET;
       if (!w.BotlerAvatar || !w.BotlerAvatar.mount) {
         loadAvatarRuntime();
@@ -717,8 +733,29 @@
     updateLauncherVisual();
     if (styleName === "mascot") mountMascot();
   }
+  function scheduleAvatarRetry(fn) {
+    if (state.destroyed) return;
+    var delay = retryDelayMs(state.avatarLoadAttempt++);
+    if (state.avatarRetryTimer) clearTimeout(state.avatarRetryTimer);
+    state.avatarRetryTimer = setTimeout(function () {
+      state.avatarRetryTimer = null;
+      if (state.destroyed || !state.appearanceReady || state.launcherStyle !== "mascot") return;
+      try { fn(); } catch (e) {}
+    }, delay);
+  }
+  function removeLauncherForRetry() {
+    if (state.avatar) {
+      try { state.avatar.destroy(); } catch (e) {}
+      state.avatar = null;
+    }
+    if (state.launcher && state.launcher.parentNode) {
+      try { state.launcher.parentNode.removeChild(state.launcher); } catch (e) {}
+    }
+    state.launcher = null;
+    state.avatarSize = 0;
+  }
   function loadAvatarRuntime() {
-    if (state.destroyed || !state.avatarAsset || state.avatarLoading || state.launcherStyle !== "mascot") return;
+    if (state.destroyed || !state.avatarAsset || state.avatarLoading || state.launcherStyle !== "mascot" || !state.appearanceReady) return;
     if (w.BotlerAvatar && w.BotlerAvatar.mount) {
       if (state.launcher) mountMascot();
       else mountLauncher();
@@ -730,19 +767,18 @@
     s.async = true;
     s.onload = function () {
       state.avatarLoading = false;
-      if (!state.destroyed && state.launcherStyle === "mascot") {
-        if (state.launcher) mountMascot();
-        else mountLauncher();
-      }
+      state.avatarScriptEl = null;
+      if (state.destroyed || !state.appearanceReady || state.launcherStyle !== "mascot") return;
+      if (state.launcher) mountMascot();
+      else mountLauncher();
     };
     s.onerror = function () {
       state.avatarLoading = false;
-      if (state.destroyed) return;
-      if (state.launcherStyle === "mascot") {
-        state.launcherStyle = "round";
-        remountLauncher();
-        localNotice("کاراکتر بارگذاری نشد؛ دکمه ساده نمایش داده می‌شود.", "error");
-      }
+      state.avatarScriptEl = null;
+      try { if (s.parentNode) s.parentNode.removeChild(s); } catch (e) {}
+      if (state.destroyed || !state.appearanceReady || state.launcherStyle !== "mascot") return;
+      // Never swap the mascot for a default/round launcher. Stay hidden and retry.
+      scheduleAvatarRetry(function () { loadAvatarRuntime(); });
     };
     state.avatarScriptEl = s;
     (d.head || d.documentElement).appendChild(s);
@@ -752,7 +788,11 @@
     if (!state.launcher || state.launcherStyle !== "mascot" || !state.launcher.classList.contains("mascot")) return;
     if (state.avatar) return;
     if (!w.BotlerAvatar || !w.BotlerAvatar.mount) { loadAvatarRuntime(); return; }
-    var av = state.avatarConfig && typeof state.avatarConfig === "object" ? state.avatarConfig : {};
+    var av = state.avatarConfig;
+    if (!av || typeof av !== "object" || typeof av.character !== "string" || !av.character.trim() || typeof av.palette !== "string" || !av.palette.trim()) {
+      removeLauncherForRetry();
+      return;
+    }
     var inter = av.interactions && typeof av.interactions === "object" ? av.interactions : {};
     var size = mascotSize();
     state.launcher.innerHTML = "";
@@ -761,8 +801,8 @@
         mode: "fixed",
         host: state.shadow,
         anchorEl: state.launcher,
-        character: av.character || "pip",
-        palette: typeof av.palette === "string" ? av.palette : "lavender",
+        character: av.character,
+        palette: av.palette,
         customColor: typeof av.customColor === "string" ? av.customColor : "",
         name: state.assistantName || (typeof av.name === "string" ? av.name : ""),
         size: size,
@@ -784,6 +824,7 @@
       });
       state.avatarSize = size;
       state.mascotEntered = true;
+      state.avatarLoadAttempt = 0;
       var phase = state.assistantState ? state.assistantState.phase : "idle";
       if (phase && phase !== "idle") state.avatar.setPhase(phase);
       if (state.open) {
@@ -797,8 +838,8 @@
       applyPlacementVisibility();
     } catch (e) {
       state.avatar = null;
-      state.launcherStyle = "round";
-      remountLauncher();
+      removeLauncherForRetry();
+      scheduleAvatarRetry(function () { mountLauncher(); });
     }
   }
   function applyAvatarCue(cue) {
@@ -1229,8 +1270,8 @@
   }
 
   function applyRemoteConfig(cfg) {
-    if (state.destroyed) return;
-    if (!cfg || typeof cfg !== "object") return;
+    if (state.destroyed) return false;
+    if (!isValidWidgetConfig(cfg)) return false;
     state.appearanceReady = true;
     var changed = false;
     if (LAUNCHER_STYLES[cfg.launcherStyle] && cfg.launcherStyle !== state.launcherStyle) { state.launcherStyle = cfg.launcherStyle; changed = true; }
@@ -1284,10 +1325,22 @@
     } else if (chatterToggled || !state.chatterLoaded) {
       requestChatterLines();
     }
-    if (cfg.avatar && typeof cfg.avatar === "object" && !Array.isArray(cfg.avatar)) state.avatarConfig = cfg.avatar;
-    if (typeof cfg.assistantName === "string" && cfg.assistantName.trim()) state.assistantName = cfg.assistantName.trim().slice(0, 80);
+    if (cfg.avatar && typeof cfg.avatar === "object" && !Array.isArray(cfg.avatar)) {
+      var nextAvatarSig = JSON.stringify(cfg.avatar);
+      var prevAvatarSig = state.avatarConfig ? JSON.stringify(state.avatarConfig) : "";
+      if (nextAvatarSig !== prevAvatarSig) { state.avatarConfig = cfg.avatar; changed = true; }
+    }
+    if (typeof cfg.assistantName === "string" && cfg.assistantName.trim()) {
+      var nextAssistantName = cfg.assistantName.trim().slice(0, 80);
+      if (nextAssistantName !== state.assistantName) {
+        state.assistantName = nextAssistantName;
+        if (state.launcherStyle === "mascot") changed = true;
+      }
+    }
+    var prevAvatarAsset = state.avatarAsset;
     if (typeof cfg.avatarAsset === "string" && /^\/widget-avatar-[a-f0-9]{10}\.js$/.test(cfg.avatarAsset)) state.avatarAsset = cfg.avatarAsset;
     else if (state.launcherStyle === "mascot" && !state.avatar) state.avatarAsset = "";
+    if (state.avatarAsset !== prevAvatarAsset) changed = true;
     state.smartEnabled = cfg.smartPlacementEnabled === true;
     state.smartMode = cfg.smartPlacementMode === "hide" ? "hide" : "smooth";
     state.placementToken = typeof cfg.placementToken === "string" && cfg.placementToken.length < 1400 ? cfg.placementToken : "";
@@ -1318,7 +1371,6 @@
     }
     if (state.launcherStyle === "mascot" && !state.avatarAsset && !state.avatar) {
       state.avatarAsset = FALLBACK_AVATAR_ASSET;
-      if (!state.avatarConfig) state.avatarConfig = defaultAvatarConfig();
       changed = true;
     }
     if (state.panel) {
@@ -1340,55 +1392,55 @@
     }
     applyActiveRouteRule("initial");
     if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
+    return true;
   }
   function fetchWidgetConfig() {
-    if (state.destroyed || state.configRequested || !state.tenantId) return;
-    state.configRequested = true;
-    var fallback = function () {
-      if (state.destroyed) return;
-      state.appearanceReady = true;
-      if (state.launcherStyle === "mascot" && !state.avatarAsset) {
-        state.avatarAsset = FALLBACK_AVATAR_ASSET;
-        if (!state.avatarConfig) state.avatarConfig = defaultAvatarConfig();
+    if (state.destroyed || state.configLoaded || state.configInflight || !state.tenantId) return;
+    if (state.configRetryTimer) { clearTimeout(state.configRetryTimer); state.configRetryTimer = null; }
+    state.configInflight = true;
+    var settled = false;
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    state.configAbort = controller;
+    var timeoutId = setTimeout(function () {
+      if (controller) { try { controller.abort(); } catch (e) {} }
+    }, CONFIG_REQUEST_TIMEOUT_MS);
+    var finish = function (ok, permanent) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      state.configInflight = false;
+      if (state.configAbort === controller) state.configAbort = null;
+      if (state.destroyed || state.configLoaded) return;
+      if (ok) {
+        state.configLoaded = true;
+        state.configAttempt = 0;
+        return;
       }
-      if (!state.launcher) remountLauncher();
-      if (state.smartEnabled) {
-        state.placementToken = "";
-        applyPlacementVisibility();
-        scheduleSmartPlacement("initial");
-      } else {
-        applyPlacementVisibility();
-      }
-      if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
+      if (permanent) return;
+      var delay = retryDelayMs(state.configAttempt++);
+      if (state.configRetryTimer) clearTimeout(state.configRetryTimer);
+      state.configRetryTimer = setTimeout(function () {
+        state.configRetryTimer = null;
+        fetchWidgetConfig();
+      }, delay);
     };
-    var clearConfigTimer = function () {
-      if (state.configTimer) { clearTimeout(state.configTimer); state.configTimer = null; }
-    };
-    if (state.configTimer) clearTimeout(state.configTimer);
-    // Never paint the default accent while the real tenant look is loading.
-    // If config is unusually slow, reveal the snippet/default look after a
-    // short grace period and reconcile when the response arrives.
-    state.configTimer = setTimeout(function () {
-      state.configTimer = null;
-      if (state.destroyed || state.launcher) return;
-      state.appearanceReady = true;
-      if (state.launcherStyle === "mascot" && !state.avatarAsset) {
-        state.avatarAsset = FALLBACK_AVATAR_ASSET;
-        if (!state.avatarConfig) state.avatarConfig = defaultAvatarConfig();
-      }
-      remountLauncher();
-      if (state.pendingOpen) { state.pendingOpen = false; setOpen(true); }
-    }, 2500);
     try {
-      fetch(state.base + "/api/widget/config", {
+      var opts = {
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit",
         body: JSON.stringify({ tenantId: state.tenantId })
-      }).then(function (res) { return res && res.ok ? res.json() : null; }).then(function (cfg) {
-        clearConfigTimer();
-        if (state.destroyed) return;
-        if (cfg) applyRemoteConfig(cfg); else fallback();
-      }).catch(function () { clearConfigTimer(); fallback(); });
-    } catch (e) { clearConfigTimer(); fallback(); }
+      };
+      if (controller) opts.signal = controller.signal;
+      fetch(state.base + "/api/widget/config", opts).then(function (res) {
+        if (!res) { finish(false, false); return; }
+        if (res.status === 400 || res.status === 403 || res.status === 404) { finish(false, true); return; }
+        if (!res.ok) { finish(false, false); return; }
+        return res.json().then(function (cfg) {
+          if (state.destroyed) { finish(false, true); return; }
+          if (!isValidWidgetConfig(cfg) || !applyRemoteConfig(cfg)) { finish(false, false); return; }
+          finish(true, false);
+        }, function () { finish(false, false); });
+      }, function () { finish(false, false); });
+    } catch (e) { finish(false, false); }
   }
   function onLoaderResize() {
     if (state.destroyed) return;
@@ -1552,8 +1604,12 @@
     d.body.appendChild(host);
     var onVisibilityChange = function () {
       if (d.hidden) { cancelActiveHold(); flushWidgetEvents(); }
-      else if (state.identityEnabled && !isIdentityFresh()) refreshIdentityToken();
+      else {
+        if (!state.configLoaded) fetchWidgetConfig();
+        if (state.identityEnabled && !isIdentityFresh()) refreshIdentityToken();
+      }
     };
+    addWindowEventListener("online", function () { if (!state.configLoaded) fetchWidgetConfig(); });
     addWindowEventListener("resize", onLoaderResize);
     addVisualViewportListener("resize", function () { scheduleViewportRefresh(true); });
     addVisualViewportListener("scroll", function () { scheduleViewportRefresh(false); });
@@ -2799,7 +2855,13 @@
     }
     if (state.holdTimer) { clearTimeout(state.holdTimer); state.holdTimer = null; }
     if (state.pendingPttTimer) { clearTimeout(state.pendingPttTimer); state.pendingPttTimer = null; }
-    if (state.configTimer) { clearTimeout(state.configTimer); state.configTimer = null; }
+    if (state.configRetryTimer) { clearTimeout(state.configRetryTimer); state.configRetryTimer = null; }
+    if (state.avatarRetryTimer) { clearTimeout(state.avatarRetryTimer); state.avatarRetryTimer = null; }
+    if (state.configAbort) {
+      try { state.configAbort.abort(); } catch (e) {}
+      state.configAbort = null;
+    }
+    state.configInflight = false;
     if (state.panelReadyTimer) { clearTimeout(state.panelReadyTimer); state.panelReadyTimer = null; }
     state.pttPointer = null;
     state.pendingPtt = null;

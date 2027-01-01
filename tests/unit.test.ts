@@ -560,9 +560,15 @@ test("widget loader mirrors the page-assistant protocol and snippet uses the new
   const loader = fs.readFileSync("public/widget.js", "utf8");
   const hashed = fs.readFileSync(`public/${WIDGET_FILE}`, "utf8");
   assert.equal(crypto.createHash("sha256").update(hashed).digest("hex").slice(0, 10), WIDGET_CONTENT_HASH, "hashed loader must be the minified build of public/widget.js");
-  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "launcherSize", "--b-scale", "smartPlacementEnabled", "b-place-wait", "corner-top", "routeRules", "applyActiveRouteRule", "setMargins", "showShadow", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch", "appearanceReady", "panel-skeleton", "configTimer"]) {
+  for (const token of ["assistant:snapshot-request", "assistant:action-execute", "assistant:action-undo", "assistant:ptt-start", "assistant:state", "assistant:policy", "assistant:avatar-cue", "assistant:widget-ready", "/api/widget/config", "/api/widget/placement", "BotlerAvatar", "launcherStyle", "launcherSize", "--b-scale", "smartPlacementEnabled", "b-place-wait", "corner-top", "routeRules", "applyActiveRouteRule", "setMargins", "showShadow", "htmlSet", "styleSet", "classAdd", "waitFor", "scroll", "fill", "setPerch", "appearanceReady", "panel-skeleton", "configRetryTimer"]) {
     assert.ok(loader.includes(token), `loader must implement/forward ${token}`);
   }
+  assert.ok(!loader.includes("defaultAvatarConfig"), "loader must never paint a default mascot config");
+  assert.ok(!loader.includes('character: av.character || "pip"'), "mascot launcher must use only the fetched character");
+  assert.ok(!loader.includes('palette: typeof av.palette === "string" ? av.palette : "lavender"'), "mascot launcher must use only the fetched palette");
+  assert.ok(!/state\.launcherStyle\s*=\s*"round"/.test(loader), "mascot failures must never downgrade to a round/default launcher");
+  assert.ok(!loader.includes("}, 2500);"), "loader must not reveal default appearance after a timeout");
+  assert.ok(loader.includes("CONFIG_REQUEST_TIMEOUT_MS") && loader.includes("CONFIG_RETRY_MAX_MS"), "config fetch must retry with a bounded backoff");
   assert.ok(!/\bpoint\s*:/.test(loader), "smart placement must only allow the four corners");
   assert.ok(!/new Function|eval\s*\(/.test(loader), "loader must not use eval/new Function (host CSP safe)");
   assert.ok(!loader.includes(".launcher.mascot.loading"), "mascot launcher must never paint a static loading placeholder");
